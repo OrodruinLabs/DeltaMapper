@@ -21,17 +21,31 @@ public class RuntimeAllocationTests
     }
 
     [Fact]
-    public void Map_NestedMemberWithValueMembers_BoxesNoValue()
+    public void Map_FlatPair_AllocatesOnlyTheDestinationAndTheContext()
     {
-        var mapper = MapperFor(p => { p.Add<Line, LineDto>(); p.Add<NestedOrder, NestedOrderDto>(); });
+        var config = ConfigurationFor(p => p.Add<StringSource, StringDestination>());
+        var mapper = config.CreateMapper();
+        var source = new StringSource { First = "a", Second = "b", Third = "c" };
+
+        var mapped = AllocationMeter.BytesPerCall(() => mapper.Map<StringSource, StringDestination>(source));
+        var expected = AllocationMeter.BytesPerCall(() => new StringDestination { First = source.First, Second = source.Second, Third = source.Third })
+            + AllocationMeter.BytesPerCall(() => new MapperContext(config));
+
+        mapped.Should().BeLessThanOrEqualTo(expected, "a pair no other map can reach again keeps no identity table");
+    }
+
+    [Fact]
+    public void Map_NestedMemberReachedOnce_AllocatesOnlyTheDestinationsAndTheContext()
+    {
+        var config = ConfigurationFor(p => { p.Add<Line, LineDto>(); p.Add<NestedOrder, NestedOrderDto>(); });
+        var mapper = config.CreateMapper();
         var order = new NestedOrder { Main = new Line { Id = 1, Label = "a" } };
-        object[] nestedChildren = [order.Main];
 
         var mapped = AllocationMeter.BytesPerCall(() => mapper.Map<NestedOrder, NestedOrderDto>(order));
         var expected = AllocationMeter.BytesPerCall(() => new NestedOrderDto { Main = new LineDto { Id = order.Main.Id, Label = order.Main.Label } })
-            + AllocationMeter.BytesPerCall(() => ContextWithRegistrations(order, nestedChildren));
+            + AllocationMeter.BytesPerCall(() => new MapperContext(config));
 
-        mapped.Should().BeLessThanOrEqualTo(expected, "the child map copies its int member without boxing it");
+        mapped.Should().BeLessThanOrEqualTo(expected, "a child reached by one member keeps no identity table and boxes no value");
     }
 
     [Fact]
@@ -46,6 +60,19 @@ public class RuntimeAllocationTests
             + AllocationMeter.BytesPerCall(() => ContextWithRegistrations(order, listedChildren));
 
         mapped.Should().BeLessThanOrEqualTo(expected, "a collection member loops over typed elements, with no buffer or enumerator");
+    }
+
+    [Fact]
+    public void Map_StructSourceWhoseDestinationRepeatsInAList_AllocatesNoMoreThanWhenNothingRepeats()
+    {
+        var repeating = MapperFor(p => { p.Add<Dot, DotDto>(); p.Add<Trail, TrailDto>(); });
+        var alone = MapperFor(p => p.Add<Dot, DotDto>());
+        var dot = new Dot { X = 1 };
+
+        var mapped = AllocationMeter.BytesPerCall(() => repeating.Map<Dot, DotDto>(dot));
+        var expected = AllocationMeter.BytesPerCall(() => alone.Map<Dot, DotDto>(dot));
+
+        mapped.Should().BeLessThanOrEqualTo(expected, "a boxed struct cannot be found again, so no context records it unless it tracks all");
     }
 
     private static readonly MapperConfiguration EmptyConfiguration = new();
@@ -78,6 +105,14 @@ public class RuntimeAllocationTests
     private sealed class ListedOrder { public List<Line> Lines { get; set; } = []; }
 
     private sealed class ListedOrderDto { public List<LineDto>? Lines { get; set; } }
+
+    private struct Dot { public int X { get; set; } }
+
+    private sealed class DotDto { public int X { get; set; } }
+
+    private sealed class Trail { public List<Dot> Dots { get; set; } = []; }
+
+    private sealed class TrailDto { public List<DotDto>? Dots { get; set; } }
 
     /// <summary>The bytes one runtime Map allocates beyond a hand-written map of the same pair.</summary>
     private static long OverheadOverHandWritten<TSource, TDestination>(TSource source, Func<TSource, TDestination> handWritten)

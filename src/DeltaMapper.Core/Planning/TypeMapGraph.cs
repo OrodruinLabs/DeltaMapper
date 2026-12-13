@@ -2,6 +2,12 @@ using static DeltaMapper.Planning.TypeInspection;
 
 namespace DeltaMapper.Planning;
 
+/// <summary>A map a member calls: the pair it runs, and whether the member can call it more than once.</summary>
+internal readonly record struct ChildMap(Type Source, Type Destination, bool IsMany)
+{
+    internal (Type, Type) Pair => (Source, Destination);
+}
+
 /// <summary>The graph of type pairs a map reaches through its nested, collection and dictionary members.</summary>
 internal static class TypeMapGraph
 {
@@ -10,43 +16,29 @@ internal static class TypeMapGraph
     {
         var edges = plans.ToDictionary(
             plan => plan.Key,
-            plan => ChildPairs(plan.Value).Where(plans.ContainsKey).ToList());
-        return [.. plans.Keys.Where(pair => Reaches(edges, pair, pair))];
+            plan => ChildMaps(plan.Value).Select(child => child.Pair).Where(plans.ContainsKey).ToList());
+        return CycleFinder.NodesOnCycles(edges);
     }
 
-    private static bool Reaches(Dictionary<(Type, Type), List<(Type, Type)>> edges, (Type, Type) from, (Type, Type) target)
-    {
-        var visited = new HashSet<(Type, Type)>();
-        var pending = new Stack<(Type, Type)>(edges[from]);
-        while (pending.Count > 0)
-        {
-            var pair = pending.Pop();
-            if (pair == target)
-                return true;
-            if (visited.Add(pair))
-                foreach (var next in edges[pair])
-                    pending.Push(next);
-        }
-        return false;
-    }
+    /// <summary>The maps the members of <paramref name="plan"/> call: the one rule for an edge of the graph.</summary>
+    internal static IEnumerable<ChildMap> ChildMaps(TypeMapPlan plan)
+        => plan.Members.SelectMany(ChildMaps);
 
-    private static IEnumerable<(Type, Type)> ChildPairs(TypeMapPlan plan)
-        => plan.Members.SelectMany(ChildPairs);
-
-    private static IEnumerable<(Type, Type)> ChildPairs(MemberPlan member)
+    /// <summary>The maps <paramref name="member"/> calls; none when its value is copied or converted.</summary>
+    internal static IEnumerable<ChildMap> ChildMaps(MemberPlan member)
     {
         switch (member.Conversion)
         {
             case ConversionKind.NestedMap:
-                yield return (member.SourceValueType!, member.Type);
+                yield return new ChildMap(member.SourceValueType!, member.Type, IsMany: false);
                 break;
             case ConversionKind.Collection:
-                yield return (member.SourceElementType!, member.DestinationElementType!);
+                yield return new ChildMap(member.SourceElementType!, member.DestinationElementType!, IsMany: true);
                 break;
             case ConversionKind.Dictionary
                 when IsDictionaryMapping(member.SourceValueType!, member.Type, out var srcKey, out var srcVal, out var dstKey, out var dstVal):
-                yield return (srcKey!, dstKey!);
-                yield return (srcVal!, dstVal!);
+                yield return new ChildMap(srcKey!, dstKey!, IsMany: true);
+                yield return new ChildMap(srcVal!, dstVal!, IsMany: true);
                 break;
         }
     }

@@ -11,6 +11,7 @@ namespace DeltaMapper.Runtime;
 internal sealed class TypeMapExpressionBuilder(
     TypeMapPlan plan,
     InlinableChildren children,
+    IdentityRegistration registration,
     Func<MemberPlan, ValueResolver?> resolverFor)
 {
     private readonly ParameterExpression _source = Expression.Parameter(typeof(object), "src");
@@ -39,8 +40,7 @@ internal sealed class TypeMapExpressionBuilder(
             body.Add(Expression.Assign(_typedDestination, CastDestination(_destination, DestinationType)));
         }
 
-        body.Add(Expression.Call(_ctx, nameof(MapperContext.Register), null,
-            _source, Expression.Constant(DestinationType, typeof(Type)), _destination));
+        body.Add(RegisterDestination());
         AddHook(body, plan.Configuration.BeforeMapAction);
         body.AddRange(plan.Properties.Select(MapMember).OfType<Expression>());
         AddHook(body, plan.Configuration.AfterMapAction);
@@ -66,6 +66,15 @@ internal sealed class TypeMapExpressionBuilder(
     private static object CreateWithFactory(Func<object, object> factory, object source, Type destinationType)
         => factory(source)
            ?? throw new DeltaMapperException($"ConstructUsing factory returned null for mapping to '{destinationType.Name}'.");
+
+    private Expression RegisterDestination()
+    {
+        Expression register = Expression.Call(_ctx, nameof(MapperContext.Register), null,
+            _source, Expression.Constant(DestinationType, typeof(Type)), _destination);
+        return MapperContext.RecordsOnlyWhenTrackingAll(registration)
+            ? Expression.IfThen(Expression.Property(_ctx, nameof(MapperContext.TracksAll)), register)
+            : register;
+    }
 
     private void AddHook(List<Expression> body, Action<object, object>? hook)
     {

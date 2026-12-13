@@ -15,19 +15,24 @@ internal static class TypeMapCompiler
     {
         var maps = plans.ToDictionary(plan => plan.Key, _ => new CompiledMap());
         var children = hasMiddleware ? InlinableChildren.None : InlinableChildren.For(maps, plans);
+        var identity = IdentityAnalysis.For(plans);
         foreach (var (pair, plan) in plans)
-            maps[pair].Bind(Compile(plan, typeConverters, children));
+        {
+            var registration = identity.RegistrationFor(plan.SourceType, plan.DestinationType);
+            maps[pair].Bind(Compile(plan, typeConverters, children, registration));
+        }
         return maps;
     }
 
     private static Func<object, object?, MapperContext, object> Compile(
         TypeMapPlan plan,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
-        InlinableChildren children)
+        InlinableChildren children,
+        IdentityRegistration registration)
     {
         return plan.Constructor == null
-            ? CompilePropertyMap(plan, typeConverters, children)
-            : CompileConstructorMap(plan, typeConverters);
+            ? CompilePropertyMap(plan, typeConverters, children, registration)
+            : CompileConstructorMap(plan, typeConverters, registration);
     }
 
     // ── Property path: parameterless construction, then one expression ──────
@@ -35,10 +40,11 @@ internal static class TypeMapCompiler
     private static Func<object, object?, MapperContext, object> CompilePropertyMap(
         TypeMapPlan plan,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
-        InlinableChildren children)
+        InlinableChildren children,
+        IdentityRegistration registration)
     {
         var builder = new TypeMapExpressionBuilder(
-            plan, children, member => BuildValue(member, typeConverters, NullNestedResult(member)));
+            plan, children, registration, member => BuildValue(member, typeConverters, NullNestedResult(member)));
         return builder.Build().Compile();
     }
 
@@ -46,9 +52,11 @@ internal static class TypeMapCompiler
 
     private static Func<object, object?, MapperContext, object> CompileConstructorMap(
         TypeMapPlan plan,
-        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters)
+        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
+        IdentityRegistration registration)
     {
         var dstType = plan.DestinationType;
+        var recordsOnlyWhenTrackingAll = MapperContext.RecordsOnlyWhenTrackingAll(registration);
         var ctor = plan.Constructor!;
 
         var argumentResolvers = plan.ConstructorParameters
@@ -104,7 +112,8 @@ internal static class TypeMapCompiler
                 ctx.EndConstruction(src, dstType);
             }
 
-            ctx.Register(src, dstType, dst);
+            if (!recordsOnlyWhenTrackingAll || ctx.TracksAll)
+                ctx.Register(src, dstType, dst);
 
             beforeMap?.Invoke(src, dst);
 

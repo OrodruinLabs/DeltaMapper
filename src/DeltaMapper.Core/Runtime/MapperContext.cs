@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using DeltaMapper.Planning;
 
 namespace DeltaMapper.Runtime;
 
@@ -11,6 +12,13 @@ public sealed class MapperContext
     private HashSet<(object, Type)>? _constructing;
 
     internal MapperContext(MapperConfiguration config) => Config = config;
+
+    /// <summary>True when every map records its destination, as when many roots share the context.</summary>
+    internal bool TracksAll { get; init; }
+
+    /// <summary>True when a map with <paramref name="registration"/> records only if the context tracks all.</summary>
+    internal static bool RecordsOnlyWhenTrackingAll(IdentityRegistration registration)
+        => registration == IdentityRegistration.WhenTrackingAll;
 
     /// <summary>True when the mapping source is an EF Core proxy, so collection navigations are skipped.</summary>
     internal bool IsProxyMapping { get; set; }

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using DeltaMapper.Configuration;
 using DeltaMapper.Middleware;
@@ -97,6 +98,10 @@ public sealed class MapperConfiguration
     }
 
     internal bool HasMap(Type srcType, Type dstType) => _registry.ContainsKey((srcType, dstType));
+
+    /// <summary>The compiled map of the pair, which runs without the middleware pipeline.</summary>
+    internal bool TryGetMap(Type srcType, Type dstType, [NotNullWhen(true)] out CompiledMap? map)
+        => _registry.TryGetValue((srcType, dstType), out map);
 
     /// <summary>Returns the resolved member plan for the given pair (the last registration wins), or null.</summary>
     internal TypeMapPlan? GetPlan(Type srcType, Type dstType)
