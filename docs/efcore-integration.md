@@ -137,7 +137,7 @@ Verified with the SQL Server provider on EF Core 8, 9 and 10:
 | Nested objects | Yes. A class DTO is null-checked: a null navigation gives a null DTO |
 | Collections: `List<T>`, `IList<T>`, `ICollection<T>`, `IEnumerable<T>`, `IReadOnlyList<T>`, `IReadOnlyCollection<T>` | Yes (`.Select(...).ToList()`) |
 | Arrays | Yes (`.Select(...).ToArray()`, 1.3.0) |
-| `Nullable<T>` into `T` | Yes (`?? default(T)`, SQL `COALESCE`) |
+| `Nullable<T>` into `T` | Yes (`?? default(T)`, a null check in SQL) |
 | Numeric widening (`int` into `long`) | Yes |
 | Numeric and enum pairs `Map` does not convert (`long` into `int`, enum into `int`, `int` into enum, `decimal` into `double`, flattened `int` into `long`) | Yes, as a cast, as in 1.2.0 |
 | Enum to a different enum type | Yes, by name (`CASE WHEN` in SQL) |
