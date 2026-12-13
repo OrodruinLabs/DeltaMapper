@@ -70,15 +70,7 @@ public class MiddlewarePipelineTests
     [Fact]
     public void Map_ToExistingDestinationThroughMiddleware_RunsMiddlewareAndFillsThatInstance()
     {
-        RecordingMiddleware.Calls.Clear();
-        var mapper = MapperConfiguration
-            .Create(cfg =>
-            {
-                cfg.AddProfile<UserProfile>();
-                cfg.Use<RecordingMiddleware>();
-            })
-            .CreateMapper();
-        var source = new User { Id = 10, FirstName = "Diana", LastName = "Prince" };
+        var (mapper, source) = CreateRecordingMapperAndSource();
         var existing = new UserDto { Id = 99, FirstName = "Old", LastName = "Values" };
 
         var result = mapper.Map(source, existing);
@@ -92,6 +84,17 @@ public class MiddlewarePipelineTests
     [Fact]
     public void Map_ToNewDestinationThroughMiddleware_RunsMiddlewareAndMapsTheSource()
     {
+        var (mapper, source) = CreateRecordingMapperAndSource();
+
+        var result = mapper.Map<UserDto>(source);
+
+        result.Id.Should().Be(10);
+        result.FirstName.Should().Be("Diana");
+        RecordingMiddleware.Calls.Should().ContainSingle().Which.Should().Be((source, typeof(UserDto)));
+    }
+
+    private static (IMapper Mapper, User Source) CreateRecordingMapperAndSource()
+    {
         RecordingMiddleware.Calls.Clear();
         var mapper = MapperConfiguration
             .Create(cfg =>
@@ -100,13 +103,7 @@ public class MiddlewarePipelineTests
                 cfg.Use<RecordingMiddleware>();
             })
             .CreateMapper();
-        var source = new User { Id = 10, FirstName = "Diana", LastName = "Prince" };
-
-        var result = mapper.Map<UserDto>(source);
-
-        result.Id.Should().Be(10);
-        result.FirstName.Should().Be("Diana");
-        RecordingMiddleware.Calls.Should().ContainSingle().Which.Should().Be((source, typeof(UserDto)));
+        return (mapper, new User { Id = 10, FirstName = "Diana", LastName = "Prince" });
     }
 
     private sealed class UserProfile : Profile

@@ -111,7 +111,12 @@ public class SqlServerTranslationTests : IDisposable
     {
         var sql = _db.Orders.ProjectTo<ROrder, CodedNullRec>(Config).ToQueryString();
 
-        sql.Should().Contain("IS NOT NULL").And.NotContain("\0");
+        sql.Should().NotContain("\0");
+        foreach (var column in new[] { "ShippedN", "GradeN", "RankS" })
+        {
+            sql.Should().Contain(
+                $"WHEN [o].[{column}] IS NOT NULL THEN CAST([o].[{column}] AS int)", "column {0} is null-checked", column);
+        }
     }
 
     [Fact]
