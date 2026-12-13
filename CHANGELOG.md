@@ -7,6 +7,33 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- The DeltaMapper, DeltaMapper.EFCore and DeltaMapper.OpenTelemetry packages include XML documentation for IntelliSense.
+
+### Changed
+
+- `Map` of a null `int?` into a `long` member gives `default` instead of throwing `NullReferenceException`.
+- `ProjectTo` of a null nullable value cast into a non-nullable value type (numeric, enum, `bool`, `char`, `nint`, `nuint`, user operator) gives `default` (a null check in SQL) instead of failing on the null row, as `Map` does for `int?` into `long`.
+- `Map` of a null class member into a struct property of a `new()`-built type keeps the member's value instead of throwing `NullReferenceException`.
+- The generated map copies a same-type class member that has no declared pair by reference, as `Map` does, and leaves the destination member as it is when the source value is null.
+- DM001 also reports a destination member the generated map cannot assign (for example `private set`) or whose source getter it cannot call; both failed to compile before. A nested or collection member counts as matched only when its pair is registered in the same profile class.
+
+### Fixed
+
+- `Map` and `Patch` fill a struct destination (a top-level struct, a struct member, `Map(source, existing)`, a positional `record struct`) instead of leaving it at `default`.
+- Generated maps assign same-type `Nullable<T>` members and copy `Guid`, `DateTimeOffset`, `TimeSpan` and other struct members.
+- Generated maps convert nullable and widening value pairs as `Map` does; a null gives `default`.
+- A nested struct destination and struct collection elements are filled; generated code for a struct source and a struct list element compiles.
+- The generator reads inherited source properties and writes inherited destination properties.
+- A write-only derived interface member hides the base getter.
+- The source generator's attribute types (`GenerateMapAttribute`, `IgnoreMemberAttribute`, `MapMemberAttribute`, `NullSubstituteAttribute`) carry XML documentation, so a consumer that requires docs on public types no longer gets CS1591 from generated code.
+- DM001 and DM004 agree with the generator about members mapped through a pair registered in the same profile class; a nested, collection or array member the generator maps no longer reports a false DM001, and `[MapMember]` onto such a member no longer reports DM004.
+- Generated map methods for a generic pair document their types with a valid `cref`, so `DocumentationMode.Diagnose` no longer raises CS1570.
+- The source generator names its generated files by the full identity of the profile class and its types, so two pairs in one profile whose source types share a simple name (`NsA.Order` and `NsB.Order`, `Outer<A>.In` and `Outer<B>.In`), and profile classes of one name in different namespaces, generate without a duplicate hint name error. Generated file names change.
+
 ## [1.3.0] — 2026-12-13
 
 One resolution of every destination member, done once when the configuration is built, now drives `Map`, `ProjectTo`, `AssertConfigurationIsValid()` and the new `GetTypeMaps()`.
