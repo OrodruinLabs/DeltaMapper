@@ -230,8 +230,9 @@ internal static class ProjectionBuilder
             if (_visited.Contains(pair))
                 return null; // Self-referential: skipped, as in 1.2.0
 
-            // No map for the pair: 1.2.0 cast it, so an operator, a downcast or an interface member still projects.
-            if (config.GetPlan(sourceType, member.Type) == null && TryCast(access, member.Type) is { } cast)
+            // Convert compiles a cast that fails at run time; these pairs were refused as collections, as 1.3.1 did.
+            if (config.GetPlan(sourceType, member.Type) == null && !IsUnbuildableCollectionPair(sourceType, member.Type)
+                && TryCast(access, member.Type) is { } cast)
                 return cast;
 
             var construction = ConstructPair(plan, member, pair, ConvertIfNeeded(access, sourceType));
@@ -251,15 +252,7 @@ internal static class ProjectionBuilder
         {
             var sourceElement = member.SourceElementType!;
             var destinationElement = member.DestinationElementType!;
-            var listType = typeof(List<>).MakeGenericType(destinationElement);
-
-            MethodInfo finish;
-            if (member.Type.IsArray)
-                finish = ToArrayMethod.MakeGenericMethod(destinationElement);
-            else if (member.Type.IsAssignableFrom(listType))
-                finish = ToListMethod.MakeGenericMethod(destinationElement);
-            else
-                throw Refusal(plan, member, $"has collection type {Name(member.Type)}, which a projection cannot build.");
+            var finish = (member.Type.IsArray ? ToArrayMethod : ToListMethod).MakeGenericMethod(destinationElement);
 
             Expression elements;
             if (sourceElement == destinationElement)

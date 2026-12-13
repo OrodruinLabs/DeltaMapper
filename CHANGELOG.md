@@ -9,6 +9,10 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- A `Dictionary<K, V>` member maps into a `List<TDto>` member element by element when a map from `KeyValuePair<K, V>` to `TDto` is registered, and into a `List<KeyValuePair<K, V>>` member without one.
+
 ### Changed
 
 - DM001 also reports an `init`-only destination member that generated code cannot set: one whose setter it cannot call (`private init`), or one on a destination with no accessible parameterless constructor.
@@ -17,6 +21,8 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Generated collection maps compile without nullable warnings (CS8601) with `<Nullable>enable</Nullable>`, and a null source collection still gives a null destination, as `Map` does.
+- `Map`, `ProjectTo` and `Patch` treat a pair as a collection when both types are an array or implement `IEnumerable<T>` (a `string` is not) and the destination is a single-dimension array or a type a `List<T>` is assignable to. A `List<T>` subclass member (`PersonList : List<Person>`, `PersonBag<TTag> : List<Person>`) maps into a `List<TDto>` member element by element, as the top-level `Map` already does. A type that implements several `IEnumerable<T>` has its one type argument as the element type when it enumerates that argument, and no element type otherwise.
+- A member whose destination type is a one-type-argument generic that cannot hold a `List<T>` (`HashSet<T>`, `Collection<T>`, a generic `List<T>` subclass such as `Bag<T> : List<T>`) is no longer a collection pair when the source member is an array or a one-type-argument generic over its element type (`List<T>`, `IReadOnlyList<T>`, `ImmutableArray<T>`): `Map` and `Patch` report that no mapping is registered for the pair instead of an `InvalidCastException`, and `ProjectTo` refuses the member as an unmapped nested pair instead of an unbuildable collection type. A registered map for the pair is used.
 - `Build` resolves only the last registration of a source and destination pair, so an earlier registration that has no usable constructor no longer makes `Build` throw.
 - `Patch` skips a pair of objects that is already being compared higher up the same path, so objects whose properties lead back to themselves, a back-reference to the patched object included, are compared once per path.
 - `Patch` reports a changed, added or removed dictionary entry at `Member[key]`, matching keys by `Equals`. An entry value is compared as a member is: an object by its properties (`Member[key].Name`), a list by position (`Member[key][0]`), a dictionary by key (`Member[key][k]`).

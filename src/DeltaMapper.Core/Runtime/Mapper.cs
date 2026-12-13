@@ -173,16 +173,7 @@ public sealed class Mapper : IMapper
         result = default!;
         var dstType = typeof(TDestination);
 
-        // Skip string (implements IEnumerable<char>) — both source and destination
-        if (dstType == typeof(string) || source is string)
-            return false;
-
-        var dstElementType = GetEnumerableElementType(dstType);
-        if (dstElementType == null)
-            return false;
-
-        var srcElementType = GetEnumerableElementType(source.GetType());
-        if (srcElementType == null)
+        if (!TypeInspection.IsCollectionMapping(source.GetType(), dstType, out var srcElementType, out var dstElementType))
             return false;
 
         if (srcElementType == dstElementType)
@@ -190,10 +181,6 @@ public sealed class Mapper : IMapper
 
         if (!_config.HasMap(srcElementType, dstElementType)
             && !GeneratedMapRegistry.HasMapping(srcElementType, dstElementType))
-            return false;
-
-        // Only support collection types we can actually build
-        if (!CanBuildCollectionType(dstType, dstElementType))
             return false;
 
         var ctx = TrackingAllContext();
@@ -207,33 +194,6 @@ public sealed class Mapper : IMapper
 
         result = (TDestination)BuildCollection(dstType, dstElementType, items);
         return true;
-    }
-
-    private static bool CanBuildCollectionType(Type dstType, Type elementType)
-    {
-        // Single-dimensional arrays only
-        if (dstType.IsArray && dstType.GetArrayRank() == 1)
-            return true;
-
-        // Check List<T> is assignable to the destination: List<T>, IEnumerable<T>, IList<T> and so on.
-        var listType = typeof(List<>).MakeGenericType(elementType);
-        if (dstType.IsAssignableFrom(listType))
-            return true;
-
-        return false;
-    }
-
-    private static Type? GetEnumerableElementType(Type type)
-    {
-        if (type.IsArray)
-            return type.GetElementType();
-
-        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-            return type.GetGenericArguments()[0];
-
-        var enumerableInterface = type.GetInterfaces()
-            .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
-        return enumerableInterface?.GetGenericArguments()[0];
     }
 
     private static object BuildCollection(Type dstType, Type elementType, List<object> items)

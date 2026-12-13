@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace DeltaMapper.Planning;
@@ -246,7 +247,9 @@ internal static class TypeInspection
             && IsComplexType(resolverReturnType);
     }
 
-    internal static bool IsCollectionMapping(Type srcType, Type dstType, out Type? srcElement, out Type? dstElement)
+    /// <summary>True when both sides have an element type and a collection can be built as the destination.</summary>
+    internal static bool IsCollectionMapping(
+        Type srcType, Type dstType, [NotNullWhen(true)] out Type? srcElement, [NotNullWhen(true)] out Type? dstElement)
     {
         srcElement = null;
         dstElement = null;
@@ -254,7 +257,7 @@ internal static class TypeInspection
         var srcElementType = GetEnumerableElementType(srcType);
         var dstElementType = GetEnumerableElementType(dstType);
 
-        if (srcElementType != null && dstElementType != null)
+        if (srcElementType != null && dstElementType != null && CanBuildCollection(dstType, dstElementType))
         {
             srcElement = srcElementType;
             dstElement = dstElementType;
@@ -264,26 +267,46 @@ internal static class TypeInspection
         return false;
     }
 
+    /// <summary>True when both sides declare an element type and the destination cannot be built.</summary>
+    internal static bool IsUnbuildableCollectionPair(Type srcType, Type dstType)
+        => GetDeclaredElementType(srcType) != null
+           && GetDeclaredElementType(dstType) is { } dstElement
+           && !CanBuildCollection(dstType, dstElement);
+
+    /// <summary>True when the pair maps through a pair map: a class source or an unbuildable collection pair.</summary>
+    internal static bool MapsAsNestedPair(Type srcType, Type dstType)
+        => IsComplexType(srcType) || IsUnbuildableCollectionPair(srcType, dstType);
+
+    /// <summary>The element type of an array or an <c>IEnumerable&lt;T&gt;</c>; none for a string.</summary>
+    /// <remarks>A generic enumerating its one argument gives it; else the sole <c>IEnumerable&lt;T&gt;</c>.</remarks>
     internal static Type? GetEnumerableElementType(Type type)
     {
-        // Skip string — it implements IEnumerable<char> but should not be treated as a collection
         if (type == typeof(string))
             return null;
 
+        if (GetDeclaredElementType(type) is { } declared)
+            return declared;
+
+        var enumerables = type.GetInterfaces()
+            .Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+            .ToList();
+        return enumerables.Count == 1 ? enumerables[0].GetGenericArguments()[0] : null;
+    }
+
+    /// <summary>The element type an array or a one-type-argument generic states itself; none otherwise.</summary>
+    private static Type? GetDeclaredElementType(Type type)
+    {
         if (type.IsArray)
             return type.GetElementType();
 
-        if (type.IsGenericType)
-        {
-            var genArgs = type.GetGenericArguments();
-            if (genArgs.Length == 1)
-            {
-                var enumerableInterface = typeof(IEnumerable<>).MakeGenericType(genArgs[0]);
-                if (enumerableInterface.IsAssignableFrom(type))
-                    return genArgs[0];
-            }
-        }
-
-        return null;
+        return type.IsGenericType && type.GetGenericArguments() is [var argument]
+            && typeof(IEnumerable<>).MakeGenericType(argument).IsAssignableFrom(type)
+            ? argument
+            : null;
     }
+
+    /// <summary>True for a single-dimension array or a type a <c>List&lt;T&gt;</c> is assignable to.</summary>
+    internal static bool CanBuildCollection(Type dstType, Type elementType)
+        => (dstType.IsArray && dstType.GetArrayRank() == 1)
+           || dstType.IsAssignableFrom(typeof(List<>).MakeGenericType(elementType));
 }

@@ -315,7 +315,7 @@ internal static class MemberPlanResolver
             if (IsEnumMapping(source, destination)) return ConversionKind.EnumByName;
             if (IsDictionaryMapping(source, destination, out _, out _, out _, out _)) return ConversionKind.Dictionary;
             if (IsCollectionMapping(source, destination, out sourceElement, out destinationElement)) return ConversionKind.Collection;
-            if (IsComplexType(source)) return ConversionKind.NestedMap;
+            if (MapsAsNestedPair(source, destination)) return ConversionKind.NestedMap;
             return ConversionKind.Incompatible;
         }
     }
