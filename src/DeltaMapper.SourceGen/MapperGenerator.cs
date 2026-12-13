@@ -3,6 +3,8 @@ using DeltaMapper.SourceGen.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
 
 namespace DeltaMapper.SourceGen
 {
@@ -31,8 +33,8 @@ namespace DeltaMapper.SourceGen
                 .Where(static m => m is not null);
 
             // 3. Register source output
-            context.RegisterSourceOutput(classDeclarations,
-                static (spc, info) => Execute(spc, info!));
+            context.RegisterSourceOutput(classDeclarations.Collect(),
+                static (spc, infos) => Execute(spc, infos));
         }
 
         private static MappingInfo? GetMappingInfo(GeneratorAttributeSyntaxContext context)
@@ -146,18 +148,33 @@ namespace DeltaMapper.SourceGen
                 && classDecl.Span.Contains(firstReference.Span);
         }
 
-        private static void Execute(SourceProductionContext context, MappingInfo info)
+        /// <summary>Plans every profile first, so one rule can name the files of all of them.</summary>
+        private static void Execute(SourceProductionContext context, ImmutableArray<MappingInfo?> infos)
+        {
+            var plans = infos
+                .OfType<MappingInfo>()
+                .Select(info => Analyze(context, info))
+                .OfType<ProfilePlan>()
+                .ToList();
+            var hintNames = HintNames.Resolve(plans.Select(plan => (plan.Info.ProfileClass, plan.Pairs)));
+
+            foreach (var plan in plans)
+                Emit(context, plan, hintNames[plan.Info.ProfileClass]);
+        }
+
+        /// <summary>Reports the profile's diagnostics and keeps its pairs; null when no pair is left to emit.</summary>
+        private static ProfilePlan? Analyze(SourceProductionContext context, MappingInfo info)
         {
             var properties = new MappableProperties(info.Compilation, info.ProfileClass);
 
             // DM002 and DM005 drop a pair; each kept pair is listed once, and maps read `pairs`.
-            var pairs = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst)>();
+            var keptPairs = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst)>();
             var validMappings = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst, Location Location)>();
 
             foreach (var (attr, location) in info.RawAttributes)
             {
                 var pair = MappingAnalyzer.ResolveAndValidateTypes(context, attr, location);
-                if (pair is null || PropertyAssignment.HasPair(pairs, pair.Value.Src, pair.Value.Dst)) continue;
+                if (pair is null || PropertyAssignment.HasPair(keptPairs, pair.Value.Src, pair.Value.Dst)) continue;
 
                 if (!properties.CanConstruct(pair.Value.Dst))
                 {
@@ -166,9 +183,11 @@ namespace DeltaMapper.SourceGen
                     continue;
                 }
 
-                pairs.Add((pair.Value.Src, pair.Value.Dst));
+                keptPairs.Add((pair.Value.Src, pair.Value.Dst));
                 validMappings.Add((pair.Value.Src, pair.Value.Dst, location));
             }
+
+            var pairs = new ProfilePairs(keptPairs);
 
             // DM001, DM003 and DM004 cover kept pairs only; a dropped one already has DM002 or DM005.
             foreach (var (src, dst, location) in validMappings)
@@ -178,24 +197,40 @@ namespace DeltaMapper.SourceGen
                 MappingAnalyzer.ReportIncompatibleMapMembers(context, properties, src, dst, pairs, info.Config);
             }
 
-            if (validMappings.Count == 0) return;
+            return validMappings.Count == 0 ? null : new ProfilePlan(info, properties, pairs);
+        }
 
-            // Emit one map-method file per (src, dst) pair.
-            foreach (var (src, dst) in pairs)
+        private static void Emit(SourceProductionContext context, ProfilePlan plan, HintNames hintNames)
+        {
+            var info = plan.Info;
+
+            // Emit one map-method file and one factory file per (src, dst) pair.
+            foreach (var (src, dst) in plan.Pairs)
             {
-                var source = EmitHelper.EmitMapMethod(info.ProfileClass, properties, src, dst, pairs, info.Config);
-                var hintName = HintNames.Map(info.ProfileClass, src, dst);
-                context.AddSource(hintName, source);
+                var source = EmitHelper.EmitMapMethod(info.ProfileClass, plan.Properties, src, dst, plan.Pairs, info.Config);
+                context.AddSource(hintNames.Map(src, dst), source);
 
-                var factorySource = EmitHelper.EmitFactoryMethod(info.ProfileClass, properties, src, dst, pairs, info.Config);
-                var factoryHintName = HintNames.Factory(info.ProfileClass, src, dst);
-                context.AddSource(factoryHintName, factorySource);
+                var factorySource = EmitHelper.EmitFactoryMethod(info.ProfileClass, plan.Properties, src, dst, plan.Pairs, info.Config);
+                context.AddSource(hintNames.Factory(src, dst), factorySource);
             }
 
             // Emit one ModuleInitializer file per profile class (covers all pairs)
-            var initSource = EmitHelper.EmitModuleInitializer(info.ProfileClass, pairs);
-            var initHintName = HintNames.ModuleInitializer(info.ProfileClass);
-            context.AddSource(initHintName, initSource);
+            var initSource = EmitHelper.EmitModuleInitializer(info.ProfileClass, plan.Pairs);
+            context.AddSource(hintNames.ModuleInitializer, initSource);
+        }
+    }
+
+    internal sealed class ProfilePlan
+    {
+        public MappingInfo Info { get; }
+        public MappableProperties Properties { get; }
+        public ProfilePairs Pairs { get; }
+
+        public ProfilePlan(MappingInfo info, MappableProperties properties, ProfilePairs pairs)
+        {
+            Info = info;
+            Properties = properties;
+            Pairs = pairs;
         }
     }
 

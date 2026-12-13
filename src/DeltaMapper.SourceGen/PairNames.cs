@@ -5,15 +5,35 @@ using Microsoft.CodeAnalysis;
 namespace DeltaMapper.SourceGen
 {
     /// <summary>The one rule that names a pair's generated methods.</summary>
-    /// <remarks>A pair keeps <c>{Src}_To_{Dst}</c> and <c>Map{Src}To{Dst}</c> unless its simple names clash.</remarks>
+    /// <remarks>A pair keeps <c>{Src}_To_{Dst}</c> unless its names clash; a shared name is numbered.</remarks>
     internal static class PairNames
     {
         private const char EscapeMarker = '_';
         private const string HexDigitsFormat = "X4";
 
-        /// <summary>The <c>{Src}_To_{Dst}</c> name that keys a pair's methods.</summary>
-        /// <remarks>A colliding pair names its full destination, escaped.</remarks>
-        public static string For(
+        /// <summary>The <c>{Src}_To_{Dst}</c> name of a pair of the profile <paramref name="pairs"/> holds.</summary>
+        /// <exception cref="ArgumentException">The pair is not one of <paramref name="pairs"/>.</exception>
+        public static string For(INamedTypeSymbol src, INamedTypeSymbol dst, ProfilePairs pairs) => pairs.MethodName(src, dst);
+
+        /// <summary>The <c>{Src}_To_{Dst}</c> name of each pair, aligned with the pairs, unique per source.</summary>
+        /// <remarks>A colliding pair names its full destination, escaped; a name still shared gets a number.</remarks>
+        public static string[] Resolve(IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> pairs)
+        {
+            var names = new string[pairs.Count];
+            foreach (var sameSource in Enumerable.Range(0, pairs.Count).GroupBy(index => pairs[index].Src, SymbolEqualityComparer.Default))
+            {
+                var indexes = sameSource.ToList();
+                var entries = indexes
+                    .Select(index => (Key: pairs[index].Dst.ToDisplayString(), Name: Stem(pairs[index].Src, pairs[index].Dst, pairs)))
+                    .ToList();
+                var resolved = UniqueNames.Resolve(entries, StringComparer.Ordinal);
+                for (var position = 0; position < indexes.Count; position++)
+                    names[indexes[position]] = resolved[position];
+            }
+            return names;
+        }
+
+        private static string Stem(
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
             IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> pairs)

@@ -12,14 +12,14 @@ namespace DeltaMapper.SourceGen
 
         // ── map method emission ──────────────────────────────────────────────
 
-        /// <summary>Emits the partial-class map method for one pair; knownPairs enables nested mapping.</summary>
+        /// <summary>Emits the partial-class map method for one pair; pairs enable nested mapping.</summary>
         /// <remarks>attrConfig supplies the [IgnoreMember], [NullSubstitute] and [MapMember] overrides.</remarks>
         public static string EmitMapMethod(
             INamedTypeSymbol profileClass,
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)>? knownPairs = null,
+            ProfilePairs pairs,
             AttributeConfig? attrConfig = null)
         {
             var ns = profileClass.ContainingNamespace.IsGlobalNamespace
@@ -28,7 +28,6 @@ namespace DeltaMapper.SourceGen
 
             var srcFullName = src.ToDisplayString();
             var dstFullName = dst.ToDisplayString();
-            var pairs = knownPairs ?? Array.Empty<(INamedTypeSymbol, INamedTypeSymbol)>();
             var methodName = $"Map_{PairNames.For(src, dst, pairs)}";
             var assignmentLines = BuildAssignmentLines(properties, src, dst, pairs, attrConfig);
 
@@ -61,7 +60,7 @@ using System.Linq;
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)>? knownPairs = null,
+            ProfilePairs pairs,
             AttributeConfig? attrConfig = null)
         {
             var ns = profileClass.ContainingNamespace.IsGlobalNamespace
@@ -70,7 +69,6 @@ using System.Linq;
 
             var srcFullName = src.ToDisplayString();
             var dstFullName = dst.ToDisplayString();
-            var pairs = knownPairs ?? Array.Empty<(INamedTypeSymbol, INamedTypeSymbol)>();
             var methodName = $"Create_{PairNames.For(src, dst, pairs)}";
 
             var indent = ns is not null ? IndentUnit : "";
@@ -201,7 +199,7 @@ using System.Linq;
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs,
+            ProfilePairs knownPairs,
             AttributeConfig? attrConfig)
         {
             var srcProps = properties.GetReadable(src);
@@ -250,7 +248,7 @@ using System.Linq;
         /// <remarks>One file per profile class; one Register call per (src, dst) pair.</remarks>
         public static string EmitModuleInitializer(
             INamedTypeSymbol profileClass,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> mappings)
+            ProfilePairs mappings)
         {
             var ns = profileClass.ContainingNamespace.IsGlobalNamespace
                 ? null
@@ -300,7 +298,7 @@ using System.Linq;
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs,
+            ProfilePairs knownPairs,
             AttributeConfig? attrConfig = null)
         {
             var srcProps = properties.GetReadable(src);

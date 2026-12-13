@@ -12,7 +12,7 @@ namespace DeltaMapper.SourceGen
         public static string? Build(
             IPropertySymbol srcProp,
             IPropertySymbol dstProp,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs,
+            ProfilePairs knownPairs,
             NullSubstituteConfig? substitute)
         {
             if (Resolve(srcProp, dstProp, knownPairs, substitute) is not { } copy)
@@ -27,7 +27,7 @@ namespace DeltaMapper.SourceGen
         public static string? BuildInitializerValue(
             IPropertySymbol srcProp,
             IPropertySymbol dstProp,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs,
+            ProfilePairs knownPairs,
             NullSubstituteConfig? substitute)
         {
             if (Resolve(srcProp, dstProp, knownPairs, substitute) is not { } copy)
@@ -39,7 +39,7 @@ namespace DeltaMapper.SourceGen
         private static MemberCopy? Resolve(
             IPropertySymbol srcProp,
             IPropertySymbol dstProp,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs,
+            ProfilePairs knownPairs,
             NullSubstituteConfig? substitute)
         {
             var dstType = dstProp.Type;
@@ -82,7 +82,7 @@ namespace DeltaMapper.SourceGen
             IPropertySymbol dstProp,
             ITypeSymbol dstElement,
             string materialize,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs)
+            ProfilePairs knownPairs)
         {
             var srcElement = TypeShapes.GetEnumerableElementType(srcProp.Type);
             if (srcElement is null)
@@ -127,7 +127,7 @@ namespace DeltaMapper.SourceGen
             string srcName,
             INamedTypeSymbol srcType,
             INamedTypeSymbol dstType,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs)
+            ProfilePairs knownPairs)
         {
             var create = $"Create_{PairNames.For(srcType, dstType, knownPairs)}(src.{srcName})";
             return new MemberCopy(create, NonNullAccessOf(srcName, srcType));
@@ -137,7 +137,7 @@ namespace DeltaMapper.SourceGen
         private static string BuildElementMapper(
             INamedTypeSymbol srcElement,
             INamedTypeSymbol dstElement,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs)
+            ProfilePairs knownPairs)
         {
             var create = $"Create_{PairNames.For(srcElement, dstElement, knownPairs)}(x)";
             return srcElement.IsReferenceType ? $"x => {NullOr("x", create)}" : $"x => {create}";

@@ -8,7 +8,7 @@ namespace DeltaMapper.SourceGen.Tests;
 public class GeneratedNameCollisionTests
 {
     /// <summary>A mapper with one unrelated runtime map, as a configuration needs one.</summary>
-    private const string MapperSupport = """
+    internal const string MapperSupport = """
 
         namespace Support
         {

@@ -14,7 +14,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs,
+            ProfilePairs knownPairs,
             Location attributeLocation,
             AttributeConfig config)
         {
@@ -105,7 +105,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs,
+            ProfilePairs knownPairs,
             AttributeConfig config)
         {
             var srcProps = properties.GetReadable(src);
