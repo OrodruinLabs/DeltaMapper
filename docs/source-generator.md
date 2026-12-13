@@ -48,6 +48,16 @@ A null source class member gives null for every member, also one that a construc
 
 The other overloads of `IMapper.Map` (mapping into an existing instance, `object` and collection sources) and calls with middleware reach the map method, which does not set `init`-only members.
 
+## Collection members
+
+A generated map builds a new collection for a `List<T>`, `IList<T>`, `ICollection<T>`, `IEnumerable<T>` or `IReadOnlyList<T>` member, also when the source member has the same type. The destination holds the source's elements in its own collection.
+
+A same-type `IReadOnlyCollection<T>` member is the exception: both paths assign the source's instance.
+
+`Map` with a runtime profile assigns the source's collection instance to a destination member whose type it is assignable to, so both objects hold the same collection.
+
+Do not depend on either behaviour when the destination's collection must be independent of the source's: copy it yourself.
+
 ## Attributes
 
 Attributes let you customize a source-generated map without writing a runtime Profile or calling `ForMember`. Apply them to the same `partial` class as `[GenerateMap]`.
