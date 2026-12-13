@@ -62,8 +62,8 @@ public class MapperGeneratorAdvancedTests
         var sourceText = mapTree!.ToString();
         sourceText.Should().Contain("Create_Address_To_AddressDto",
             "nested Address property should delegate to the Address->AddressDto factory");
-        sourceText.Should().Contain("if (src.Address is not null)",
-            "a null nested source leaves the destination member as it is");
+        sourceText.Should().Contain("dst.Address = src.Address is null ? default! : Create_Address_To_AddressDto(src.Address);",
+            "a null nested source gives null, as Map does");
     }
 
     [Fact]

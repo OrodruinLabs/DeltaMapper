@@ -359,13 +359,13 @@ public class GeneratedMapBehaviorTests
     }
 
     [Fact]
-    public void SameTypeClassMember_WithANullSource_KeepsTheDestinationInitializer()
+    public void SameTypeClassMember_WithANullSource_GivesNull()
     {
         var assembly = GeneratorTestHelper.CompileAndLoad(SameTypeClassSource);
         dynamic src = assembly.New("MyApp.Src");
 
         dynamic dst = assembly.Map("MyApp.P", "MapSrcToDst", (object)src);
 
-        ((string)dst.Home.City).Should().Be("initializer", "a null source leaves the destination member as it is");
+        ((object?)dst.Home).Should().BeNull("a null source gives null, as Map does, over the destination initializer");
     }
 }

@@ -229,7 +229,7 @@ public class GeneratedUnconstructableDestinationTests
     }
 
     [Fact]
-    public void RequiredNestedMember_SetByAConstructorWithSetsRequiredMembers_KeepsItsValueForANullSource()
+    public void RequiredNestedMember_SetByAConstructorWithSetsRequiredMembers_GivesNullForANullSource()
     {
         const string source = """
             using System.Diagnostics.CodeAnalysis;
@@ -257,7 +257,7 @@ public class GeneratedUnconstructableDestinationTests
             """;
 
         GeneratorTestHelper.RunGenerator(source).Diagnostics.Should().NotContain(d => d.Id == "DM005");
-        GeneratorTestHelper.CompileAndLoad(source).Call<string>("MyApp.Probe", "Run").Should().Be("3|9");
+        GeneratorTestHelper.CompileAndLoad(source).Call<string>("MyApp.Probe", "Run").Should().Be("3|");
     }
 
     [Fact]

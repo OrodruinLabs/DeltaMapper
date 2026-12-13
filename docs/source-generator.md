@@ -42,7 +42,9 @@ The IMapper path automatically detects and uses source-gen delegates when availa
 
 ## `init`-only members
 
-The generated factory fills `init`-only destination members when the destination is a value type or a non-abstract class with a constructor the profile class can call without arguments. Only calls that reach the factory fill them: `MapUserToUserDto(src)` and `mapper.Map<User, UserDto>(src)` without middleware. A null source class member gives null for an `init`-only member.
+The generated factory fills `init`-only destination members when the destination is a value type or a non-abstract class with a constructor the profile class can call without arguments. Only calls that reach the factory fill them: `MapUserToUserDto(src)` and `mapper.Map<User, UserDto>(src)` without middleware.
+
+A null source class member gives null for every member, also one that a constructor or an initializer sets and one that an existing destination holds, as `Map` does. A `[NullSubstitute]` member gets its substitute, and a non-nullable struct member that is neither `init`-only nor `required` keeps its value.
 
 The other overloads of `IMapper.Map` (mapping into an existing instance, `object` and collection sources) and calls with middleware reach the map method, which does not set `init`-only members.
 

@@ -9,7 +9,7 @@ namespace DeltaMapper.SourceGen
     internal static class PropertyAssignment
     {
         /// <summary>The assignment statement for the pair of properties, or null when the generator skips it.</summary>
-        /// <remarks>knownPairs enable nested mapping; substitute is the member's [NullSubstitute].</remarks>
+        /// <remarks>A null source gives null (a struct keeps its value); knownPairs enable nesting.</remarks>
         public static string? Build(
             IPropertySymbol srcProp,
             IPropertySymbol dstProp,
@@ -19,12 +19,21 @@ namespace DeltaMapper.SourceGen
             if (Resolve(srcProp, dstProp, knownPairs, substitute) is not { } copy)
                 return null;
 
-            var guard = copy.NonNullAccess is null ? "" : $"if ({copy.NonNullAccess} is not null) ";
-            return $"{guard}dst.{dstProp.Name} = {copy.Value};";
+            if (copy.NonNullAccess is not { } access)
+                return $"dst.{dstProp.Name} = {copy.Value};";
+
+            // A struct destination never takes the same-type route, so ForgiveTypeArguments is false here.
+            return IsNonNullableValueType(dstProp.Type)
+                ? $"if ({access} is not null) dst.{dstProp.Name} = {copy.Value};"
+                : $"dst.{dstProp.Name} = {NullOrForgiven(access, copy)};";
         }
 
+        /// <summary>True for a struct member that cannot hold null, so a null source leaves it as it is.</summary>
+        private static bool IsNonNullableValueType(ITypeSymbol type)
+            => type.IsValueType && !ValueConversion.IsNullable(type);
+
         /// <summary>The value an object initializer gives the destination property, or null if skipped.</summary>
-        /// <remarks>Same rule as <see cref="Build"/>; a null source gives null, as Map does.</remarks>
+        /// <remarks>As <see cref="Build"/>, except that an initializer gives a struct member default.</remarks>
         public static string? BuildInitializerValue(
             IPropertySymbol srcProp,
             IPropertySymbol dstProp,
@@ -34,7 +43,7 @@ namespace DeltaMapper.SourceGen
             if (Resolve(srcProp, dstProp, knownPairs, substitute) is not { } copy)
                 return null;
 
-            return copy.NonNullAccess is null ? copy.Value : NullOr(copy.NonNullAccess, copy.Value);
+            return copy.NonNullAccess is { } access ? NullOrForgiven(access, copy) : copy.Value;
         }
 
         private static MemberCopy? Resolve(
@@ -64,11 +73,11 @@ namespace DeltaMapper.SourceGen
                     return BuildNestedValue(srcName, srcComplex, dstComplex, knownPairs);
                 }
 
-                // No known pair: a same-type class member is copied when set; a value type copies below.
+                // No known pair: a same-type class member is copied, null included; a value type copies below.
                 if (dstComplex.IsReferenceType && ValueConversion.IsAssignable(srcProp.Type, dstType))
                 {
-                    var value = ForgiveMember($"src.{srcName}", srcProp.Type, dstType, maybeNull: false);
-                    return new MemberCopy(value, NonNullAccessOf(srcName, srcProp.Type));
+                    var forgive = TypeArgumentsDiffer(srcProp.Type, dstType);
+                    return new MemberCopy($"src.{srcName}", NonNullAccessOf(srcName, srcProp.Type), forgive);
                 }
             }
 
@@ -163,11 +172,19 @@ namespace DeltaMapper.SourceGen
         /// <summary>The expression that gives null for a null access and the value otherwise.</summary>
         private static string NullOr(string access, string value) => $"{access} is null ? default! : {value}";
 
-        /// <summary>The source access that must not be null for the member to be copied, or null.</summary>
+        /// <summary>The copy's value, or null for a null access; `!` wraps it when type arguments differ.</summary>
+        /// <remarks>A conditional loses the `!` a bare value carries, so the whole conditional is forgiven.</remarks>
+        private static string NullOrForgiven(string access, MemberCopy copy)
+        {
+            var value = NullOr(access, copy.Value);
+            return copy.ForgiveTypeArguments ? $"({value})!" : value;
+        }
+
+        /// <summary>The source access whose null value gives null (a struct member keeps its value), or null.</summary>
         private static string? NonNullAccessOf(string srcName, ITypeSymbol srcType)
             => srcType.IsReferenceType ? $"src.{srcName}" : null;
 
-        /// <summary>Maps a nested member through its factory, guarded by the nested source being non-null.</summary>
+        /// <summary>Maps a nested member through its factory; a null nested source gives null.</summary>
         /// <remarks>The factory fills init-only members, which a map method over a new instance cannot set.</remarks>
         private static MemberCopy BuildNestedValue(
             string srcName,
@@ -209,13 +226,17 @@ namespace DeltaMapper.SourceGen
             /// <summary>The expression of the destination member's value.</summary>
             public string Value { get; }
 
-            /// <summary>The source access that must be non-null to copy; null for no guard.</summary>
+            /// <summary>The source access whose null gives a null member; null when the value is never null.</summary>
             public string? NonNullAccess { get; }
 
-            public MemberCopy(string value, string? nonNullAccess = null)
+            /// <summary>True when the value needs `!` because its type arguments differ in nullability.</summary>
+            public bool ForgiveTypeArguments { get; }
+
+            public MemberCopy(string value, string? nonNullAccess = null, bool forgiveTypeArguments = false)
             {
                 Value = value;
                 NonNullAccess = nonNullAccess;
+                ForgiveTypeArguments = forgiveTypeArguments;
             }
         }
     }
