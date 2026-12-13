@@ -18,3 +18,4 @@ The Roslyn incremental generator and analyzers behind `[GenerateMap]`. Read the 
 - `InternalsVisibleTo` exposes internals to `DeltaMapper.SourceGen.Tests` only.
 - Target one project and one framework while you work:
   `dotnet test tests/DeltaMapper.SourceGen.Tests -c Release -f net10.0 --filter <expression>`.
+- The net8.0 test target runs on Roslyn 4.8, the generator's floor. Run `-f net8.0` before landing a change to emitted code.
