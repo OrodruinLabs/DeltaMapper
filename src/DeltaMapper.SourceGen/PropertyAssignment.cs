@@ -52,12 +52,7 @@ namespace DeltaMapper.SourceGen
                 return BuildCollectionValue(srcProp, dstArray.ElementType, "ToArray", knownPairs);
 
             if (dstType is INamedTypeSymbol dstList && TypeShapes.IsListType(dstList))
-            {
-                var dstElement = GetCollectionElementType(dstList);
-                return dstElement is null
-                    ? null
-                    : BuildCollectionValue(srcProp, dstElement, "ToList", knownPairs);
-            }
+                return BuildCollectionValue(srcProp, dstList.TypeArguments[0], "ToList", knownPairs);
 
             // ── nested complex type ──────────────────────────────────────────
             if (dstType is INamedTypeSymbol dstComplex && TypeShapes.IsComplexType(dstComplex))
@@ -88,11 +83,11 @@ namespace DeltaMapper.SourceGen
             string materialize,
             IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs)
         {
-            var srcElement = GetSourceElementType(srcProp.Type);
+            var srcElement = TypeShapes.GetEnumerableElementType(srcProp.Type);
             if (srcElement is null)
                 return null;
 
-            var read = $"src.{srcProp.Name}?";
+            var read = srcProp.Type.IsReferenceType ? $"src.{srcProp.Name}?" : $"src.{srcProp.Name}";
 
             if (SymbolEqualityComparer.Default.Equals(srcElement, dstElement))
                 return new MemberCopy($"{read}.{materialize}()");
@@ -106,10 +101,6 @@ namespace DeltaMapper.SourceGen
 
             return null;
         }
-
-        /// <summary>The element type of an array or a one-argument generic collection, or null.</summary>
-        private static ITypeSymbol? GetSourceElementType(ITypeSymbol type)
-            => type is IArrayTypeSymbol array ? array.ElementType : GetCollectionElementType(type as INamedTypeSymbol);
 
         /// <summary>The source access that must not be null for the member to be copied, or null.</summary>
         private static string? NonNullAccessOf(string srcName, ITypeSymbol srcType)
@@ -135,12 +126,6 @@ namespace DeltaMapper.SourceGen
         {
             var create = $"Create_{PairNames.For(srcElement, dstElement, knownPairs)}(x)";
             return srcElement.IsReferenceType ? $"x => x is null ? default! : {create}" : $"x => {create}";
-        }
-
-        private static ITypeSymbol? GetCollectionElementType(INamedTypeSymbol? type)
-        {
-            if (type is null || !type.IsGenericType) return null;
-            return type.TypeArguments.Length == 1 ? type.TypeArguments[0] : null;
         }
 
         internal static bool HasPair(

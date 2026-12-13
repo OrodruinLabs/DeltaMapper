@@ -26,6 +26,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A generated map gives the `[NullSubstitute]` value for a null source member that widens to its destination's type (`int?` into `long`), as `Map` does.
 - A generated map gives the `[NullSubstitute]` value, as `Map` does, for a string or char constant that holds a control character or a line separator, and for a `float` or `double` constant that is `NaN` or an infinity.
 - A generated map writes an integer `[NullSubstitute]` constant with an ASCII minus sign under any culture, including one whose minus sign is another character.
+- The source generator treats a source member of a one-type-argument generic type as a collection only when it implements `IEnumerable<T>` of that argument. A struct collection such as `ImmutableArray<int>` maps into a `List<int>` or an array, and a type such as `Lazy<int>` or a custom `Box<T>` into a collection member is reported as unmapped (DM001).
 
 ---
 
