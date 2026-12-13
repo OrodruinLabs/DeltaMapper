@@ -65,12 +65,20 @@ jobs:
       - name: Lint comments in the whole repository
         run: uvx --from agent-comment-lint==1.8.0 agent-comment-lint --all
 
+  hook-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test the pre-push hook
+        run: sh .githooks/pre-push.test.sh
+
   build-and-test:
-    needs: [test, comment-lint]
+    needs: [test, comment-lint, hook-tests]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Require every test leg and the comment lint to pass
+      - name: Require every test leg, the comment lint and the hook tests to pass
         run: |
           if [ "${{ needs.test.result }}" != "success" ]; then
             echo "test legs finished as: ${{ needs.test.result }}"
@@ -78,5 +86,9 @@ jobs:
           fi
           if [ "${{ needs.comment-lint.result }}" != "success" ]; then
             echo "comment lint finished as: ${{ needs.comment-lint.result }}"
+            exit 1
+          fi
+          if [ "${{ needs.hook-tests.result }}" != "success" ]; then
+            echo "hook tests finished as: ${{ needs.hook-tests.result }}"
             exit 1
           fi
