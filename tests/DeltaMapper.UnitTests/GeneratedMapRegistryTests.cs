@@ -109,6 +109,38 @@ public class GeneratedMapRegistryTests : IDisposable
     }
 
     [Fact]
+    public void GR06b_TryGetFactoryNonGeneric_WhenRegistered_ReturnsInvocableFactory()
+    {
+        GeneratedMapRegistry.RegisterFactory<User, UserDto>(src => new UserDto { Id = src.Id, FirstName = src.FirstName });
+
+        var found = GeneratedMapRegistry.TryGetFactory(typeof(User), typeof(UserDto), out var retrieved);
+
+        found.Should().BeTrue();
+        var dto = (UserDto)retrieved!(new User { Id = 42, FirstName = "Test" });
+        dto.Id.Should().Be(42);
+        dto.FirstName.Should().Be("Test");
+    }
+
+    [Fact]
+    public void GR07b_TryGetFactoryNonGeneric_WhenNotRegistered_ReturnsFalse()
+    {
+        var found = GeneratedMapRegistry.TryGetFactory(typeof(User), typeof(UserSummaryDto), out var retrieved);
+
+        found.Should().BeFalse();
+        retrieved.Should().BeNull();
+    }
+
+    [Fact]
+    public void GR07c_Clear_RemovesTheFactoryFromTheNonGenericLookup()
+    {
+        GeneratedMapRegistry.RegisterFactory<User, UserDto>(src => new UserDto());
+
+        GeneratedMapRegistry.Clear();
+
+        GeneratedMapRegistry.TryGetFactory(typeof(User), typeof(UserDto), out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void GR08_FastPath_UsesFactory_WhenNoCompiledMapForTypePair()
     {
         // Register a factory — simulating what [ModuleInitializer] does

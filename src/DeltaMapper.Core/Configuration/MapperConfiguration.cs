@@ -85,7 +85,10 @@ public sealed class MapperConfiguration
         if (ctx.TryGetMapped(source, dstType, out var cached))
             return cached;
 
-        // Fall back to source-generated delegates registered via GeneratedMapRegistry
+        // Fall back to source-generated code registered via GeneratedMapRegistry
+        if (existingDest is null && GeneratedMapRegistry.TryGetFactory(srcType, dstType, out var factory))
+            return CreateWithFactory(source, dstType, ctx, factory);
+
         if (GeneratedMapRegistry.TryGet(srcType, dstType, out var generatedDelegate))
         {
             var destination = existingDest ?? Activator.CreateInstance(dstType)
@@ -96,6 +99,15 @@ public sealed class MapperConfiguration
         }
 
         throw DeltaMapperException.ForMissingMapping(srcType, dstType);
+    }
+
+    /// <summary>Builds the destination with the generated factory, which fills <c>init</c> members.</summary>
+    private static object CreateWithFactory(
+        object source, Type dstType, MapperContext ctx, Func<object, object> factory)
+    {
+        var destination = factory(source);
+        ctx.Register(source, dstType, destination);
+        return destination;
     }
 
     internal bool HasMap(Type srcType, Type dstType) => _registry.ContainsKey((srcType, dstType));

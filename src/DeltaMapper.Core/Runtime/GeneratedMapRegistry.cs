@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 
 namespace DeltaMapper.Runtime;
 
@@ -11,8 +12,10 @@ public static class GeneratedMapRegistry
     // Boxed Action<object,object> wrappers keyed the same way — avoids DynamicInvoke at call time.
     private static readonly ConcurrentDictionary<(Type, Type), Action<object, object>> _boxedRegistry = new();
 
-    // Factory delegates: create AND map in one call — used by the fast path in Mapper.Map<>.
-    private static readonly ConcurrentDictionary<(Type, Type), Delegate> _factoryRegistry = new();
+    // Factories create AND map in one call: Mapper.Map<S, D> uses the typed one, MapperConfiguration the boxed one.
+    private static readonly ConcurrentDictionary<(Type, Type), RegisteredFactory> _factoryRegistry = new();
+
+    private readonly record struct RegisteredFactory(Delegate Typed, Func<object, object> Boxed);
 
     /// <summary>Registers a source-generated mapping delegate for the given type pair.</summary>
     public static void Register<TSource, TDestination>(Action<TSource, TDestination> mapAction)
@@ -40,15 +43,16 @@ public static class GeneratedMapRegistry
     public static void RegisterFactory<TSource, TDestination>(Func<TSource, TDestination> factory)
     {
         ArgumentNullException.ThrowIfNull(factory);
-        _factoryRegistry[(typeof(TSource), typeof(TDestination))] = factory;
+        _factoryRegistry[(typeof(TSource), typeof(TDestination))] =
+            new RegisteredFactory(factory, src => factory((TSource)src)!);
     }
 
     /// <summary>Attempts to retrieve a registered factory delegate for the given type pair.</summary>
     public static bool TryGetFactory<TSource, TDestination>(out Func<TSource, TDestination>? factory)
     {
-        if (_factoryRegistry.TryGetValue((typeof(TSource), typeof(TDestination)), out var del))
+        if (_factoryRegistry.TryGetValue((typeof(TSource), typeof(TDestination)), out var registered))
         {
-            factory = (Func<TSource, TDestination>)del;
+            factory = (Func<TSource, TDestination>)registered.Typed;
             return true;
         }
         factory = null;
@@ -62,6 +66,22 @@ public static class GeneratedMapRegistry
         ArgumentNullException.ThrowIfNull(destType);
 
         return _boxedRegistry.TryGetValue((sourceType, destType), out mapAction);
+    }
+
+    /// <summary>Looks up the registered factory as a boxed wrapper, for run-time types.</summary>
+    internal static bool TryGetFactory(
+        Type sourceType, Type destType, [NotNullWhen(true)] out Func<object, object>? factory)
+    {
+        ArgumentNullException.ThrowIfNull(sourceType);
+        ArgumentNullException.ThrowIfNull(destType);
+
+        if (_factoryRegistry.TryGetValue((sourceType, destType), out var registered))
+        {
+            factory = registered.Boxed;
+            return true;
+        }
+        factory = null;
+        return false;
     }
 
     /// <summary>Checks whether a factory delegate is registered for the given type pair.</summary>
