@@ -1,6 +1,7 @@
 using DeltaMapper.Configuration;
 using FluentAssertions;
 using Xunit;
+using static DeltaMapper.UnitTests.TestMappers;
 
 namespace DeltaMapper.UnitTests;
 
@@ -25,15 +26,6 @@ public class StructDestinationTests
     public readonly record struct ReadonlyPoint(int X, int Y);
 
     public struct InitOnlyPoint { public int X { get; init; } public int Y { get; init; } }
-
-    private sealed class MapsProfile : Profile
-    {
-        public MapsProfile(Action<MapsProfile> configure) => configure(this);
-        public void Add<TSrc, TDst>() => CreateMap<TSrc, TDst>();
-    }
-
-    private static IMapper MapperFor(Action<MapsProfile> maps)
-        => MapperConfiguration.Create(cfg => cfg.AddProfile(new MapsProfile(maps))).CreateMapper();
 
     [Fact]
     public void Map_ClassIntoStructMember_FillsTheMember()

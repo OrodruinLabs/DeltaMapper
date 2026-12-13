@@ -2,25 +2,13 @@ using System.Globalization;
 using DeltaMapper.Configuration;
 using FluentAssertions;
 using Xunit;
+using static DeltaMapper.UnitTests.TestMappers;
 
 namespace DeltaMapper.UnitTests;
 
 /// <summary>Mapping into constructor-built and init-only destinations converts like a settable property.</summary>
 public class ConstructorMappingTests
 {
-    private sealed class MapsProfile : Profile
-    {
-        public MapsProfile(Action<MapsProfile> configure) => configure(this);
-        public IMappingExpression<TSrc, TDst> Add<TSrc, TDst>() => CreateMap<TSrc, TDst>();
-    }
-
-    private static MapperConfiguration Config(Action<MapsProfile> maps, Action<MapperConfigurationBuilder>? builder = null)
-        => MapperConfiguration.Create(cfg =>
-        {
-            builder?.Invoke(cfg);
-            cfg.AddProfile(new MapsProfile(maps));
-        });
-
     // ── Models ───────────────────────────────────────────────────────────────
 
     public class Customer { public string Name { get; set; } = ""; }
@@ -40,7 +28,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Map_Record_FlattenedCtorParam()
     {
-        var mapper = Config(p => p.Add<Order, OrderFlatRec>()).CreateMapper();
+        var mapper = ConfigurationFor(p => p.Add<Order, OrderFlatRec>()).CreateMapper();
 
         var result = mapper.Map<Order, OrderFlatRec>(new Order { Id = 1, Customer = new Customer { Name = "n" } });
 
@@ -50,7 +38,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Map_Record_NestedCtorParam()
     {
-        var mapper = Config(p => { p.Add<Customer, CustomerRec>(); p.Add<Order, OrderNestedRec>(); }).CreateMapper();
+        var mapper = ConfigurationFor(p => { p.Add<Customer, CustomerRec>(); p.Add<Order, OrderNestedRec>(); }).CreateMapper();
 
         var result = mapper.Map<Order, OrderNestedRec>(new Order { Id = 1, Customer = new Customer { Name = "n" } });
 
@@ -60,7 +48,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Map_Record_NestedCtorParam_NullSource()
     {
-        var mapper = Config(p => { p.Add<Customer, CustomerRec>(); p.Add<Order, OrderNestedRec>(); }).CreateMapper();
+        var mapper = ConfigurationFor(p => { p.Add<Customer, CustomerRec>(); p.Add<Order, OrderNestedRec>(); }).CreateMapper();
 
         var result = mapper.Map<Order, OrderNestedRec>(new Order { Id = 1, Customer = null });
 
@@ -70,7 +58,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Map_InitOnlyRecord_NestedMember()
     {
-        var config = Config(p => { p.Add<Customer, CustomerRec>(); p.Add<Order, OrderInitRec>(); });
+        var config = ConfigurationFor(p => { p.Add<Customer, CustomerRec>(); p.Add<Order, OrderInitRec>(); });
 
         var result = config.CreateMapper().Map<Order, OrderInitRec>(new Order { Id = 2, Customer = new Customer { Name = "n" } });
 
@@ -96,7 +84,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Map_InitOnlyRecord_WideningDictionaryAndConverterMembers()
     {
-        var mapper = Config(
+        var mapper = ConfigurationFor(
             p => p.Add<MixedSource, MixedInit>(),
             cfg => cfg.CreateTypeConverter<string, DateTime>(s => DateTime.Parse(s, CultureInfo.InvariantCulture))).CreateMapper();
         var source = new MixedSource { Count = 3, Scores = new() { ["a"] = 1 }, Born = "2001-02-03" };
@@ -120,7 +108,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Map_GetOnlyClass_BuiltByConstructor()
     {
-        var mapper = Config(p => p.Add<PersonSource, GetOnlyDest>()).CreateMapper();
+        var mapper = ConfigurationFor(p => p.Add<PersonSource, GetOnlyDest>()).CreateMapper();
 
         var result = mapper.Map<PersonSource, GetOnlyDest>(new PersonSource { Id = 4, Name = "g" });
 
@@ -135,7 +123,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Map_CtorParam_Unflattened()
     {
-        var mapper = Config(p => p.Add<FlatCustomerSource, UnflattenRec>()).CreateMapper();
+        var mapper = ConfigurationFor(p => p.Add<FlatCustomerSource, UnflattenRec>()).CreateMapper();
 
         var result = mapper.Map<FlatCustomerSource, UnflattenRec>(new FlatCustomerSource { Id = 5, CustomerName = "u" });
 
@@ -149,7 +137,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Map_TypeConverter_ForClassSource_OnSettableProperty()
     {
-        var mapper = Config(
+        var mapper = ConfigurationFor(
             p => p.Add<LocatedSource, LocatedDest>(),
             cfg => cfg.CreateTypeConverter<Address, string>(a => a.City.ToUpperInvariant())).CreateMapper();
 
@@ -163,7 +151,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Map_Condition_OnFlattenedMember_IsHonoured()
     {
-        var mapper = Config(p => p.Add<Order, FlatDest>()
+        var mapper = ConfigurationFor(p => p.Add<Order, FlatDest>()
             .ForMember(d => d.CustomerName, o => o.Condition(s => s.Id > 0))).CreateMapper();
 
         var skipped = mapper.Map<Order, FlatDest>(new Order { Id = 0, Customer = new Customer { Name = "n" } });
@@ -180,7 +168,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Map_FlattenedCtorParam_WithNoConversion_GetsItsFallback_AndValidationReportsIt()
     {
-        var config = Config(p => p.Add<AgedOrder, AgedOrderRec>()
+        var config = ConfigurationFor(p => p.Add<AgedOrder, AgedOrderRec>()
             .ForMember(d => d.customerAge, o => o.Condition(_ => true)));
 
         var result = config.CreateMapper().Map<AgedOrder, AgedOrderRec>(new AgedOrder());
@@ -200,7 +188,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Build_NoResolvableConstructor_Throws()
     {
-        var act = () => Config(p => p.Add<PersonSource, Unbuildable>());
+        var act = () => ConfigurationFor(p => p.Add<PersonSource, Unbuildable>());
 
         act.Should().Throw<DeltaMapperException>().WithMessage("*'Unbuildable'*missing*");
     }
@@ -210,7 +198,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Build_ReplacedRegistrationWithNoUsableConstructor_DoesNotThrow()
     {
-        var mapper = Config(p =>
+        var mapper = ConfigurationFor(p =>
         {
             p.Add<PersonSource, Unbuildable>();
             p.Add<PersonSource, Unbuildable>().ConstructUsing(src => new Unbuildable(src.Id, "built"));
@@ -222,7 +210,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Build_LastRegistrationWithNoUsableConstructor_StillThrows()
     {
-        var act = () => Config(p =>
+        var act = () => ConfigurationFor(p =>
         {
             p.Add<PersonSource, Unbuildable>().ConstructUsing(src => new Unbuildable(src.Id, "built"));
             p.Add<PersonSource, Unbuildable>();
@@ -241,7 +229,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Cycle_ThroughConstructorTypes_ThrowsDeltaMapperException()
     {
-        var mapper = Config(p => { p.Add<CycParent, CycParentRec>(); p.Add<CycChild, CycChildRec>(); }).CreateMapper();
+        var mapper = ConfigurationFor(p => { p.Add<CycParent, CycParentRec>(); p.Add<CycChild, CycChildRec>(); }).CreateMapper();
         var parent = new CycParent { Id = 1 };
         parent.Children.Add(new CycChild { Id = 2, Parent = parent });
 
@@ -259,7 +247,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Patch_ConstructorOnlyClass_ReportsTheChangesAndReturnsTheNewInstance()
     {
-        var mapper = Config(p => p.Add<PatchSrc, CtorOnlyDst>()).CreateMapper();
+        var mapper = ConfigurationFor(p => p.Add<PatchSrc, CtorOnlyDst>()).CreateMapper();
 
         var diff = mapper.Patch(new PatchSrc(), new CtorOnlyDst(1) { Name = "old" });
 
@@ -271,7 +259,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Patch_Record_ReportsTheChangesAndReturnsTheNewInstance()
     {
-        var mapper = Config(p => p.Add<PatchSrc, PatchRec>()).CreateMapper();
+        var mapper = ConfigurationFor(p => p.Add<PatchSrc, PatchRec>()).CreateMapper();
 
         var diff = mapper.Patch(new PatchSrc(), new PatchRec(1, "old"));
 
@@ -295,7 +283,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Map_NonPublicParameterlessConstructor_IsUsedAndMembersAreAssigned()
     {
-        var mapper = Config(p => p.Add<PrivateCtorOrderDto, PrivateCtorOrder>()).CreateMapper();
+        var mapper = ConfigurationFor(p => p.Add<PrivateCtorOrderDto, PrivateCtorOrder>()).CreateMapper();
 
         var result = mapper.Map<PrivateCtorOrderDto, PrivateCtorOrder>(new PrivateCtorOrderDto { Id = 7, Name = "n" });
 
@@ -307,7 +295,7 @@ public class ConstructorMappingTests
     [Fact]
     public void ProjectTo_NonPublicParameterlessConstructor_GivesTheSameValuesAsMap()
     {
-        var mapper = Config(p => p.Add<PrivateCtorOrderDto, PrivateCtorOrder>()).CreateMapper();
+        var mapper = ConfigurationFor(p => p.Add<PrivateCtorOrderDto, PrivateCtorOrder>()).CreateMapper();
         var query = new[] { new PrivateCtorOrderDto { Id = 7, Name = "n" } }.AsQueryable();
 
         var result = mapper.ProjectTo<PrivateCtorOrder>(query).Single();
@@ -326,7 +314,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Map_LongIntoIntConstructorParameter_Throws()
     {
-        var mapper = Config(p => p.Add<WideSource, NarrowRec>()).CreateMapper();
+        var mapper = ConfigurationFor(p => p.Add<WideSource, NarrowRec>()).CreateMapper();
 
         var act = () => mapper.Map<WideSource, NarrowRec>(new WideSource { Count = 5 });
 
@@ -336,7 +324,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Map_NonNullNullableLongIntoIntConstructorParameter_Throws()
     {
-        var mapper = Config(p => p.Add<WideNullableSource, NarrowRec>()).CreateMapper();
+        var mapper = ConfigurationFor(p => p.Add<WideNullableSource, NarrowRec>()).CreateMapper();
 
         var act = () => mapper.Map<WideNullableSource, NarrowRec>(new WideNullableSource { Count = 5 });
 
@@ -346,7 +334,7 @@ public class ConstructorMappingTests
     [Fact]
     public void Map_NullNullableLongIntoIntConstructorParameter_GivesZero()
     {
-        var mapper = Config(p => p.Add<WideNullableSource, NarrowRec>()).CreateMapper();
+        var mapper = ConfigurationFor(p => p.Add<WideNullableSource, NarrowRec>()).CreateMapper();
 
         var result = mapper.Map<WideNullableSource, NarrowRec>(new WideNullableSource { Count = null });
 

@@ -3,25 +3,13 @@ using System.Linq.Expressions;
 using DeltaMapper.Configuration;
 using FluentAssertions;
 using Xunit;
+using static DeltaMapper.UnitTests.TestMappers;
 
 namespace DeltaMapper.UnitTests;
 
 /// <summary>GetProjection builds projections from the member plan; run here through LINQ to objects.</summary>
 public class ProjectionTests
 {
-    private sealed class MapsProfile : Profile
-    {
-        public MapsProfile(Action<MapsProfile> configure) => configure(this);
-        public IMappingExpression<TSrc, TDst> Add<TSrc, TDst>() => CreateMap<TSrc, TDst>();
-    }
-
-    private static MapperConfiguration Config(Action<MapsProfile> maps, Action<MapperConfigurationBuilder>? builder = null)
-        => MapperConfiguration.Create(cfg =>
-        {
-            builder?.Invoke(cfg);
-            cfg.AddProfile(new MapsProfile(maps));
-        });
-
     private static List<TDst> Project<TSrc, TDst>(MapperConfiguration config, params TSrc[] items)
         => items.AsQueryable().Select(config.GetProjection<TSrc, TDst>()).ToList();
 
@@ -72,7 +60,7 @@ public class ProjectionTests
     [Fact]
     public void GetProjection_IsCached()
     {
-        var config = Config(p => p.Add<Order, OrderDto>());
+        var config = ConfigurationFor(p => p.Add<Order, OrderDto>());
 
         config.GetProjection<Order, OrderDto>().Should().BeSameAs(config.GetProjection<Order, OrderDto>());
     }
@@ -80,7 +68,7 @@ public class ProjectionTests
     [Fact]
     public void GetProjection_NonGeneric_MatchesGeneric()
     {
-        var config = Config(p => p.Add<Order, OrderDto>());
+        var config = ConfigurationFor(p => p.Add<Order, OrderDto>());
 
         var nonGeneric = config.GetProjection(typeof(Order), typeof(OrderDto));
 
@@ -91,7 +79,7 @@ public class ProjectionTests
     [Fact]
     public void GetProjection_MissingMap_Throws()
     {
-        var config = Config(p => p.Add<Order, OrderDto>());
+        var config = ConfigurationFor(p => p.Add<Order, OrderDto>());
 
         var act = () => config.GetProjection<Order, PosRec>();
 
@@ -104,7 +92,7 @@ public class ProjectionTests
     [Fact]
     public void GetProjection_FailedBuild_IsNotCached()
     {
-        var config = Config(p => p.Add<StatusSource, StatusDest>());
+        var config = ConfigurationFor(p => p.Add<StatusSource, StatusDest>());
 
         var first = () => config.GetProjection<StatusSource, StatusDest>();
         var second = () => config.GetProjection<StatusSource, StatusDest>();
@@ -116,7 +104,7 @@ public class ProjectionTests
     [Fact]
     public void GetProjection_ConcurrentFirstCalls_AllSucceed()
     {
-        var config = Config(p => p.Add<Order, PosRec>());
+        var config = ConfigurationFor(p => p.Add<Order, PosRec>());
 
         var results = Enumerable.Range(0, 32).AsParallel().WithDegreeOfParallelism(8)
             .Select(_ => config.GetProjection<Order, PosRec>().Compile()(new Order { Id = 3, Note = "n" }))
@@ -130,7 +118,7 @@ public class ProjectionTests
     [Fact]
     public void PositionalRecord_IsNewWithMembers()
     {
-        var config = Config(p => p.Add<Order, PosRec>());
+        var config = ConfigurationFor(p => p.Add<Order, PosRec>());
 
         var projection = config.GetProjection<Order, PosRec>();
 
@@ -142,7 +130,7 @@ public class ProjectionTests
     [Fact]
     public void RecordWithExtraInitProperty_IsMemberInitOverNew()
     {
-        var config = Config(p => p.Add<Order, ExtraRec>());
+        var config = ConfigurationFor(p => p.Add<Order, ExtraRec>());
 
         config.GetProjection<Order, ExtraRec>().Body.Should().BeAssignableTo<MemberInitExpression>();
         var result = Project<Order, ExtraRec>(config, new Order { Id = 2, Note = "b" }).Single();
@@ -153,7 +141,7 @@ public class ProjectionTests
     [Fact]
     public void SettableClass_IsMemberInit()
     {
-        var config = Config(p => p.Add<Order, OrderDto>());
+        var config = ConfigurationFor(p => p.Add<Order, OrderDto>());
 
         config.GetProjection<Order, OrderDto>().Body.Should().BeAssignableTo<MemberInitExpression>();
         Project<Order, OrderDto>(config, new Order { Id = 2, Note = "b" }).Single().Note.Should().Be("b");
@@ -162,7 +150,7 @@ public class ProjectionTests
     [Fact]
     public void GetOnlyCtorClass_Projects()
     {
-        var config = Config(p => p.Add<Order, GetOnly>());
+        var config = ConfigurationFor(p => p.Add<Order, GetOnly>());
 
         var result = Project<Order, GetOnly>(config, new Order { Id = 4, Note = "c" }).Single();
 
@@ -179,7 +167,7 @@ public class ProjectionTests
     [Fact]
     public void CtorParameterWithoutMatchingProperty_BuildsWithoutMembers()
     {
-        var config = Config(p => p.Add<Order, Odd>());
+        var config = ConfigurationFor(p => p.Add<Order, Odd>());
 
         var body = (NewExpression)config.GetProjection<Order, Odd>().Body;
 
@@ -197,7 +185,7 @@ public class ProjectionTests
     [Fact]
     public void IgnoredCtorParameter_UsesDeclaredDefault()
     {
-        var config = Config(p => p.Add<Order, Paged>().ForMember(d => d.Page, o => o.Ignore()));
+        var config = ConfigurationFor(p => p.Add<Order, Paged>().ForMember(d => d.Page, o => o.Ignore()));
 
         Project<Order, Paged>(config, new Order { Id = 1 }).Single().Page.Should().Be(1);
     }
@@ -209,7 +197,7 @@ public class ProjectionTests
     [Fact]
     public void Flattened_IntoCtorParameter()
     {
-        var config = Config(p => p.Add<Order, FlatRec>());
+        var config = ConfigurationFor(p => p.Add<Order, FlatRec>());
 
         Project<Order, FlatRec>(config, new Order { Id = 1, Customer = new Customer { Name = "x" } })
             .Single().Should().Be(new FlatRec(1, "x"));
@@ -221,7 +209,7 @@ public class ProjectionTests
     [Fact]
     public void NestedMember_UsesNestedMap()
     {
-        var config = Config(p => { p.Add<Customer, CustomerRec>(); p.Add<Order, NestedRec>(); });
+        var config = ConfigurationFor(p => { p.Add<Customer, CustomerRec>(); p.Add<Order, NestedRec>(); });
 
         Project<Order, NestedRec>(config, new Order { Id = 1, Customer = new Customer { Name = "x" } })
             .Single().Should().Be(new NestedRec(1, new CustomerRec("x")));
@@ -230,7 +218,7 @@ public class ProjectionTests
     [Fact]
     public void NestedMember_NullSource_GivesNull()
     {
-        var config = Config(p => { p.Add<Customer, CustomerRec>(); p.Add<Order, NestedRec>(); });
+        var config = ConfigurationFor(p => { p.Add<Customer, CustomerRec>(); p.Add<Order, NestedRec>(); });
 
         Project<Order, NestedRec>(config, new Order { Id = 1, Customer = null })
             .Single().Should().Be(new NestedRec(1, null));
@@ -245,7 +233,7 @@ public class ProjectionTests
     [Fact]
     public void Collections_ListReadOnlyListArrayAndSettable()
     {
-        var config = Config(p =>
+        var config = ConfigurationFor(p =>
         {
             p.Add<Item, ItemRec>();
             p.Add<Order, ListRec>();
@@ -269,7 +257,7 @@ public class ProjectionTests
     [Fact]
     public void Unflattened_Member_IsProjected()
     {
-        var config = Config(p => p.Add<FlatCustomer, UnflatDto>());
+        var config = ConfigurationFor(p => p.Add<FlatCustomer, UnflatDto>());
 
         Project<FlatCustomer, UnflatDto>(config, new FlatCustomer { Id = 1, CustomerName = "u" })
             .Single().Customer!.Name.Should().Be("u");
@@ -280,7 +268,7 @@ public class ProjectionTests
     [Fact]
     public void NullableToValue_Coalesces()
     {
-        var config = Config(p => p.Add<Order, RankDto>());
+        var config = ConfigurationFor(p => p.Add<Order, RankDto>());
 
         Project<Order, RankDto>(config, new Order { Rank = null }, new Order { Rank = 5 })
             .Select(r => r.Rank).Should().Equal(0, 5);
@@ -291,7 +279,7 @@ public class ProjectionTests
     [Fact]
     public void MapFrom_IntoCtorParameter()
     {
-        var config = Config(p => p.Add<Order, LabelRec>().ForMember(d => d.Label, o => o.MapFrom(s => "#" + s.Id)));
+        var config = ConfigurationFor(p => p.Add<Order, LabelRec>().ForMember(d => d.Label, o => o.MapFrom(s => "#" + s.Id)));
 
         Project<Order, LabelRec>(config, new Order { Id = 7 }).Single().Label.Should().Be("#7");
     }
@@ -301,7 +289,7 @@ public class ProjectionTests
     [Fact]
     public void MapFrom_ComplexType_UsesNestedMap()
     {
-        var config = Config(p =>
+        var config = ConfigurationFor(p =>
         {
             p.Add<Customer, CustomerRec>();
             p.Add<Order, BuyerRec>().ForMember(d => d.Buyer, o => o.MapFrom(s => s.Customer));
@@ -328,7 +316,7 @@ public class ProjectionTests
     [Fact]
     public void Enum_ByName_DifferentNumbering()
     {
-        var config = Config(p => p.Add<KindSrc<EA>, KindDst<EB>>());
+        var config = ConfigurationFor(p => p.Add<KindSrc<EA>, KindDst<EB>>());
 
         Project<KindSrc<EA>, KindDst<EB>>(config, new() { Kind = EA.X }, new() { Kind = EA.Y })
             .Select(r => r.Kind).Should().Equal(EB.X, EB.Y);
@@ -337,7 +325,7 @@ public class ProjectionTests
     [Fact]
     public void Enum_SameNumbering_IsPlainConvert()
     {
-        var config = Config(p => p.Add<KindSrc<EA>, KindDst<EC>>());
+        var config = ConfigurationFor(p => p.Add<KindSrc<EA>, KindDst<EC>>());
 
         Contains<ConditionalExpression>(config.GetProjection<KindSrc<EA>, KindDst<EC>>().Body).Should().BeFalse();
         Project<KindSrc<EA>, KindDst<EC>>(config, new KindSrc<EA> { Kind = EA.Y }).Single().Kind.Should().Be(EC.Y);
@@ -346,7 +334,7 @@ public class ProjectionTests
     [Fact]
     public void Enum_DestinationWithExtraMembers_UndefinedValueIsNotARealMember()
     {
-        var config = Config(p => p.Add<KindSrc<EA>, KindDst<ED>>());
+        var config = ConfigurationFor(p => p.Add<KindSrc<EA>, KindDst<ED>>());
 
         var result = Project<KindSrc<EA>, KindDst<ED>>(config, new() { Kind = EA.X }, new() { Kind = (EA)3 });
 
@@ -357,8 +345,8 @@ public class ProjectionTests
     [Fact]
     public void Enum_MissingName_GivesNullOrTheUndefinedMarker_ForThatValueOnly()
     {
-        var plain = Config(p => p.Add<KindSrc<EA>, KindDst<EMissing>>());
-        var nullable = Config(p => p.Add<KindSrc<EA>, KindDst<EMissing?>>());
+        var plain = ConfigurationFor(p => p.Add<KindSrc<EA>, KindDst<EMissing>>());
+        var nullable = ConfigurationFor(p => p.Add<KindSrc<EA>, KindDst<EMissing?>>());
 
         var plainKinds = Project<KindSrc<EA>, KindDst<EMissing>>(plain, new() { Kind = EA.X }, new() { Kind = EA.Y })
             .Select(r => r.Kind).ToList();
@@ -373,7 +361,7 @@ public class ProjectionTests
     [Fact]
     public void Enum_Flags_DifferentValues_FallsBackToTheNumericCast()
     {
-        var config = Config(p => p.Add<KindSrc<FA>, KindDst<FB>>());
+        var config = ConfigurationFor(p => p.Add<KindSrc<FA>, KindDst<FB>>());
 
         // FA.Read is 1, which FB numbers as Write: the by-name chain cannot express [Flags]; the cast is 1.2.0's result
         Project<KindSrc<FA>, KindDst<FB>>(config, new() { Kind = FA.Read }, new() { Kind = FA.Read | FA.Write })
@@ -383,7 +371,7 @@ public class ProjectionTests
     [Fact]
     public void Enum_Nullable_NullGivesNull()
     {
-        var config = Config(p => p.Add<KindSrc<EA?>, KindDst<EB?>>());
+        var config = ConfigurationFor(p => p.Add<KindSrc<EA?>, KindDst<EB?>>());
 
         Project<KindSrc<EA?>, KindDst<EB?>>(config, new() { Kind = null }, new() { Kind = EA.X })
             .Select(r => r.Kind).Should().Equal(null, EB.X);
@@ -392,7 +380,7 @@ public class ProjectionTests
     [Fact]
     public void Enum_NullIntoNonNullable_ThrowsOnExecution()
     {
-        var config = Config(p => p.Add<KindSrc<EA?>, KindDst<EB>>());
+        var config = ConfigurationFor(p => p.Add<KindSrc<EA?>, KindDst<EB>>());
 
         var act = () => Project<KindSrc<EA?>, KindDst<EB>>(config, new KindSrc<EA?> { Kind = null });
 
@@ -402,8 +390,8 @@ public class ProjectionTests
     [Fact]
     public void Enum_UndefinedValue_IsNeverARealMember()
     {
-        var nonNullable = Config(p => p.Add<KindSrc<EA>, KindDst<EB>>());
-        var nullable = Config(p => p.Add<KindSrc<EA>, KindDst<EB?>>());
+        var nonNullable = ConfigurationFor(p => p.Add<KindSrc<EA>, KindDst<EB>>());
+        var nullable = ConfigurationFor(p => p.Add<KindSrc<EA>, KindDst<EB?>>());
 
         var value = Project<KindSrc<EA>, KindDst<EB>>(nonNullable, new KindSrc<EA> { Kind = (EA)99 }).Single().Kind;
         var nullableValue = Project<KindSrc<EA>, KindDst<EB?>>(nullable, new KindSrc<EA> { Kind = (EA)99 }).Single().Kind;
@@ -418,7 +406,7 @@ public class ProjectionTests
     [Fact]
     public void Enum_AliasedSourceValue_MatchesMap()
     {
-        var config = Config(p => p.Add<KindSrc<Aliased>, KindDst<AliasedTarget>>());
+        var config = ConfigurationFor(p => p.Add<KindSrc<Aliased>, KindDst<AliasedTarget>>());
         var mapper = config.CreateMapper();
         var sources = new[] { new KindSrc<Aliased> { Kind = Aliased.One }, new KindSrc<Aliased> { Kind = Aliased.Two } };
 
@@ -436,7 +424,7 @@ public class ProjectionTests
     [Fact]
     public void Throws_For_MissingElementMap()
     {
-        var config = Config(p => p.Add<Order, ItemsDto>());
+        var config = ConfigurationFor(p => p.Add<Order, ItemsDto>());
 
         var act = () => config.GetProjection<Order, ItemsDto>();
 
@@ -446,7 +434,7 @@ public class ProjectionTests
     [Fact]
     public void Throws_For_MissingNestedMap()
     {
-        var config = Config(p => p.Add<Order, NestedRec>());
+        var config = ConfigurationFor(p => p.Add<Order, NestedRec>());
 
         var act = () => config.GetProjection<Order, NestedRec>();
 
@@ -459,7 +447,7 @@ public class ProjectionTests
     [Fact]
     public void Throws_For_TypeConverterPair()
     {
-        var config = Config(p => p.Add<BornSrc, BornDst>(),
+        var config = ConfigurationFor(p => p.Add<BornSrc, BornDst>(),
             cfg => cfg.CreateTypeConverter<string, DateTime>(s => DateTime.Parse(s, CultureInfo.InvariantCulture)));
 
         var act = () => config.GetProjection<BornSrc, BornDst>();
@@ -470,7 +458,7 @@ public class ProjectionTests
     [Fact]
     public void Throws_For_IncompatibleTypes()
     {
-        var config = Config(p => p.Add<StatusSource, StatusDest>());
+        var config = ConfigurationFor(p => p.Add<StatusSource, StatusDest>());
 
         var act = () => config.GetProjection<StatusSource, StatusDest>();
 
@@ -483,7 +471,7 @@ public class ProjectionTests
     [Fact]
     public void Throws_For_DictionaryConversion()
     {
-        var config = Config(p => p.Add<ScoresSrc, ScoresDst>());
+        var config = ConfigurationFor(p => p.Add<ScoresSrc, ScoresDst>());
 
         var act = () => config.GetProjection<ScoresSrc, ScoresDst>();
 
@@ -496,7 +484,7 @@ public class ProjectionTests
     [Fact]
     public void SelfReferentialMember_IsSkipped()
     {
-        var config = Config(p => p.Add<Node, NodeDto>());
+        var config = ConfigurationFor(p => p.Add<Node, NodeDto>());
 
         var result = Project<Node, NodeDto>(config, new Node { Id = 1, Children = [new Node { Id = 2 }] }).Single();
 
@@ -507,8 +495,8 @@ public class ProjectionTests
     [Fact]
     public void Throws_For_Hooks_And_Condition()
     {
-        var before = Config(p => p.Add<Order, OrderDto>().BeforeMap((_, _) => { }));
-        var condition = Config(p => p.Add<Order, OrderDto>().ForMember(d => d.Note, o => o.Condition(s => s.Id > 0)));
+        var before = ConfigurationFor(p => p.Add<Order, OrderDto>().BeforeMap((_, _) => { }));
+        var condition = ConfigurationFor(p => p.Add<Order, OrderDto>().ForMember(d => d.Note, o => o.Condition(s => s.Id > 0)));
 
         ((Action)(() => before.GetProjection<Order, OrderDto>())).Should().Throw<DeltaMapperException>().WithMessage("*BeforeMap*");
         ((Action)(() => condition.GetProjection<Order, OrderDto>())).Should().Throw<DeltaMapperException>().WithMessage("*Condition*");
@@ -530,7 +518,7 @@ public class ProjectionTests
     [Fact]
     public void InitOnlyType_WithParameterlessConstructor_ProjectsAsMemberInitializer()
     {
-        var config = Config(p => p.Add<InitOrder, InitBothCtors>());
+        var config = ConfigurationFor(p => p.Add<InitOrder, InitBothCtors>());
 
         var body = config.GetProjection<InitOrder, InitBothCtors>().Body;
 
@@ -549,7 +537,7 @@ public class ProjectionTests
     [Fact]
     public void Enum_Flags_DestinationSupersetWithSameValues_Projects()
     {
-        var config = Config(p => p.Add<FlagsSubSrc, FlagsSupDst>());
+        var config = ConfigurationFor(p => p.Add<FlagsSubSrc, FlagsSupDst>());
 
         Project<FlagsSubSrc, FlagsSupDst>(config, new FlagsSubSrc { Perm = FSub.Read | FSub.Write }).Single().Perm
             .Should().Be(FA.Read | FA.Write);
@@ -563,7 +551,7 @@ public class ProjectionTests
     [Fact]
     public void IgnoredStructParameter_DeclaredDefault_ProjectsTheDefault()
     {
-        var config = Config(p => p.Add<TagSrc, TaggedRec>()
+        var config = ConfigurationFor(p => p.Add<TagSrc, TaggedRec>()
             .ForMember(d => d.Tag, o => o.Ignore())
             .ForMember(d => d.When, o => o.Ignore()));
 
@@ -579,8 +567,8 @@ public class ProjectionTests
     [Fact]
     public void NarrowingPair_ProjectsWithTheCast_ThatAMapFromCastGives()
     {
-        var plain = Config(p => p.Add<WideSrc, NarrowDst>());
-        var cast = Config(p => p.Add<WideSrc, NarrowDst>().ForMember(d => d.Big, o => o.MapFrom(s => (int)s.Big)));
+        var plain = ConfigurationFor(p => p.Add<WideSrc, NarrowDst>());
+        var cast = ConfigurationFor(p => p.Add<WideSrc, NarrowDst>().ForMember(d => d.Big, o => o.MapFrom(s => (int)s.Big)));
 
         Project<WideSrc, NarrowDst>(plain, new WideSrc()).Single().Big.Should().Be(5);
         Project<WideSrc, NarrowDst>(cast, new WideSrc()).Single().Big.Should().Be(5);
@@ -595,8 +583,8 @@ public class ProjectionTests
     [Fact]
     public void EnumAndNumericPairs_AreCast_NullableSidesIncluded()
     {
-        var levels = Config(p => p.Add<LevelSrc, LevelDst>());
-        var money = Config(p => p.Add<MoneySrc, MoneyDst>());
+        var levels = ConfigurationFor(p => p.Add<LevelSrc, LevelDst>());
+        var money = ConfigurationFor(p => p.Add<MoneySrc, MoneyDst>());
 
         var level = Project<LevelSrc, LevelDst>(levels, new LevelSrc()).Single();
         var price = Project<MoneySrc, MoneyDst>(money, new MoneySrc()).Single();
@@ -612,7 +600,7 @@ public class ProjectionTests
     [Fact]
     public void FlattenedPair_Map_DoesNotConvert_IsCast()
     {
-        var config = Config(p => p.Add<AgeSrc, AgeDst>());
+        var config = ConfigurationFor(p => p.Add<AgeSrc, AgeDst>());
 
         Project<AgeSrc, AgeDst>(config, new AgeSrc()).Single().PersonAge.Should().Be(41);
     }
@@ -622,7 +610,7 @@ public class ProjectionTests
     [Fact]
     public void NarrowingPair_OnAConstructorParameter_IsCast()
     {
-        var config = Config(p => p.Add<WideSrc, NarrowRec>());
+        var config = ConfigurationFor(p => p.Add<WideSrc, NarrowRec>());
 
         Project<WideSrc, NarrowRec>(config, new WideSrc()).Single().Big.Should().Be(5);
     }
@@ -633,7 +621,7 @@ public class ProjectionTests
     [Fact]
     public void PairsWithNoConversion_AreStillRefused()
     {
-        var config = Config(p => p.Add<TextSrc, TextDst>());
+        var config = ConfigurationFor(p => p.Add<TextSrc, TextDst>());
 
         var act = () => config.GetProjection<TextSrc, TextDst>();
 
@@ -662,7 +650,7 @@ public class ProjectionTests
     [Fact]
     public void BoolCharAndNativeIntMembers_AreCast_AsIn120()
     {
-        var config = Config(p => p.Add<PrimitiveSrc, PrimitiveDst>());
+        var config = ConfigurationFor(p => p.Add<PrimitiveSrc, PrimitiveDst>());
 
         var projected = Project<PrimitiveSrc, PrimitiveDst>(config, new PrimitiveSrc()).Single();
 
@@ -672,7 +660,7 @@ public class ProjectionTests
     [Fact]
     public void IntIntoChar_IsCast_AsIn120()
     {
-        var config = Config(p => p.Add<PrimitiveSrc, CodeDst>());
+        var config = ConfigurationFor(p => p.Add<PrimitiveSrc, CodeDst>());
 
         Project<PrimitiveSrc, CodeDst>(config, new PrimitiveSrc()).Single().Count.Should().Be('B');
     }
@@ -687,7 +675,7 @@ public class ProjectionTests
     [Fact]
     public void StructPair_WithARegisteredMap_ProjectsAsNested()
     {
-        var config = Config(p =>
+        var config = ConfigurationFor(p =>
         {
             p.Add<Price, PriceDto>();
             p.Add<PricedSrc, PricedDst>();
@@ -703,7 +691,7 @@ public class ProjectionTests
     [Fact]
     public void StructSource_ToAClassDestination_WithARegisteredMap_ProjectsAsNestedWithoutANullGuard()
     {
-        var config = Config(p =>
+        var config = ConfigurationFor(p =>
         {
             p.Add<Price, PriceView>();
             p.Add<PricedSrc, PricedViewDst>();
@@ -722,7 +710,7 @@ public class ProjectionTests
     [Fact]
     public void StructPair_WithoutARegisteredMap_IsRefused()
     {
-        var config = Config(p => p.Add<PricedSrc, PricedDst>());
+        var config = ConfigurationFor(p => p.Add<PricedSrc, PricedDst>());
 
         var act = () => config.GetProjection<PricedSrc, PricedDst>();
 
@@ -752,7 +740,7 @@ public class ProjectionTests
     [Fact]
     public void ExplicitOperator_ClassToClass_ProjectsTheOperatorResult()
     {
-        var config = Config(p => p.Add<ReadingSrc, ReadingDst>());
+        var config = ConfigurationFor(p => p.Add<ReadingSrc, ReadingDst>());
 
         Project<ReadingSrc, ReadingDst>(config, new ReadingSrc()).Single().Temperature!.Degrees.Should().Be(212);
     }
@@ -760,7 +748,7 @@ public class ProjectionTests
     [Fact]
     public void ImplicitOperator_ClassToClass_ProjectsTheOperatorResult()
     {
-        var config = Config(p => p.Add<ImplicitReadingSrc, ReadingDst>());
+        var config = ConfigurationFor(p => p.Add<ImplicitReadingSrc, ReadingDst>());
 
         Project<ImplicitReadingSrc, ReadingDst>(config, new ImplicitReadingSrc()).Single().Temperature!.Degrees.Should().Be(212);
     }
@@ -768,7 +756,7 @@ public class ProjectionTests
     [Fact]
     public void ExplicitOperator_StructToStruct_ProjectsTheOperatorResult()
     {
-        var config = Config(p => p.Add<PriceExplicitSrc, EurosDst>());
+        var config = ConfigurationFor(p => p.Add<PriceExplicitSrc, EurosDst>());
 
         Project<PriceExplicitSrc, EurosDst>(config, new PriceExplicitSrc()).Single().Amount.Value.Should().Be(2.5m);
     }
@@ -776,7 +764,7 @@ public class ProjectionTests
     [Fact]
     public void ImplicitOperator_StructToStruct_ProjectsTheOperatorResult()
     {
-        var config = Config(p => p.Add<PriceImplicitSrc, EurosDst>());
+        var config = ConfigurationFor(p => p.Add<PriceImplicitSrc, EurosDst>());
 
         Project<PriceImplicitSrc, EurosDst>(config, new PriceImplicitSrc()).Single().Amount.Value.Should().Be(2.5m);
     }
@@ -784,7 +772,7 @@ public class ProjectionTests
     [Fact]
     public void ExplicitOperator_StructToPrimitive_ProjectsTheOperatorResult()
     {
-        var config = Config(p => p.Add<PriceExplicitSrc, WholeDst>());
+        var config = ConfigurationFor(p => p.Add<PriceExplicitSrc, WholeDst>());
 
         Project<PriceExplicitSrc, WholeDst>(config, new PriceExplicitSrc()).Single().Amount.Should().Be(250);
     }
@@ -792,7 +780,7 @@ public class ProjectionTests
     [Fact]
     public void ImplicitOperator_StructToPrimitive_ProjectsTheOperatorResult()
     {
-        var config = Config(p => p.Add<PriceImplicitSrc, WholeDst>());
+        var config = ConfigurationFor(p => p.Add<PriceImplicitSrc, WholeDst>());
 
         Project<PriceImplicitSrc, WholeDst>(config, new PriceImplicitSrc()).Single().Amount.Should().Be(250);
     }
@@ -800,7 +788,7 @@ public class ProjectionTests
     [Fact]
     public void OperatorToAnotherNumericType_IsStillRefused()
     {
-        var config = Config(p => p.Add<PriceImplicitSrc, LongDst>());
+        var config = ConfigurationFor(p => p.Add<PriceImplicitSrc, LongDst>());
 
         var act = () => config.GetProjection<PriceImplicitSrc, LongDst>();
 
@@ -812,7 +800,7 @@ public class ProjectionTests
     [Fact]
     public void MapFrom_ReturningAnOperatorClass_ProjectsTheOperatorResult()
     {
-        var config = Config(p => p.Add<ReadingFromSrc, ReadingDst>()
+        var config = ConfigurationFor(p => p.Add<ReadingFromSrc, ReadingDst>()
             .ForMember(d => d.Temperature, o => o.MapFrom(s => s.Raw)));
 
         Project<ReadingFromSrc, ReadingDst>(config, new ReadingFromSrc()).Single().Temperature!.Degrees.Should().Be(212);
@@ -825,7 +813,7 @@ public class ProjectionTests
     [Fact]
     public void FlattenedLeaf_WithAnOperator_ProjectsTheOperatorResult()
     {
-        var config = Config(p => p.Add<FlatCentsSrc, FlatCentsDst>());
+        var config = ConfigurationFor(p => p.Add<FlatCentsSrc, FlatCentsDst>());
 
         Project<FlatCentsSrc, FlatCentsDst>(config, new FlatCentsSrc()).Single().PriceAmount.Should().Be(250);
     }
@@ -835,7 +823,7 @@ public class ProjectionTests
     [Fact]
     public void RegisteredMap_WinsOverAnOperator()
     {
-        var config = Config(p =>
+        var config = ConfigurationFor(p =>
         {
             p.Add<Celsius, Fahrenheit>().ForMember(d => d.Degrees, o => o.MapFrom(s => -1.0));
             p.Add<ReadingSrc, CelsiusRegisteredDst>();
@@ -855,7 +843,7 @@ public class ProjectionTests
     [Fact]
     public void Downcast_BaseClassToDerived_ProjectsTheSameInstance()
     {
-        var config = Config(p => p.Add<PetSrc, DogDst>());
+        var config = ConfigurationFor(p => p.Add<PetSrc, DogDst>());
         var source = new PetSrc();
 
         Project<PetSrc, DogDst>(config, source).Single().Companion.Should().BeSameAs(source.Companion);
@@ -864,7 +852,7 @@ public class ProjectionTests
     [Fact]
     public void Downcast_ObjectToConcrete_ProjectsTheSameInstance()
     {
-        var config = Config(p => p.Add<ObjectSrc, DogDst>());
+        var config = ConfigurationFor(p => p.Add<ObjectSrc, DogDst>());
         var source = new ObjectSrc();
 
         Project<ObjectSrc, DogDst>(config, source).Single().Companion.Should().BeSameAs(source.Companion);
@@ -873,7 +861,7 @@ public class ProjectionTests
     [Fact]
     public void Downcast_InterfaceToConcrete_ProjectsTheSameInstance()
     {
-        var config = Config(p => p.Add<InterfaceSrc, DogDst>());
+        var config = ConfigurationFor(p => p.Add<InterfaceSrc, DogDst>());
         var source = new InterfaceSrc();
 
         Project<InterfaceSrc, DogDst>(config, source).Single().Companion.Should().BeSameAs(source.Companion);
@@ -882,7 +870,7 @@ public class ProjectionTests
     [Fact]
     public void Downcast_OfAnInstanceThatIsOnlyTheBase_ThrowsInvalidCastWhenEnumerated()
     {
-        var config = Config(p => p.Add<PetSrc, DogDst>());
+        var config = ConfigurationFor(p => p.Add<PetSrc, DogDst>());
         var projection = config.GetProjection<PetSrc, DogDst>();
 
         var act = () => new[] { new PetSrc { Companion = new Pet { Name = "Tom" } } }.AsQueryable().Select(projection).ToList();
@@ -896,7 +884,7 @@ public class ProjectionTests
     [Fact]
     public void CollectionElement_WithAnOperatorButNoMap_IsStillRefused()
     {
-        var config = Config(p => p.Add<ReadingsSrc, ReadingsDst>());
+        var config = ConfigurationFor(p => p.Add<ReadingsSrc, ReadingsDst>());
 
         var act = () => config.GetProjection<ReadingsSrc, ReadingsDst>();
 
@@ -909,8 +897,8 @@ public class ProjectionTests
     [Fact]
     public void ConstructorParameters_WithAnOperator_ProjectTheOperatorResult()
     {
-        var classes = Config(p => p.Add<ReadingSrc, ReadingRec>());
-        var structs = Config(p => p.Add<PriceExplicitSrc, WholeRec>());
+        var classes = ConfigurationFor(p => p.Add<ReadingSrc, ReadingRec>());
+        var structs = ConfigurationFor(p => p.Add<PriceExplicitSrc, WholeRec>());
 
         Project<ReadingSrc, ReadingRec>(classes, new ReadingSrc()).Single().Temperature!.Degrees.Should().Be(212);
         Project<PriceExplicitSrc, WholeRec>(structs, new PriceExplicitSrc()).Single().Amount.Should().Be(250);
@@ -925,7 +913,7 @@ public class ProjectionTests
     [Fact]
     public void ConverterMember_ProjectsAsCollectionAndNested_ButMapRunsTheConverter()
     {
-        var config = Config(
+        var config = ConfigurationFor(
             p =>
             {
                 p.Add<Item, ItemDto>();
@@ -951,7 +939,7 @@ public class ProjectionTests
     [Fact]
     public void ConverterMember_WithNoConversionOtherwise_IsRefused_NamingTheConverter()
     {
-        var config = Config(p => p.Add<TextSrc, TextDst>(),
+        var config = ConfigurationFor(p => p.Add<TextSrc, TextDst>(),
             cfg => cfg.CreateTypeConverter<bool, decimal>(b => b ? 1m : 0m));
 
         var act = () => config.GetProjection<TextSrc, TextDst>();
@@ -962,7 +950,7 @@ public class ProjectionTests
     [Fact]
     public void ConverterMember_OnANumericPair_IsCast()
     {
-        var config = Config(p => p.Add<WideSrc, NarrowDst>(),
+        var config = ConfigurationFor(p => p.Add<WideSrc, NarrowDst>(),
             cfg => cfg.CreateTypeConverter<long, int>(l => -1));
 
         Project<WideSrc, NarrowDst>(config, new WideSrc()).Single().Big.Should().Be(5);
@@ -971,7 +959,7 @@ public class ProjectionTests
     [Fact]
     public void ConverterMember_OnABoolPair_IsCast()
     {
-        var config = Config(p => p.Add<PrimitiveSrc, PrimitiveDst>(),
+        var config = ConfigurationFor(p => p.Add<PrimitiveSrc, PrimitiveDst>(),
             cfg => cfg.CreateTypeConverter<bool, int>(b => -1));
 
         Project<PrimitiveSrc, PrimitiveDst>(config, new PrimitiveSrc()).Single().Flag.Should().Be(1);
@@ -980,7 +968,7 @@ public class ProjectionTests
     [Fact]
     public void ConverterMember_OnAnOperatorPair_ProjectsTheOperatorResult()
     {
-        var config = Config(p => p.Add<PriceExplicitSrc, WholeDst>(),
+        var config = ConfigurationFor(p => p.Add<PriceExplicitSrc, WholeDst>(),
             cfg => cfg.CreateTypeConverter<ExplicitCents, int>(c => -1));
 
         Project<PriceExplicitSrc, WholeDst>(config, new PriceExplicitSrc()).Single().Amount.Should().Be(250);
@@ -1005,7 +993,7 @@ public class ProjectionTests
     [Fact]
     public void NullableWidening_NullGivesDefault_AndAValueIsKept()
     {
-        var config = Config(p => p.Add<Order, RankWide>());
+        var config = ConfigurationFor(p => p.Add<Order, RankWide>());
 
         Project<Order, RankWide>(config, new Order { Rank = null }, new Order { Rank = 5 })
             .Select(r => r.Rank).Should().Equal(0L, 5L);
@@ -1014,7 +1002,7 @@ public class ProjectionTests
     [Fact]
     public void NullableNarrowing_NullGivesDefault_AndAValueIsCast()
     {
-        var config = Config(p => p.Add<TotalSrc, TotalNarrow>());
+        var config = ConfigurationFor(p => p.Add<TotalSrc, TotalNarrow>());
 
         Project<TotalSrc, TotalNarrow>(config, new TotalSrc { Total = null }, new TotalSrc { Total = 9 })
             .Select(r => r.Total).Should().Equal(0, 9);
@@ -1023,7 +1011,7 @@ public class ProjectionTests
     [Fact]
     public void NullableEnumAndNumericCasts_NullGiveDefault_AndAValueIsCast()
     {
-        var config = Config(p => p.Add<LevelCodeSrc, LevelDst>());
+        var config = ConfigurationFor(p => p.Add<LevelCodeSrc, LevelDst>());
 
         var rows = Project<LevelCodeSrc, LevelDst>(config,
             new LevelCodeSrc { Level = null, Code = null }, new LevelCodeSrc { Level = Level.High, Code = 2 });
@@ -1034,7 +1022,7 @@ public class ProjectionTests
     [Fact]
     public void NullableEnum_IntoTheSameEnum_NullStillFails()
     {
-        var config = Config(p => p.Add<LevelCodeSrc, LevelSameDst>());
+        var config = ConfigurationFor(p => p.Add<LevelCodeSrc, LevelSameDst>());
 
         var act = () => Project<LevelCodeSrc, LevelSameDst>(config, new LevelCodeSrc { Level = null });
 
@@ -1044,7 +1032,7 @@ public class ProjectionTests
     [Fact]
     public void IncludedMember_NullableWidening_NullGivesDefault()
     {
-        var config = Config(p => p.Add<OptionalCountHolder, CountWide>().IncludeMembers(s => s.Body));
+        var config = ConfigurationFor(p => p.Add<OptionalCountHolder, CountWide>().IncludeMembers(s => s.Body));
 
         Project<OptionalCountHolder, CountWide>(config, new OptionalCountHolder()).Single().Count.Should().Be(0);
     }
@@ -1054,7 +1042,7 @@ public class ProjectionTests
     [Fact]
     public void IncludedMember_ThatIsNull_NullableWidening_FailsInMemory()
     {
-        var config = Config(p => p.Add<NullableCountHolder, CountWide>().IncludeMembers(s => s.Body!));
+        var config = ConfigurationFor(p => p.Add<NullableCountHolder, CountWide>().IncludeMembers(s => s.Body!));
 
         var act = () => Project<NullableCountHolder, CountWide>(config, new NullableCountHolder { Body = null });
 
@@ -1064,7 +1052,7 @@ public class ProjectionTests
     [Fact]
     public void FlattenedThroughAnIncludedMember_NullLeaf_StillFails()
     {
-        var config = Config(p => p.Add<DeepHolder, DeepScoreDst>().IncludeMembers(s => s.Body));
+        var config = ConfigurationFor(p => p.Add<DeepHolder, DeepScoreDst>().IncludeMembers(s => s.Body));
 
         var act = () => Project<DeepHolder, DeepScoreDst>(config, new DeepHolder());
 
@@ -1074,7 +1062,7 @@ public class ProjectionTests
     [Fact]
     public void FlattenedThroughAnIncludedMember_NullLeafIntoAWiderType_StillFails()
     {
-        var config = Config(p => p.Add<DeepHolder, DeepScoreWideDst>().IncludeMembers(s => s.Body));
+        var config = ConfigurationFor(p => p.Add<DeepHolder, DeepScoreWideDst>().IncludeMembers(s => s.Body));
 
         var act = () => Project<DeepHolder, DeepScoreWideDst>(config, new DeepHolder());
 
@@ -1087,7 +1075,7 @@ public class ProjectionTests
     [Fact]
     public void NullableBoolCharAndNint_IntoInt_NullGivesDefault_AndAValueIsCast()
     {
-        var config = Config(p => p.Add<CastOnlySrc, CastOnlyDst>());
+        var config = ConfigurationFor(p => p.Add<CastOnlySrc, CastOnlyDst>());
 
         var rows = Project<CastOnlySrc, CastOnlyDst>(config,
             new CastOnlySrc(), new CastOnlySrc { Flag = true, Grade = 'A', Handle = 7 });
@@ -1106,7 +1094,7 @@ public class ProjectionTests
     [Fact]
     public void NullableStructWithAnOperator_NullGivesDefault_NotTheOperatorOfDefault()
     {
-        var config = Config(p => p.Add<ShiftedSrc, WholeDst>());
+        var config = ConfigurationFor(p => p.Add<ShiftedSrc, WholeDst>());
 
         Project<ShiftedSrc, WholeDst>(config, new ShiftedSrc(), new ShiftedSrc { Amount = new Shifted { Value = 5 } })
             .Select(r => r.Amount).Should().Equal(0, 105);
@@ -1119,7 +1107,7 @@ public class ProjectionTests
     [Fact]
     public void FlattenedNullableBool_NullLeafIntoInt_StillFails()
     {
-        var config = Config(p => p.Add<FlagHolder, BodyFlagDst>());
+        var config = ConfigurationFor(p => p.Add<FlagHolder, BodyFlagDst>());
 
         var act = () => Project<FlagHolder, BodyFlagDst>(config, new FlagHolder());
 
@@ -1131,7 +1119,7 @@ public class ProjectionTests
     [Fact]
     public void NullClassIntoStruct_Fails()
     {
-        var config = Config(p =>
+        var config = ConfigurationFor(p =>
         {
             p.Add<PriceView, PriceDto>();
             p.Add<ViewedPriceSrc, PricedDst>();

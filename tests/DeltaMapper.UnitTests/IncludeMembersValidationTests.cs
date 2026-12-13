@@ -1,6 +1,7 @@
 using DeltaMapper.Configuration;
 using FluentAssertions;
 using Xunit;
+using static DeltaMapper.UnitTests.TestMappers;
 
 namespace DeltaMapper.UnitTests;
 
@@ -30,25 +31,16 @@ public class IncludeMembersValidationTests
     public record BodyDto(Guid PersonId, string Other);
     public class PayloadCmd { public BodyDto? Payload { get; set; } }
 
-    private sealed class MapsProfile : Profile
-    {
-        public MapsProfile(Action<MapsProfile> configure) => configure(this);
-        public IMappingExpression<TSrc, TDst> Add<TSrc, TDst>(MemberList list = MemberList.Destination) => CreateMap<TSrc, TDst>(list);
-    }
-
-    private static MapperConfiguration Config(Action<MapsProfile> maps)
-        => MapperConfiguration.Create(cfg => cfg.AddProfile(new MapsProfile(maps)));
-
     private static Action Validating(MapperConfiguration config) => config.AssertConfigurationIsValid;
 
-    private static Action Building(Action<MapsProfile> maps) => () => Config(maps);
+    private static Action Building(Action<MapsProfile> maps) => () => ConfigurationFor(maps);
 
     // ── Source side ───────────────────────────────────────────────────────────
 
     [Fact]
     public void Source_IncludedMember_IsCountedByItsProperties()
     {
-        var config = Config(p => p.Add<FirstHolder, FirstCmd>(MemberList.Source).IncludeMembers(s => s.Body));
+        var config = ConfigurationFor(p => p.Add<FirstHolder, FirstCmd>(MemberList.Source).IncludeMembers(s => s.Body));
 
         var error = Validating(config).Should().Throw<DeltaMapperException>().Which.Message;
 
@@ -60,7 +52,7 @@ public class IncludeMembersValidationTests
     [Fact]
     public void Source_ShadowedIncludedProperty_IsUnconsumed()
     {
-        var config = Config(p => p.Add<Scoped<PersonIdBody>, PersonIdCmd>(MemberList.Both)
+        var config = ConfigurationFor(p => p.Add<Scoped<PersonIdBody>, PersonIdCmd>(MemberList.Both)
             .IncludeMembers(s => s.Body)
             .ForMember(d => d.PersonId, o => o.MapFrom(s => s.PersonId)));
 
@@ -73,7 +65,7 @@ public class IncludeMembersValidationTests
     [Fact]
     public void MapFrom_SubPath_ConsumesOnlyThatProperty()
     {
-        var config = Config(p => p.Add<TwoFieldHolder, IdOnly>(MemberList.Source)
+        var config = ConfigurationFor(p => p.Add<TwoFieldHolder, IdOnly>(MemberList.Source)
             .IncludeMembers(s => s.Body)
             .ForMember(d => d.Id, o => o.MapFrom(s => s.Body!.PersonId)));
 
@@ -87,7 +79,7 @@ public class IncludeMembersValidationTests
     [Fact]
     public void MapFrom_WholeIncludedMember_ConsumesAllOfIt()
     {
-        var config = Config(p =>
+        var config = ConfigurationFor(p =>
         {
             p.Add<TwoFieldHolder, PayloadCmd>(MemberList.Source)
                 .IncludeMembers(s => s.Body)
@@ -116,7 +108,7 @@ public class IncludeMembersValidationTests
     [Fact]
     public void Collision_RemovedByForMember()
     {
-        var config = Config(p => p.Add<Scoped<PersonIdBody>, PersonIdCmd>()
+        var config = ConfigurationFor(p => p.Add<Scoped<PersonIdBody>, PersonIdCmd>()
             .IncludeMembers(s => s.Body)
             .ForMember(d => d.PersonId, o => o.MapFrom(s => s.PersonId)));
 
@@ -201,7 +193,7 @@ public class IncludeMembersValidationTests
     [Fact]
     public void MapFromWithAFallback_StatesTheSourceAndBuilds()
     {
-        var config = Config(p => p.Add<TwoParts, NoteCmd>()
+        var config = ConfigurationFor(p => p.Add<TwoParts, NoteCmd>()
             .IncludeMembers(s => s.A, s => s.B)
             .ForMember(d => d.Note, o => o.MapFrom(s => s.A!.Note ?? "none")));
 
@@ -237,7 +229,7 @@ public class IncludeMembersValidationTests
     [Fact]
     public void OneForMember_WithConditionAndMapFrom_Builds()
     {
-        var config = Config(p => p.Add<Scoped<PersonIdBody>, PersonIdCmd>()
+        var config = ConfigurationFor(p => p.Add<Scoped<PersonIdBody>, PersonIdCmd>()
             .IncludeMembers(s => s.Body)
             .ForMember(d => d.PersonId, o =>
             {
@@ -253,7 +245,7 @@ public class IncludeMembersValidationTests
     [Fact]
     public void OwnMembersOnly_DuplicateNames_NotReported()
     {
-        var config = Config(p => p.Add<FlatAndNested, CustomerNameDto>());
+        var config = ConfigurationFor(p => p.Add<FlatAndNested, CustomerNameDto>());
 
         Validating(config).Should().NotThrow();
     }
@@ -269,7 +261,7 @@ public class IncludeMembersValidationTests
     [Fact]
     public void InterfaceSource_InheritedMember_StatedWithForMember_IsTheEnvelopes()
     {
-        var config = Config(p => p.Add<IActorEnvelope, ActorCmd>()
+        var config = ConfigurationFor(p => p.Add<IActorEnvelope, ActorCmd>()
             .IncludeMembers(s => s.Body)
             .ForMember(d => d.ActorId, o => o.MapFrom(s => s.ActorId)));
         var envelope = new ActorEnvelope { ActorId = Guid.NewGuid(), Body = new ActorBody { ActorId = Guid.NewGuid(), First = "f" } };

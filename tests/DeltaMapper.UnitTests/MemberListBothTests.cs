@@ -1,6 +1,7 @@
 using DeltaMapper.Configuration;
 using FluentAssertions;
 using Xunit;
+using static DeltaMapper.UnitTests.TestMappers;
 
 namespace DeltaMapper.UnitTests;
 
@@ -17,19 +18,6 @@ public class MemberListBothTests
     public class Born { public DateTime When { get; set; } }
     public class BornText { public string When { get; set; } = ""; }
 
-    private sealed class MapsProfile : Profile
-    {
-        public MapsProfile(Action<MapsProfile> configure) => configure(this);
-        public IMappingExpression<TSrc, TDst> Add<TSrc, TDst>(MemberList list) => CreateMap<TSrc, TDst>(list);
-    }
-
-    private static MapperConfiguration Config(Action<MapsProfile> maps, Action<MapperConfigurationBuilder>? builder = null)
-        => MapperConfiguration.Create(cfg =>
-        {
-            builder?.Invoke(cfg);
-            cfg.AddProfile(new MapsProfile(maps));
-        });
-
     [Fact]
     public void Both_IsLastValue_OthersUnchanged()
     {
@@ -42,7 +30,7 @@ public class MemberListBothTests
     [Fact]
     public void Both_ReportsBothSides()
     {
-        var config = Config(p => p.Add<SrcExtra, DstMissing>(MemberList.Both));
+        var config = ConfigurationFor(p => p.Add<SrcExtra, DstMissing>(MemberList.Both));
 
         var act = () => config.AssertConfigurationIsValid();
 
@@ -55,7 +43,7 @@ public class MemberListBothTests
     [Fact]
     public void Both_Passes_WhenAllLinesUp()
     {
-        var config = Config(p => p.Add<Src, Dst>(MemberList.Both));
+        var config = ConfigurationFor(p => p.Add<Src, Dst>(MemberList.Both));
 
         config.Invoking(c => c.AssertConfigurationIsValid()).Should().NotThrow();
     }
@@ -63,7 +51,7 @@ public class MemberListBothTests
     [Fact]
     public void Both_CoversCtorParametersAndInitProperties()
     {
-        var config = Config(p => p.Add<Src, InitRec>(MemberList.Both).ForMember(d => d.Id, o => o.MapFrom(s => s.Id + s.Name.Length)));
+        var config = ConfigurationFor(p => p.Add<Src, InitRec>(MemberList.Both).ForMember(d => d.Id, o => o.MapFrom(s => s.Id + s.Name.Length)));
 
         var act = () => config.AssertConfigurationIsValid();
 
@@ -75,7 +63,7 @@ public class MemberListBothTests
     [Fact]
     public void MapFrom_OnCtorParameter_ConsumesItsSource()
     {
-        var config = Config(p => p.Add<Named, Labelled>(MemberList.Source).ForMember(d => d.Label, o => o.MapFrom(s => s.Name)));
+        var config = ConfigurationFor(p => p.Add<Named, Labelled>(MemberList.Source).ForMember(d => d.Label, o => o.MapFrom(s => s.Name)));
 
         config.Invoking(c => c.AssertConfigurationIsValid()).Should().NotThrow();
     }
@@ -83,7 +71,7 @@ public class MemberListBothTests
     [Fact]
     public void Validation_DoesNotBuildProjections()
     {
-        var config = Config(
+        var config = ConfigurationFor(
             p => p.Add<Born, BornText>(MemberList.Both),
             cfg => cfg.CreateTypeConverter<DateTime, string>(d => d.ToString("O")));
 

@@ -1,6 +1,7 @@
 using DeltaMapper.Configuration;
 using FluentAssertions;
 using Xunit;
+using static DeltaMapper.UnitTests.TestMappers;
 
 namespace DeltaMapper.UnitTests;
 
@@ -72,15 +73,6 @@ public class IncludeMembersTests
     public class EnvCls { public PersonBody? Body { get; set; } public Guid RouteId { get; set; } }
     public class PersonCls { public string First { get; set; } = ""; public string Last { get; set; } = ""; }
 
-    private sealed class MapsProfile : Profile
-    {
-        public MapsProfile(Action<MapsProfile> configure) => configure(this);
-        public IMappingExpression<TSrc, TDst> Add<TSrc, TDst>() => CreateMap<TSrc, TDst>();
-    }
-
-    private static MapperConfiguration Config(Action<MapsProfile> maps)
-        => MapperConfiguration.Create(cfg => cfg.AddProfile(new MapsProfile(maps)));
-
     private static Authenticated<T> Env<T>(T body, Guid? routeId = null, Guid? actorId = null)
         => new(body, routeId ?? Guid.NewGuid(), new Actor { Id = actorId ?? Guid.NewGuid(), Name = "actor" });
 
@@ -89,7 +81,7 @@ public class IncludeMembersTests
     [Fact]
     public void Envelope_BodyMembersFillCommand()
     {
-        var mapper = Config(p => p.Add<Authenticated<PersonBody>, PersonCmd>().IncludeMembers(s => s.Body)).CreateMapper();
+        var mapper = ConfigurationFor(p => p.Add<Authenticated<PersonBody>, PersonCmd>().IncludeMembers(s => s.Body)).CreateMapper();
 
         var result = mapper.Map<Authenticated<PersonBody>, PersonCmd>(Env(new PersonBody { First = "Ann", Last = "Lee" }));
 
@@ -100,7 +92,7 @@ public class IncludeMembersTests
     public void Explicit_BeatsEverything()
     {
         var routeId = Guid.NewGuid();
-        var mapper = Config(p => p.Add<Authenticated<IdBody>, IdCmd>()
+        var mapper = ConfigurationFor(p => p.Add<Authenticated<IdBody>, IdCmd>()
             .IncludeMembers(s => s.Body)
             .ForMember(d => d.PublicId, o => o.MapFrom(s => s.RouteId))).CreateMapper();
 
@@ -113,11 +105,11 @@ public class IncludeMembersTests
     public void OwnMember_AndIncludedMember_DoNotBuild_UntilForMemberStatesTheSource()
     {
         // tg-core's security probe: a body cannot override the envelope's own identity, even without validation.
-        ((Action)(() => Config(p => p.Add<Scoped<PersonIdBody>, PersonIdCmd>().IncludeMembers(s => s.Body))))
+        ((Action)(() => ConfigurationFor(p => p.Add<Scoped<PersonIdBody>, PersonIdCmd>().IncludeMembers(s => s.Body))))
             .Should().Throw<DeltaMapperException>().WithMessage("*Ambiguous source for member 'PersonId'*");
 
         var envelopeId = Guid.NewGuid();
-        var mapper = Config(p => p.Add<Scoped<PersonIdBody>, PersonIdCmd>()
+        var mapper = ConfigurationFor(p => p.Add<Scoped<PersonIdBody>, PersonIdCmd>()
             .IncludeMembers(s => s.Body)
             .ForMember(d => d.PersonId, o => o.MapFrom(s => s.PersonId))).CreateMapper();
 
@@ -130,11 +122,11 @@ public class IncludeMembersTests
     [Fact]
     public void OwnFlattening_AndIncludedMember_DoNotBuild_UntilForMemberStatesTheSource()
     {
-        ((Action)(() => Config(p => p.Add<Authenticated<ActorIdBody>, ActorIdCmd>().IncludeMembers(s => s.Body))))
+        ((Action)(() => ConfigurationFor(p => p.Add<Authenticated<ActorIdBody>, ActorIdCmd>().IncludeMembers(s => s.Body))))
             .Should().Throw<DeltaMapperException>().WithMessage("*Ambiguous source for member 'ActorId'*");
 
         var actorId = Guid.NewGuid();
-        var mapper = Config(p => p.Add<Authenticated<ActorIdBody>, ActorIdCmd>()
+        var mapper = ConfigurationFor(p => p.Add<Authenticated<ActorIdBody>, ActorIdCmd>()
             .IncludeMembers(s => s.Body)
             .ForMember(d => d.ActorId, o => o.MapFrom(s => s.Actor.Id))).CreateMapper();
 
@@ -147,7 +139,7 @@ public class IncludeMembersTests
     [Fact]
     public void IncludedDirect_BeatsIncludedFlattening()
     {
-        var mapper = Config(p => p.Add<Authenticated<AddressBody>, CityCmd>().IncludeMembers(s => s.Body)).CreateMapper();
+        var mapper = ConfigurationFor(p => p.Add<Authenticated<AddressBody>, CityCmd>().IncludeMembers(s => s.Body)).CreateMapper();
 
         var result = mapper.Map<Authenticated<AddressBody>, CityCmd>(
             Env(new AddressBody { AddressCity = "direct", Address = new Address { City = "nested" } }));
@@ -158,12 +150,12 @@ public class IncludeMembersTests
     [Fact]
     public void TwoIncludedMembers_DoNotBuild_InEitherOrder_UntilForMemberStatesTheSource()
     {
-        ((Action)(() => Config(p => p.Add<TwoParts, NoteCmd>().IncludeMembers(s => s.B, s => s.A))))
+        ((Action)(() => ConfigurationFor(p => p.Add<TwoParts, NoteCmd>().IncludeMembers(s => s.B, s => s.A))))
             .Should().Throw<DeltaMapperException>().WithMessage("*Ambiguous source for member 'Note'*: B.Note, A.Note.*");
-        ((Action)(() => Config(p => p.Add<TwoParts, NoteCmd>().IncludeMembers(s => s.A, s => s.B))))
+        ((Action)(() => ConfigurationFor(p => p.Add<TwoParts, NoteCmd>().IncludeMembers(s => s.A, s => s.B))))
             .Should().Throw<DeltaMapperException>().WithMessage("*Ambiguous source for member 'Note'*: A.Note, B.Note.*");
 
-        var stated = Config(p => p.Add<TwoParts, NoteCmd>()
+        var stated = ConfigurationFor(p => p.Add<TwoParts, NoteCmd>()
             .IncludeMembers(s => s.A, s => s.B)
             .ForMember(d => d.Note, o => o.MapFrom(s => s.B!.Note))).CreateMapper();
         stated.Map<TwoParts, NoteCmd>(new TwoParts()).Note.Should().Be("b");
@@ -172,7 +164,7 @@ public class IncludeMembersTests
     [Fact]
     public void FlatteningThroughIncludedMember()
     {
-        var config = Config(p => p.Add<Authenticated<NestedAddressBody>, CityCmd>().IncludeMembers(s => s.Body));
+        var config = ConfigurationFor(p => p.Add<Authenticated<NestedAddressBody>, CityCmd>().IncludeMembers(s => s.Body));
 
         var result = config.CreateMapper().Map<Authenticated<NestedAddressBody>, CityCmd>(
             Env(new NestedAddressBody { Address = new Address { City = "nested" } }));
@@ -186,7 +178,7 @@ public class IncludeMembersTests
     [Fact]
     public void Unflattening_NeverReadsIncludedMembers()
     {
-        var config = Config(p => p.Add<Authenticated<ClerkBody>, AuthCmd>().IncludeMembers(s => s.Body));
+        var config = ConfigurationFor(p => p.Add<Authenticated<ClerkBody>, AuthCmd>().IncludeMembers(s => s.Body));
 
         var result = config.CreateMapper().Map<Authenticated<ClerkBody>, AuthCmd>(Env(new ClerkBody { AuthClerkUserId = "u1" }));
 
@@ -198,10 +190,10 @@ public class IncludeMembersTests
     [Fact]
     public void Candidates_ListEveryByNameSourceInRuleOrder()
     {
-        ((Action)(() => Config(p => p.Add<Authenticated<ActorIdBody>, ActorIdCmd>().IncludeMembers(s => s.Body))))
+        ((Action)(() => ConfigurationFor(p => p.Add<Authenticated<ActorIdBody>, ActorIdCmd>().IncludeMembers(s => s.Body))))
             .Should().Throw<DeltaMapperException>().WithMessage("*'ActorId'*: Actor.Id, Body.ActorId. Add ForMember*");
 
-        var without = Config(p => p.Add<PersonBody, PersonCmd>()).GetPlan(typeof(PersonBody), typeof(PersonCmd))!.Members;
+        var without = ConfigurationFor(p => p.Add<PersonBody, PersonCmd>()).GetPlan(typeof(PersonBody), typeof(PersonCmd))!.Members;
         without.Should().OnlyContain(m => m.Candidates.Count == 0);
     }
 
@@ -210,7 +202,7 @@ public class IncludeMembersTests
     [Fact]
     public void NullIncludedMember_KeepsDefaults()
     {
-        var mapper = Config(p =>
+        var mapper = ConfigurationFor(p =>
         {
             p.Add<CountHolder, CountCls>().IncludeMembers(s => s.Body);
             p.Add<CountHolder, CountRec>().IncludeMembers(s => s.Body);
@@ -227,7 +219,7 @@ public class IncludeMembersTests
     [Fact]
     public void IncludedMember_GetsConversions()
     {
-        var mapper = Config(p =>
+        var mapper = ConfigurationFor(p =>
         {
             p.Add<Authenticated<RichBody>, RichCmd>().IncludeMembers(s => s.Body);
             p.Add<Customer, CustomerDto>();
@@ -242,7 +234,7 @@ public class IncludeMembersTests
     [Fact]
     public void ProjectTo_MatchesMap()
     {
-        var config = Config(p =>
+        var config = ConfigurationFor(p =>
         {
             p.Add<Authenticated<RichBody>, RichCmd>().IncludeMembers(s => s.Body);
             p.Add<Customer, CustomerDto>();
@@ -258,7 +250,7 @@ public class IncludeMembersTests
     [Fact]
     public void NullSubstitute_ReadsIncludedMember()
     {
-        var mapper = Config(p => p.Add<Authenticated<NickBody>, NickCmd>()
+        var mapper = ConfigurationFor(p => p.Add<Authenticated<NickBody>, NickCmd>()
             .IncludeMembers(s => s.Body)
             .ForMember(d => d.Nick, o => o.NullSubstitute("anon"))).CreateMapper();
 
@@ -272,7 +264,7 @@ public class IncludeMembersTests
     public void Rejects_DeepPath_MethodCall_Scalar_Collection()
     {
         Action Including(System.Linq.Expressions.Expression<Func<Rejecting, object?>> member)
-            => () => Config(p => p.Add<Rejecting, NoteCmd>().IncludeMembers(member));
+            => () => ConfigurationFor(p => p.Add<Rejecting, NoteCmd>().IncludeMembers(member));
 
         foreach (var act in new[]
                  {
@@ -290,7 +282,7 @@ public class IncludeMembersTests
     [Fact]
     public void DuplicateInclude_IsIgnored()
     {
-        var config = Config(p => p.Add<Authenticated<PersonBody>, PersonCmd>()
+        var config = ConfigurationFor(p => p.Add<Authenticated<PersonBody>, PersonCmd>()
             .IncludeMembers(s => s.Body, s => s.Body)
             .IncludeMembers(s => s.Body));
 
@@ -300,7 +292,7 @@ public class IncludeMembersTests
     [Fact]
     public void ReverseMap_HasNoIncludedMembers()
     {
-        var config = Config(p => p.Add<EnvCls, PersonCls>().IncludeMembers(s => s.Body).ReverseMap());
+        var config = ConfigurationFor(p => p.Add<EnvCls, PersonCls>().IncludeMembers(s => s.Body).ReverseMap());
 
         config.GetPlan(typeof(EnvCls), typeof(PersonCls))!.IncludedMembers.Should().HaveCount(1);
         config.GetPlan(typeof(PersonCls), typeof(EnvCls))!.IncludedMembers.Should().BeEmpty();

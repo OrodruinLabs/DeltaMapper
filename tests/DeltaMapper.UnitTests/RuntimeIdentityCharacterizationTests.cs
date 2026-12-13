@@ -3,6 +3,7 @@ using DeltaMapper.Runtime;
 using DeltaMapper.UnitTests.TestModels;
 using FluentAssertions;
 using Xunit;
+using static DeltaMapper.UnitTests.TestMappers;
 
 namespace DeltaMapper.UnitTests;
 
@@ -15,12 +16,6 @@ public class RuntimeIdentityCharacterizationTests
     private const string TagLabel = "x";
     private const string DogName = "rex";
     private const string FactoryPrefix = "factory:";
-
-    private sealed class MapsProfile : Profile
-    {
-        public MapsProfile(Action<MapsProfile> configure) => configure(this);
-        public IMappingExpression<TSrc, TDst> Add<TSrc, TDst>() => CreateMap<TSrc, TDst>();
-    }
 
     private sealed class MapperSlot
     {
@@ -50,17 +45,10 @@ public class RuntimeIdentityCharacterizationTests
         profile.Add<IdentityBundle, IdentityBundleDto>();
     }
 
-    private static IMapper MapperFor(Action<MapsProfile> maps)
-        => MapperConfiguration.Create(cfg => cfg.AddProfile(new MapsProfile(maps))).CreateMapper();
-
     private static IMapper BundleMapper() => MapperFor(AddBundleMaps);
 
     private static IMapper CountingBundleMapper()
-        => MapperConfiguration.Create(cfg =>
-        {
-            cfg.AddProfile(new MapsProfile(AddBundleMaps));
-            cfg.Use<CountingMiddleware>();
-        }).CreateMapper();
+        => ConfigurationFor(AddBundleMaps, cfg => cfg.Use<CountingMiddleware>()).CreateMapper();
 
     private static IdentityKennelDto MapKennelHoldingOneDog()
     {
