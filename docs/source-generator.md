@@ -125,7 +125,7 @@ public partial class AppMappingProfile { }
 
 | Code | Severity | Description |
 |---|---|---|
-| DM001 | Warning | Unmapped destination property |
+| DM001 | Warning | Unmapped destination property: no matching readable source property, or a setter generated code cannot call (for example `private set`) |
 | DM002 | Error | Type argument could not be resolved |
 | DM003 | Warning | Attribute references a property that does not exist on the declared type |
 | DM004 | Warning | `[MapMember]` source and destination property types are incompatible |
@@ -133,7 +133,7 @@ public partial class AppMappingProfile { }
 ## How It Works
 
 1. The generator scans for `[GenerateMap(typeof(Src), typeof(Dst))]` attributes
-2. For each pair, it matches readable source properties to writable destination properties (case-insensitive)
+2. For each pair, it matches readable source properties to writable destination properties (case-insensitive); it reads and writes the members the profile class can access, inherited ones included, and does not assign init-only or inaccessible setters
 3. It applies `[IgnoreMember]`, `[MapMember]`, and `[NullSubstitute]` overrides from sibling attributes on the same class
 4. It emits assignment code handling simple types, nested objects, and collections
 5. A `[ModuleInitializer]` static method registers all delegates in `GeneratedMapRegistry` before `Main()` runs

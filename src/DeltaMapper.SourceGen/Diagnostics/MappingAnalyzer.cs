@@ -16,12 +16,13 @@ namespace DeltaMapper.SourceGen.Diagnostics
         /// <remarks>A source property matches by name and type; [IgnoreMember] and [MapMember] suppress it.</remarks>
         public static void ReportUnmappedProperties(
             SourceProductionContext context,
+            MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
             Location attributeLocation,
             AttributeConfig config)
         {
-            var srcReadableProps = SourceProperties.GetReadable(src);
+            var srcReadableProps = properties.GetReadable(src);
 
             // Build suppressed set: properties covered by [IgnoreMember] or [MapMember]
             var suppressedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -48,17 +49,21 @@ namespace DeltaMapper.SourceGen.Diagnostics
                 }
             }
 
-            foreach (var dstProp in GetWritableProperties(dst))
+            foreach (var dstProp in properties.GetWritable(dst))
             {
+                // DM001 covers the destination's own members, as in 1.2.0; inherited ones are still mapped.
+                if (!SymbolEqualityComparer.Default.Equals(dstProp.ContainingType, dst))
+                    continue;
+
                 if (IsIgnored(dstProp))
                     continue;
 
                 if (suppressedNames.Contains(dstProp.Name))
                     continue;
 
-                bool hasMatch = srcReadableProps.Any(srcProp =>
+                bool hasMatch = !IsAssignmentRefused(properties, dstProp) && srcReadableProps.Any(srcProp =>
                     string.Equals(srcProp.Name, dstProp.Name, StringComparison.OrdinalIgnoreCase) &&
-                    SymbolEqualityComparer.Default.Equals(srcProp.Type, dstProp.Type));
+                    ValueConversion.IsAssignable(srcProp.Type, dstProp.Type));
 
                 if (!hasMatch)
                 {
@@ -77,12 +82,13 @@ namespace DeltaMapper.SourceGen.Diagnostics
         /// <summary>Reports DM003 for [IgnoreMember] or [NullSubstitute] member missing from the destination.</summary>
         public static void ReportInvalidIgnoreMembers(
             SourceProductionContext context,
+            MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
             AttributeConfig config)
         {
             var dstPropNames = new HashSet<string>(
-                GetWritableProperties(dst).Select(p => p.Name),
+                properties.GetWritable(dst).Select(p => p.Name),
                 StringComparer.OrdinalIgnoreCase);
 
             foreach (var ignore in config.Ignores)
@@ -129,12 +135,13 @@ namespace DeltaMapper.SourceGen.Diagnostics
         /// <summary>Reports DM004 for each [MapMember] whose source and destination property types differ.</summary>
         public static void ReportIncompatibleMapMembers(
             SourceProductionContext context,
+            MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
             AttributeConfig config)
         {
-            var srcProps = SourceProperties.GetReadable(src);
-            var dstProps = GetWritableProperties(dst);
+            var srcProps = properties.GetReadable(src);
+            var dstProps = properties.GetWritable(dst);
 
             foreach (var mapMember in config.MapMembers)
             {
@@ -174,7 +181,20 @@ namespace DeltaMapper.SourceGen.Diagnostics
                     continue;
                 }
 
-                if (!SymbolEqualityComparer.Default.Equals(srcProp.Type, dstProp.Type))
+                // A [MapMember] onto a member generated code cannot assign leaves that member unmapped.
+                if (IsAssignmentRefused(properties, dstProp))
+                {
+                    var diagnostic = Diagnostic.Create(
+                        DiagnosticDescriptors.UnmappedDestinationProperty,
+                        mapMember.Location,
+                        dstProp.Name,
+                        dst.Name,
+                        src.Name);
+                    context.ReportDiagnostic(diagnostic);
+                    continue;
+                }
+
+                if (!ValueConversion.IsAssignable(srcProp.Type, dstProp.Type))
                 {
                     var diagnostic = Diagnostic.Create(
                         DiagnosticDescriptors.MapMemberTypeIncompatible,
@@ -237,13 +257,10 @@ namespace DeltaMapper.SourceGen.Diagnostics
 
         // ── helpers ──────────────────────────────────────────────────────────
 
-        private static List<IPropertySymbol> GetWritableProperties(INamedTypeSymbol type)
-        {
-            return type.GetMembers()
-                .OfType<IPropertySymbol>()
-                .Where(p => !p.IsStatic && !p.IsIndexer && p.SetMethod is not null)
-                .ToList();
-        }
+        /// <summary>True when generated code cannot assign the property and DM001 says so.</summary>
+        /// <remarks>An init-only property is skipped without a report, as in 1.2.0.</remarks>
+        private static bool IsAssignmentRefused(MappableProperties properties, IPropertySymbol prop)
+            => !properties.CanAssign(prop) && prop.SetMethod is not { IsInitOnly: true };
 
         private static bool IsIgnored(IPropertySymbol prop)
         {

@@ -292,4 +292,74 @@ public class MapperGeneratorFlatTests
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .Should().BeEmpty();
     }
+
+    [Fact]
+    public void Generator_InterfaceSource_DoesNotReadBaseMemberHiddenByWriteOnlyOne()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public interface IBase
+                {
+                    string X { get; }
+                }
+
+                public interface IDerived : IBase
+                {
+                    new string X { set; }
+                }
+
+                public class Dto
+                {
+                    public string X { get; set; } = "";
+                }
+
+                [GenerateMap(typeof(IDerived), typeof(Dto))]
+                public partial class HiddenProfile { }
+            }
+            """;
+
+        var (result, outputCompilation) = GeneratorTestHelper.RunGeneratorWithCompilation(source);
+
+        outputCompilation.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty("the derived X hides IBase.X and has no getter, so the generator reads nothing");
+        result.Diagnostics.Should().ContainSingle(d => d.Id == "DM001" && d.GetMessage().Contains("X"));
+    }
+
+    [Fact]
+    public void Generator_Source_DoesNotReadPropertyWithNonPublicGetter()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src
+                {
+                    public int Open { get; set; }
+                    public int Hidden { private get; set; }
+                }
+
+                public class Dto
+                {
+                    public int Open { get; set; }
+                    public int Hidden { get; set; }
+                }
+
+                [GenerateMap(typeof(Src), typeof(Dto))]
+                public partial class GetterProfile { }
+            }
+            """;
+
+        var (result, outputCompilation) = GeneratorTestHelper.RunGeneratorWithCompilation(source);
+
+        outputCompilation.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty("generated code cannot call a private getter");
+        result.Diagnostics.Should().ContainSingle(d => d.Id == "DM001" && d.GetMessage().Contains("Hidden"),
+            "the runtime path maps Hidden, so the generated map reports it as unmapped");
+    }
 }

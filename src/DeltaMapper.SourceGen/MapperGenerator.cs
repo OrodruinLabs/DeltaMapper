@@ -128,11 +128,13 @@ namespace DeltaMapper.SourceGen
                 }
             }
 
-            return new MappingInfo(classSymbol, rawAttributes, config);
+            return new MappingInfo(classSymbol, rawAttributes, config, context.SemanticModel.Compilation);
         }
 
         private static void Execute(SourceProductionContext context, MappingInfo info)
         {
+            var properties = new MappableProperties(info.Compilation, info.ProfileClass);
+
             // Resolve types, report DM002 for unresolvable ones, and keep valid pairs with their attribute location.
             var validMappings = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst, Location Location)>();
 
@@ -146,9 +148,9 @@ namespace DeltaMapper.SourceGen
             // Report DM001 for valid pairs only (invalid ones already have DM002), plus DM003 and DM004 for companions.
             foreach (var (src, dst, location) in validMappings)
             {
-                MappingAnalyzer.ReportUnmappedProperties(context, src, dst, location, info.Config);
-                MappingAnalyzer.ReportInvalidIgnoreMembers(context, src, dst, info.Config);
-                MappingAnalyzer.ReportIncompatibleMapMembers(context, src, dst, info.Config);
+                MappingAnalyzer.ReportUnmappedProperties(context, properties, src, dst, location, info.Config);
+                MappingAnalyzer.ReportInvalidIgnoreMembers(context, properties, src, dst, info.Config);
+                MappingAnalyzer.ReportIncompatibleMapMembers(context, properties, src, dst, info.Config);
             }
 
             if (validMappings.Count == 0) return;
@@ -160,11 +162,11 @@ namespace DeltaMapper.SourceGen
 
             foreach (var (src, dst) in pairs)
             {
-                var source = EmitHelper.EmitMapMethod(info.ProfileClass, src, dst, pairs, info.Config);
+                var source = EmitHelper.EmitMapMethod(info.ProfileClass, properties, src, dst, pairs, info.Config);
                 var hintName = EmitHelper.BuildFileName(info.ProfileClass, src, dst);
                 context.AddSource(hintName, source);
 
-                var factorySource = EmitHelper.EmitFactoryMethod(info.ProfileClass, src, dst, pairs, info.Config);
+                var factorySource = EmitHelper.EmitFactoryMethod(info.ProfileClass, properties, src, dst, pairs, info.Config);
                 var factoryHintName = EmitHelper.BuildFactoryFileName(info.ProfileClass, src, dst);
                 context.AddSource(factoryHintName, factorySource);
             }
@@ -181,15 +183,18 @@ namespace DeltaMapper.SourceGen
         public INamedTypeSymbol ProfileClass { get; }
         public List<(AttributeData Data, Location Location)> RawAttributes { get; }
         public AttributeConfig Config { get; }
+        public Compilation Compilation { get; }
 
         public MappingInfo(
             INamedTypeSymbol profileClass,
             List<(AttributeData Data, Location Location)> rawAttributes,
-            AttributeConfig config)
+            AttributeConfig config,
+            Compilation compilation)
         {
             ProfileClass = profileClass;
             RawAttributes = rawAttributes;
             Config = config;
+            Compilation = compilation;
         }
     }
 }

@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -6,6 +8,9 @@ namespace DeltaMapper.SourceGen.Tests.Helpers;
 public static class GeneratorTestHelper
 {
     /// <summary>Loaded assemblies plus DeltaMapper.Core, which generated code needs.</summary>
+    public static IReadOnlyList<MetadataReference> References => BuildReferences();
+
+    /// <summary>Reads every loaded assembly and DeltaMapper.Core from disk into metadata references.</summary>
     private static IReadOnlyList<MetadataReference> BuildReferences()
     {
         var refs = AppDomain.CurrentDomain.GetAssemblies()
@@ -54,4 +59,45 @@ public static class GeneratorTestHelper
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out _);
         return (driver.GetRunResult(), outputCompilation);
     }
+
+    /// <summary>Runs the generator, requires the output to compile, and loads the result in its own context.</summary>
+    public static Assembly CompileAndLoad(string source)
+    {
+        var (_, outputCompilation) = RunGeneratorWithCompilation(source);
+
+        using var stream = new MemoryStream();
+        var emitResult = outputCompilation.Emit(stream);
+        var errors = emitResult.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        if (!emitResult.Success)
+            throw new InvalidOperationException(
+                $"The generated code does not compile: {string.Join("; ", errors.Select(e => e.ToString()))}");
+
+        stream.Position = 0;
+        return new AssemblyLoadContext(name: null, isCollectible: true).LoadFromStream(stream);
+    }
+
+    /// <summary>Creates an instance of a public type of the loaded assembly.</summary>
+    public static dynamic New(this Assembly assembly, string typeName)
+        => Activator.CreateInstance(assembly.GetType(typeName, throwOnError: true)!)!;
+
+    /// <summary>Calls the generated public <c>Map</c> entry point of a profile class.</summary>
+    public static dynamic Map(this Assembly assembly, string profileType, string method, object source)
+        => (assembly.GetType(profileType, throwOnError: true)!
+                .GetMethod(method, BindingFlags.Public | BindingFlags.Static)
+            ?? throw new InvalidOperationException($"{profileType} has no public static {method}."))
+            .Invoke(null, [source])!;
+
+    /// <summary>Calls a public static parameterless method of a type of the loaded assembly.</summary>
+    public static T Call<T>(this Assembly assembly, string typeName, string method)
+        => (T)(assembly.GetType(typeName, throwOnError: true)!
+                .GetMethod(method, BindingFlags.Public | BindingFlags.Static)
+            ?? throw new InvalidOperationException($"{typeName} has no public static {method}."))
+            .Invoke(null, null)!;
+
+    /// <summary>The messages of the DM001 diagnostics the generator reports for the source.</summary>
+    public static IReadOnlyList<string> Dm001Messages(string source)
+        => RunGenerator(source).Diagnostics
+            .Where(d => d.Id == "DM001")
+            .Select(d => d.GetMessage())
+            .ToList();
 }

@@ -391,6 +391,81 @@ public class AnalyzerDiagnosticTests
     }
 
     [Fact]
+    public void DM001AndDM004_FollowTheEmitter_ForNullableAndWideningPairs()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src
+                {
+                    public int? Count { get; set; }
+                    public int? Level { get; set; }
+                    public long? Narrowing { get; set; }
+                    public int Original { get; set; }
+                }
+
+                public class Dst
+                {
+                    public long Count { get; set; }
+                    public int Level { get; set; }
+                    public int Narrowing { get; set; }
+                    public long Alias { get; set; }
+                }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                [MapMember(typeof(Src), typeof(Dst), "Alias", "Original")]
+                public partial class P { }
+            }
+            """;
+
+        var result = GeneratorTestHelper.RunGenerator(source);
+
+        result.Diagnostics.Where(d => d.Id == "DM001").Select(d => d.GetMessage()).Should()
+            .ContainSingle(m => m.Contains("Narrowing"), "only the narrowing pair is left unmapped")
+            .And.HaveCount(1);
+        result.Diagnostics.Should().NotContain(d => d.Id == "DM004",
+            "int to long is a pair the generator converts, so the [MapMember] is compatible");
+    }
+
+    [Fact]
+    public void DM001_IsReported_ForAMatchedDestinationMemberWithAnInaccessibleSetter_NotForInitOnly()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src
+                {
+                    public int Open { get; set; }
+                    public int InitOnly { get; set; }
+                    public int PrivateSet { get; set; }
+                }
+
+                public class Dst
+                {
+                    public int Open { get; set; }
+                    public int InitOnly { get; init; }
+                    public int PrivateSet { get; private set; }
+                }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                public partial class P { }
+            }
+            """;
+
+        var (result, outputCompilation) = GeneratorTestHelper.RunGeneratorWithCompilation(source);
+
+        outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty("the generator assigns only members whose setter generated code can call");
+        result.Diagnostics.Where(d => d.Id == "DM001").Select(d => d.GetMessage())
+            .Should().ContainSingle(m => m.Contains("PrivateSet"),
+                "1.2.0 left an init-only member unassigned without a report, and 1.3 keeps that");
+    }
+
+    [Fact]
     public void DM003_IsNotReported_WhenMapMemberNamesPropertyInheritedFromBaseInterface()
     {
         const string source = """

@@ -8,12 +8,12 @@ namespace DeltaMapper.SourceGen.Diagnostics
         public static readonly DiagnosticDescriptor UnmappedDestinationProperty = new DiagnosticDescriptor(
             id: "DM001",
             title: "Unmapped destination property",
-            messageFormat: "Destination property '{0}' on '{1}' has no matching source property on '{2}'. Add a manual mapping or mark it with [Ignore].",
+            messageFormat: "Destination property '{0}' on '{1}' is not mapped from '{2}': no matching source property can be read, or the generated map cannot assign it. Add a manual mapping or mark it with [Ignore].",
             category: "DeltaMapper",
             defaultSeverity: DiagnosticSeverity.Warning,
             isEnabledByDefault: true,
-            description: "A writable destination property has no matching readable source property by name. " +
-                         "The property will not be populated by the generated mapping.");
+            description: "A writable destination property is not populated by the generated mapping: no readable source property " +
+                         "matches it by name and type, or generated code cannot assign it.");
 
         // DM002 — Type Not Found (Error)
         public static readonly DiagnosticDescriptor TypeNotFound = new DiagnosticDescriptor(
