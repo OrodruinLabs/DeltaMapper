@@ -51,7 +51,7 @@ public class NestedObjectBenchmark
     public NestedDest Mapperly() => MapperlyMapper.MapNested(_source);
 
     [Benchmark]
-    public NestedDest AutoMapper() => _autoMapper.Map<NestedDest>(_source);
+    public NestedDest AutoMapper() => _autoMapper.Map<NestedSource, NestedDest>(_source);
 
     [Benchmark]
     public NestedDest DeltaMapper_Runtime() => _deltaMapperRuntime.Map<NestedSource, NestedDest>(_source);

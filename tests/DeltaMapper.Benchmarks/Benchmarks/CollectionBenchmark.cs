@@ -47,7 +47,7 @@ public class CollectionBenchmark
     public CollectionDest Mapperly() => MapperlyMapper.MapCollection(_source);
 
     [Benchmark]
-    public CollectionDest AutoMapper() => _autoMapper.Map<CollectionDest>(_source);
+    public CollectionDest AutoMapper() => _autoMapper.Map<CollectionSource, CollectionDest>(_source);
 
     [Benchmark]
     public CollectionDest DeltaMapper_Runtime() => _deltaMapperRuntime.Map<CollectionSource, CollectionDest>(_source);

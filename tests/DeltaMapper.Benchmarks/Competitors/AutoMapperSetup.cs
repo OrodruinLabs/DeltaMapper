@@ -14,6 +14,8 @@ public static class AutoMapperSetup
             cfg.CreateMap<AddressSource, AddressDest>();
             cfg.CreateMap<CollectionSource, CollectionDest>();
             cfg.CreateMap<ItemSource, ItemDest>();
+            cfg.CreateMap<TreeSource, TreeDest>();
+            cfg.CreateMap<CtorSource, CtorDest>();
         });
         return config.CreateMapper();
     }

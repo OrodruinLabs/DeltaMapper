@@ -39,4 +39,14 @@ public static class HandWrittenMapper
         Id = source.Id,
         Label = source.Label,
     };
+
+    public static TreeDest MapTree(TreeSource source) => new()
+    {
+        Id = source.Id,
+        Name = source.Name,
+        Children = source.Children.Select(MapTree).ToList(),
+    };
+
+    public static CtorDest MapCtor(CtorSource source) =>
+        new(source.Id, source.Name, source.Email, source.Age);
 }

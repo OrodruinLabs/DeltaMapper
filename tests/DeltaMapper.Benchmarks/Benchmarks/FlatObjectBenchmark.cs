@@ -49,7 +49,7 @@ public class FlatObjectBenchmark
     public FlatDest Mapperly() => MapperlyMapper.MapFlat(_source);
 
     [Benchmark]
-    public FlatDest AutoMapper() => _autoMapper.Map<FlatDest>(_source);
+    public FlatDest AutoMapper() => _autoMapper.Map<FlatSource, FlatDest>(_source);
 
     [Benchmark]
     public FlatDest DeltaMapper_Runtime() => _deltaMapperRuntime.Map<FlatSource, FlatDest>(_source);
