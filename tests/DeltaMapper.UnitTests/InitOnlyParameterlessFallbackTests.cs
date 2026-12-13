@@ -43,16 +43,9 @@ public class InitOnlyParameterlessFallbackTests
         public string Name { get; init; } = "";
     }
 
-    private sealed class MapsProfile : Profile
-    {
-        public MapsProfile(Action<MapsProfile> configure) => configure(this);
-        public void Add<TSrc, TDst>() => CreateMap<TSrc, TDst>();
-    }
+    private static MapperConfiguration ConfigurationFor<TSrc, TDst>() => TestMappers.ConfigurationFor(p => p.Add<TSrc, TDst>());
 
-    private static MapperConfiguration ConfigurationFor<TSrc, TDst>()
-        => MapperConfiguration.Create(cfg => cfg.AddProfile(new MapsProfile(p => p.Add<TSrc, TDst>())));
-
-    private static IMapper MapperFor<TSrc, TDst>() => ConfigurationFor<TSrc, TDst>().CreateMapper();
+    private static IMapper MapperFor<TSrc, TDst>() => TestMappers.MapperFor(p => p.Add<TSrc, TDst>());
 
     [Fact]
     public void ProjectTo_InitOnlyStructWithoutAConstructor_FillsTheStruct()

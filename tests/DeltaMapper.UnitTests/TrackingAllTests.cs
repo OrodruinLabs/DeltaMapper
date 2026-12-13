@@ -70,11 +70,8 @@ public class TrackingAllTests
     [Fact]
     public void Map_MiddlewareThatCallsNextTwiceOnAStructSource_ReturnsTheSameDestinationBothTimes()
     {
-        var mapper = MapperConfiguration.Create(cfg =>
-        {
-            cfg.AddProfile(new MapsProfile(profile => profile.Add<Spot, SpotDto>()));
-            cfg.Use<CallsNextTwiceMiddleware>();
-        }).CreateMapper();
+        var mapper = ConfigurationFor(
+            profile => profile.Add<Spot, SpotDto>(), cfg => cfg.Use<CallsNextTwiceMiddleware>()).CreateMapper();
 
         mapper.Map<Spot, SpotDto>(new Spot { X = 1 });
 
@@ -85,11 +82,7 @@ public class TrackingAllTests
     [Fact]
     public void Map_MiddlewareThatCallsNextTwice_ReturnsTheSameDestinationBothTimes()
     {
-        var mapper = MapperConfiguration.Create(cfg =>
-        {
-            cfg.AddProfile(new MapsProfile(AddOrderMaps));
-            cfg.Use<CallsNextTwiceMiddleware>();
-        }).CreateMapper();
+        var mapper = ConfigurationFor(AddOrderMaps, cfg => cfg.Use<CallsNextTwiceMiddleware>()).CreateMapper();
 
         mapper.Map<Customer, CustomerDto>(new Customer { Name = "ada" });
 

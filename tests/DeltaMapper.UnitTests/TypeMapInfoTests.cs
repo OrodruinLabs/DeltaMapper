@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using DeltaMapper.Configuration;
 using FluentAssertions;
 using Xunit;
+using static DeltaMapper.UnitTests.TestMappers;
 
 namespace DeltaMapper.UnitTests;
 
@@ -42,16 +43,7 @@ public class TypeMapInfoTests
     public class SimpleDto { public int Id { get; set; } }
     public record SimpleRec(int Id);
 
-    private sealed class MapsProfile : Profile
-    {
-        public MapsProfile(Action<MapsProfile> configure) => configure(this);
-        public IMappingExpression<TSrc, TDst> Add<TSrc, TDst>(MemberList list = MemberList.Destination) => CreateMap<TSrc, TDst>(list);
-    }
-
-    private static MapperConfiguration Config(Action<MapsProfile> maps)
-        => MapperConfiguration.Create(cfg => cfg.AddProfile(new MapsProfile(maps)));
-
-    private static MapperConfiguration OrderConfig() => Config(p => p.Add<Order, OrderDto>()
+    private static MapperConfiguration OrderConfig() => ConfigurationFor(p => p.Add<Order, OrderDto>()
         .IncludeMembers(s => s.Body)
         .ForMember(d => d.Label, o => o.MapFrom(s => s.Code + "!"))
         .ForMember(d => d.Secret, o => o.Ignore()));
@@ -61,7 +53,7 @@ public class TypeMapInfoTests
     [Fact]
     public void ListsEachPairOnce_IncludingReverseMaps()
     {
-        var config = Config(p =>
+        var config = ConfigurationFor(p =>
         {
             p.Add<Simple, SimpleDto>();
             p.Add<Simple, SimpleDto>().ReverseMap();
@@ -74,7 +66,7 @@ public class TypeMapInfoTests
     [Fact]
     public void ReturnsSameInstance()
     {
-        var config = Config(p => p.Add<Simple, SimpleDto>());
+        var config = ConfigurationFor(p => p.Add<Simple, SimpleDto>());
 
         config.GetTypeMaps().Should().BeSameAs(config.GetTypeMaps());
     }
@@ -103,7 +95,7 @@ public class TypeMapInfoTests
     [Fact]
     public void RecordParameters_AreFlagged()
     {
-        var maps = Config(p =>
+        var maps = ConfigurationFor(p =>
         {
             p.Add<Simple, SimpleRec>();
             p.Add<Simple, SimpleDto>();
@@ -124,7 +116,7 @@ public class TypeMapInfoTests
     [MemberData(nameof(NonProjectableSetups))]
     public void IsProjectable_FalseForHooksFactoryAndCondition_AndGetProjectionRefusesThem(string setup)
     {
-        var config = Config(p =>
+        var config = ConfigurationFor(p =>
         {
             var map = p.Add<Simple, SimpleDto>();
             _ = setup switch
@@ -135,7 +127,7 @@ public class TypeMapInfoTests
                 _ => map.ForMember(d => d.Id, o => o.Condition(s => s.Id > 0)),
             };
         });
-        var plain = Config(p => p.Add<Simple, SimpleDto>());
+        var plain = ConfigurationFor(p => p.Add<Simple, SimpleDto>());
 
         config.GetTypeMaps().Single().IsProjectable.Should().BeFalse();
         ((Action)(() => config.GetProjection<Simple, SimpleDto>())).Should()
@@ -151,7 +143,7 @@ public class TypeMapInfoTests
     [InlineData("None", false)]
     public void RunsCustomCode_IsTrueOnlyForHooksAndFactory(string setup, bool expected)
     {
-        var config = Config(p =>
+        var config = ConfigurationFor(p =>
         {
             var map = p.Add<Simple, SimpleDto>();
             _ = setup switch
@@ -170,7 +162,7 @@ public class TypeMapInfoTests
     [Fact]
     public void IncludedMembers_AndMemberValidation()
     {
-        var map = Config(p => p.Add<Order, OrderDto>(MemberList.None).IncludeMembers(s => s.Body, s => s.Customer))
+        var map = ConfigurationFor(p => p.Add<Order, OrderDto>(MemberList.None).IncludeMembers(s => s.Body, s => s.Customer))
             .GetTypeMaps().Single();
 
         map.IncludedMembers.Should().Equal("Body", "Customer");
@@ -189,7 +181,7 @@ public class TypeMapInfoTests
     [Fact]
     public void HasCondition_IsReported()
     {
-        var map = Config(p => p.Add<Simple, SimpleDto>().ForMember(d => d.Id, o => o.Condition(s => s.Id > 0)))
+        var map = ConfigurationFor(p => p.Add<Simple, SimpleDto>().ForMember(d => d.Id, o => o.Condition(s => s.Id > 0)))
             .GetTypeMaps().Single();
 
         map.Members.Single().HasCondition.Should().BeTrue();
@@ -203,7 +195,7 @@ public class TypeMapInfoTests
     [Fact]
     public void NameMatchedMember_WithNoConversion_IsReportedUnmapped()
     {
-        var config = Config(p => p.Add<TextCount, NumberCount>());
+        var config = ConfigurationFor(p => p.Add<TextCount, NumberCount>());
 
         var member = Member(config.GetTypeMaps().Single(), "Count");
 
@@ -219,7 +211,7 @@ public class TypeMapInfoTests
     [Fact]
     public void ConstructorParameter_FlattenedWithoutConversion_IsReportedUnmapped()
     {
-        var config = Config(p => p.Add<AgedOrder, AgedOrderRec>()
+        var config = ConfigurationFor(p => p.Add<AgedOrder, AgedOrderRec>()
             .ForMember(d => d.customerAge, o => o.Condition(_ => true)));
 
         var member = Member(config.GetTypeMaps().Single(), "customerAge");
@@ -234,7 +226,7 @@ public class TypeMapInfoTests
     [Fact]
     public void ConstructorParameter_NameMatchWithoutConversion_IsReportedAsTheSourceMemberMapUses()
     {
-        var config = Config(p => p.Add<IntScore, FloatScore>());
+        var config = ConfigurationFor(p => p.Add<IntScore, FloatScore>());
 
         var member = Member(config.GetTypeMaps().Single(), "Score");
 
@@ -262,7 +254,7 @@ public class TypeMapInfoTests
     [Fact]
     public void SourcePaths_OfAMapFromThatReadsSeveralMembers_ListsEach()
     {
-        var map = Config(p => p.Add<Order, OrderDto>()
+        var map = ConfigurationFor(p => p.Add<Order, OrderDto>()
                 .ForMember(d => d.Label, o => o.MapFrom(s => s.Code + s.Customer!.Name + s.Id)))
             .GetTypeMaps().Single();
 
@@ -282,7 +274,7 @@ public class TypeMapInfoTests
     public void SourcePaths_ListTheMatchedSource_ForAMemberReportedUnmappedBecauseMapHasNoConversion()
     {
         // ProjectTo reads the matched source member (it casts a numeric or enum pair), so the path is listed.
-        var member = Member(Config(p => p.Add<TextCount, NumberCount>()).GetTypeMaps().Single(), "Count");
+        var member = Member(ConfigurationFor(p => p.Add<TextCount, NumberCount>()).GetTypeMaps().Single(), "Count");
 
         member.Kind.Should().Be(MemberMapKind.Unmapped);
         member.SourcePaths.Should().Equal("Count");
@@ -301,7 +293,7 @@ public class TypeMapInfoTests
 
 
     private static MemberMapInfo LabelOf(Expression<Func<Document, string>> resolver)
-        => Member(Config(p => p.Add<Document, DocumentDto>().ForMember(d => d.Label, o => o.MapFrom(resolver)))
+        => Member(ConfigurationFor(p => p.Add<Document, DocumentDto>().ForMember(d => d.Label, o => o.MapFrom(resolver)))
             .GetTypeMaps().Single(), "Label");
 
     [Fact]
@@ -342,7 +334,7 @@ public class TypeMapInfoTests
     [Fact]
     public void SourcePaths_IncludeWhatAConditionReads_OnAMemberBoundByName()
     {
-        var map = Config(p => p.Add<Order, OrderDto>().ForMember(d => d.Id, o => o.Condition(s => s.Code != "")))
+        var map = ConfigurationFor(p => p.Add<Order, OrderDto>().ForMember(d => d.Id, o => o.Condition(s => s.Code != "")))
             .GetTypeMaps().Single();
 
         Member(map, "Id").SourcePaths.Should().Equal("Id", "Code");
@@ -351,7 +343,7 @@ public class TypeMapInfoTests
     [Fact]
     public void SourcePaths_IncludeWhatAConditionReads_BesideTheMapFromPaths()
     {
-        var map = Config(p => p.Add<Order, OrderDto>().ForMember(d => d.Label, o =>
+        var map = ConfigurationFor(p => p.Add<Order, OrderDto>().ForMember(d => d.Label, o =>
             {
                 o.Condition(s => s.ShipCity != null);
                 o.MapFrom(s => s.Code);
@@ -364,7 +356,7 @@ public class TypeMapInfoTests
     [Fact]
     public void SourcePaths_ListAConditionPathOnce_WhenTheMemberAlreadyReadsIt()
     {
-        var map = Config(p => p.Add<Order, OrderDto>().ForMember(d => d.Id, o => o.Condition(s => s.Id > 0)))
+        var map = ConfigurationFor(p => p.Add<Order, OrderDto>().ForMember(d => d.Id, o => o.Condition(s => s.Id > 0)))
             .GetTypeMaps().Single();
 
         Member(map, "Id").SourcePaths.Should().Equal("Id");
@@ -373,7 +365,7 @@ public class TypeMapInfoTests
     [Fact]
     public void ReadsWholeSource_IsTrue_WhenAConditionUsesTheSourceOutsideAMemberChain()
     {
-        var map = Config(p => p.Add<Order, OrderDto>().ForMember(d => d.Id, o => o.Condition(s => IsReady(s))))
+        var map = ConfigurationFor(p => p.Add<Order, OrderDto>().ForMember(d => d.Id, o => o.Condition(s => IsReady(s))))
             .GetTypeMaps().Single();
 
         Member(map, "Id").ReadsWholeSource.Should().BeTrue();
@@ -388,7 +380,7 @@ public class TypeMapInfoTests
     [Fact]
     public void MemberListSource_CountsAPropertyReadOnlyByAConditionAsConsumed()
     {
-        var config = Config(p => p.Add<Audited, AuditedDto>(MemberList.Source)
+        var config = ConfigurationFor(p => p.Add<Audited, AuditedDto>(MemberList.Source)
             .ForMember(d => d.Id, o => o.Condition(s => s.Secret != "")));
 
         config.AssertConfigurationIsValid();
@@ -397,7 +389,7 @@ public class TypeMapInfoTests
     [Fact]
     public void SourcePaths_OfAMapFromThatHandsAMemberToAHelper_StopAtThatMember()
     {
-        var map = Config(p => p.Add<Order, OrderDto>().ForMember(d => d.Label, o => o.MapFrom(s => DescribeBody(s.Body))))
+        var map = ConfigurationFor(p => p.Add<Order, OrderDto>().ForMember(d => d.Label, o => o.MapFrom(s => DescribeBody(s.Body))))
             .GetTypeMaps().Single();
 
         Member(map, "Label").SourcePaths.Should().Equal(["Body"], "the helper may read anything below Body");
@@ -406,7 +398,7 @@ public class TypeMapInfoTests
     [Fact]
     public void SourcePaths_OfAMapFromThatReadsAMemberOfAValue_RunBelowTheMemberRead()
     {
-        var map = Config(p => p.Add<Order, OrderDto>().ForMember(d => d.Label, o => o.MapFrom(s => s.Code.Length.ToString())))
+        var map = ConfigurationFor(p => p.Add<Order, OrderDto>().ForMember(d => d.Label, o => o.MapFrom(s => s.Code.Length.ToString())))
             .GetTypeMaps().Single();
 
         Member(map, "Label").SourcePaths.Should().Equal(["Code.Length"], "Code is read to reach Length");
@@ -427,7 +419,7 @@ public class TypeMapInfoTests
     [Fact]
     public void HasDefaultValue_ReportsDeclaredConstructorParameterDefaults()
     {
-        var map = Config(p => p.Add<DefaultsSource, DefaultsTarget>()).GetTypeMaps().Single();
+        var map = ConfigurationFor(p => p.Add<DefaultsSource, DefaultsTarget>()).GetTypeMaps().Single();
 
         Member(map, "x").HasDefaultValue.Should().BeTrue();
         Member(map, "tag").HasDefaultValue.Should().BeTrue("`= default` is a declared default even though its value is null");
@@ -438,7 +430,7 @@ public class TypeMapInfoTests
     [Fact]
     public void HasDefaultValue_IsFalse_ForAParameterWithoutADefaultAndForProperties()
     {
-        var map = Config(p => p.Add<DefaultsSource, NoDefaultsTarget>()).GetTypeMaps().Single();
+        var map = ConfigurationFor(p => p.Add<DefaultsSource, NoDefaultsTarget>()).GetTypeMaps().Single();
 
         Member(map, "x").HasDefaultValue.Should().BeFalse();
         Member(map, "y").HasDefaultValue.Should().BeTrue();
@@ -450,7 +442,7 @@ public class TypeMapInfoTests
     [Fact]
     public void HasDefaultValue_IsTrue_ForAParamsParameterThatTakesAnEmptyArray()
     {
-        var map = Config(p => p.Add<DefaultsSource, ParamsTarget>()).GetTypeMaps().Single();
+        var map = ConfigurationFor(p => p.Add<DefaultsSource, ParamsTarget>()).GetTypeMaps().Single();
 
         Member(map, "values").HasDefaultValue.Should().BeTrue();
     }
