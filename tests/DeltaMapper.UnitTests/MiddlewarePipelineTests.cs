@@ -1,5 +1,6 @@
 using DeltaMapper.Middleware;
 using DeltaMapper.Runtime;
+using DeltaMapper.UnitTests.TestModels;
 using FluentAssertions;
 using Xunit;
 
@@ -64,6 +65,64 @@ public class MiddlewarePipelineTests
         });
 
         order.Should().Equal("M1-before", "M2-before", "core", "M2-after", "M1-after");
+    }
+
+    [Fact]
+    public void Map_ToExistingDestinationThroughMiddleware_RunsMiddlewareAndFillsThatInstance()
+    {
+        RecordingMiddleware.Calls.Clear();
+        var mapper = MapperConfiguration
+            .Create(cfg =>
+            {
+                cfg.AddProfile<UserProfile>();
+                cfg.Use<RecordingMiddleware>();
+            })
+            .CreateMapper();
+        var source = new User { Id = 10, FirstName = "Diana", LastName = "Prince" };
+        var existing = new UserDto { Id = 99, FirstName = "Old", LastName = "Values" };
+
+        var result = mapper.Map(source, existing);
+
+        result.Should().BeSameAs(existing);
+        existing.Id.Should().Be(10);
+        existing.FirstName.Should().Be("Diana");
+        RecordingMiddleware.Calls.Should().ContainSingle().Which.Should().Be((source, typeof(UserDto)));
+    }
+
+    [Fact]
+    public void Map_ToNewDestinationThroughMiddleware_RunsMiddlewareAndMapsTheSource()
+    {
+        RecordingMiddleware.Calls.Clear();
+        var mapper = MapperConfiguration
+            .Create(cfg =>
+            {
+                cfg.AddProfile<UserProfile>();
+                cfg.Use<RecordingMiddleware>();
+            })
+            .CreateMapper();
+        var source = new User { Id = 10, FirstName = "Diana", LastName = "Prince" };
+
+        var result = mapper.Map<UserDto>(source);
+
+        result.Id.Should().Be(10);
+        result.FirstName.Should().Be("Diana");
+        RecordingMiddleware.Calls.Should().ContainSingle().Which.Should().Be((source, typeof(UserDto)));
+    }
+
+    private sealed class UserProfile : Profile
+    {
+        public UserProfile() => CreateMap<User, UserDto>();
+    }
+
+    private sealed class RecordingMiddleware : IMappingMiddleware
+    {
+        public static List<(object Source, Type DestType)> Calls { get; } = [];
+
+        public object Map(object source, Type destType, MapperContext ctx, Func<object> next)
+        {
+            Calls.Add((source, destType));
+            return next();
+        }
     }
 
     private class TestMiddleware : IMappingMiddleware

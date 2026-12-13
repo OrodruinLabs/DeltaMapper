@@ -60,18 +60,19 @@ public sealed class MapperConfiguration
     internal bool HasMiddleware => _hasMiddleware;
 
     internal object Execute(object source, Type srcType, Type dstType, MapperContext ctx)
-    {
-        if (!_hasMiddleware)
-            return ExecuteCore(source, srcType, dstType, ctx, null);
-        return _pipeline.Execute(source, dstType, ctx, () => ExecuteCore(source, srcType, dstType, ctx, null));
-    }
+        => Execute(source, srcType, dstType, ctx, null);
 
     internal object Execute(object source, Type srcType, Type dstType, MapperContext ctx, object? existingDest)
     {
         if (!_hasMiddleware)
             return ExecuteCore(source, srcType, dstType, ctx, existingDest);
-        return _pipeline.Execute(source, dstType, ctx, () => ExecuteCore(source, srcType, dstType, ctx, existingDest));
+        return ExecuteThroughPipeline(source, srcType, dstType, ctx, existingDest);
     }
+
+    /// <summary>Holds the pipeline closure here so a call without middleware never allocates it.</summary>
+    private object ExecuteThroughPipeline(
+        object source, Type srcType, Type dstType, MapperContext ctx, object? existingDest)
+        => _pipeline.Execute(source, dstType, ctx, () => ExecuteCore(source, srcType, dstType, ctx, existingDest));
 
     private object ExecuteCore(object source, Type srcType, Type dstType, MapperContext ctx, object? existingDest)
     {
