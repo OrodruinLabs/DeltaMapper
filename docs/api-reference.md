@@ -390,7 +390,7 @@ public partial class AppMappingProfile { }
 |---|---|---|
 | DM003 | Warning | Attribute references a property name that does not exist on the declared source or destination type |
 | DM004 | Warning | `[MapMember]` source and destination property types are incompatible |
-| DM005 | Error | The destination has no parameterless constructor the profile class can call, or has a `required` member the generated code leaves unset and no `[SetsRequiredMembers]`; the pair is not generated. Map it with `CreateMap` |
+| DM005 | Error | The destination has no constructor the profile class can call without arguments or has several that compete for that call, or has a `required` member the generated code leaves unset and no `[SetsRequiredMembers]`; the pair is not generated. Map it with `CreateMap` |
 
 ## How Destination Members Are Resolved
 

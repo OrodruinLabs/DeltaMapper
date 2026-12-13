@@ -87,23 +87,21 @@ namespace DeltaMapper.SourceGen
                 .SelectMany(t => t.GetMembers().OfType<IPropertySymbol>())
                 .Where(p => !p.IsStatic && !p.IsIndexer && IsAccessible(p));
 
-        /// <summary>True for a value type, or a concrete type whose parameterless constructor is callable.</summary>
+        /// <summary>True for a concrete type <c>new T()</c> builds: a callable constructor, or a bare struct.</summary>
         /// <remarks>An abstract type has no constructor <c>new()</c> can reach, so it never qualifies.</remarks>
         public bool CanConstruct(INamedTypeSymbol type)
         {
             if (type.IsAbstract)
                 return false;
 
-            return ParameterlessConstructor(type) is { } constructor
-                ? _compilation.IsSymbolAccessibleWithin(constructor, _profileClass, throughType: type)
-                : type.IsValueType;
+            return NoArgumentConstructor(type) is not null || IsDefaultInitializedStruct(type);
         }
 
         /// <summary>The required members the initializer must set: none when the constructor sets them.</summary>
         /// <remarks>An override repeats <c>required</c>, so each name counts once, most derived first.</remarks>
         public IReadOnlyList<ISymbol> GetRequiredMembers(INamedTypeSymbol type)
         {
-            if (ParameterlessConstructor(type) is { } constructor && SetsRequiredMembers(constructor))
+            if (NoArgumentConstructor(type) is { } constructor && SetsRequiredMembers(constructor))
                 return Array.Empty<ISymbol>();
 
             var seenNames = new HashSet<string>(StringComparer.Ordinal);
@@ -113,8 +111,31 @@ namespace DeltaMapper.SourceGen
                 .ToList();
         }
 
-        private static IMethodSymbol? ParameterlessConstructor(INamedTypeSymbol type)
-            => type.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
+        /// <summary>The accessible constructor <c>new T()</c> binds to, or null when none or several compete.</summary>
+        /// <remarks>A parameterless one wins, then one needing no <c>params</c> expansion, as in C#.</remarks>
+        private IMethodSymbol? NoArgumentConstructor(INamedTypeSymbol type)
+        {
+            var accessible = ArgumentFreeConstructors(type)
+                .Where(c => _compilation.IsSymbolAccessibleWithin(c, _profileClass, throughType: type))
+                .ToList();
+
+            var parameterless = accessible.Where(c => c.Parameters.Length == 0).ToList();
+            var normalForm = accessible.Where(c => !c.Parameters.Any(p => p.IsParams)).ToList();
+            var preferred = parameterless.Count > 0 ? parameterless : normalForm.Count > 0 ? normalForm : accessible;
+
+            return preferred.Count == 1 ? preferred[0] : null;
+        }
+
+        /// <summary>The constructors <c>new T()</c> can call without arguments.</summary>
+        /// <remarks>A struct counts only its parameterless one; a class also counts optional and params ones.</remarks>
+        private static IEnumerable<IMethodSymbol> ArgumentFreeConstructors(INamedTypeSymbol type)
+            => type.InstanceConstructors.Where(c => type.IsValueType
+                ? c.Parameters.Length == 0
+                : c.Parameters.All(p => p.IsOptional || p.IsParams));
+
+        /// <summary>True for a struct with no parameterless constructor: <c>new T()</c> is its default value.</summary>
+        private static bool IsDefaultInitializedStruct(INamedTypeSymbol type)
+            => type.IsValueType && !ArgumentFreeConstructors(type).Any();
 
         private static bool SetsRequiredMembers(IMethodSymbol constructor)
             => constructor.GetAttributes()

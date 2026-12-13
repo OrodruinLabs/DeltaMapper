@@ -12,7 +12,7 @@ namespace DeltaMapper.SourceGen
     [Generator]
     public sealed class MapperGenerator : IIncrementalGenerator
     {
-        private const string NoCallableConstructor = "it has no parameterless constructor the profile class can call";
+        private const string NoCallableConstructor = "it has no constructor the profile class can call without arguments, or has several that compete for that call";
 
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {

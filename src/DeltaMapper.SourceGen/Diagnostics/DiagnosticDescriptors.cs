@@ -56,9 +56,10 @@ namespace DeltaMapper.SourceGen.Diagnostics
             category: "DeltaMapper",
             defaultSeverity: DiagnosticSeverity.Error,
             isEnabledByDefault: true,
-            description: "Generated code builds the destination with its parameterless constructor and an object initializer. " +
-                         "A destination that is not a value type and has no such constructor the profile class can call (a positional " +
-                         "record, a private or protected parameterless constructor, or an abstract class) gets no generated mapping. " +
+            description: "Generated code builds the destination with a constructor callable without arguments and an object initializer. " +
+                         "A destination that is not a value type and has no such constructor the profile class can call, or has " +
+                         "several that compete for the call (a positional record, a private or protected parameterless constructor, " +
+                         "two constructors whose parameters are all optional, or an abstract class) gets no generated mapping. " +
                          "Neither does one with a required member the initializer leaves unset, such as a required field, or an " +
                          "unmatched or ignored required property, unless the constructor is marked [SetsRequiredMembers].");
     }

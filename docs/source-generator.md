@@ -42,7 +42,7 @@ The IMapper path automatically detects and uses source-gen delegates when availa
 
 ## `init`-only members
 
-The generated factory fills `init`-only destination members when the destination is a value type or a non-abstract class with an accessible parameterless constructor. Only calls that reach the factory fill them: `MapUserToUserDto(src)` and `mapper.Map<User, UserDto>(src)` without middleware. A null source class member gives null for an `init`-only member.
+The generated factory fills `init`-only destination members when the destination is a value type or a non-abstract class with a constructor the profile class can call without arguments. Only calls that reach the factory fill them: `MapUserToUserDto(src)` and `mapper.Map<User, UserDto>(src)` without middleware. A null source class member gives null for an `init`-only member.
 
 The other overloads of `IMapper.Map` (mapping into an existing instance, `object` and collection sources) and calls with middleware reach the map method, which does not set `init`-only members.
 
@@ -139,7 +139,7 @@ public partial class AppMappingProfile { }
 | DM002 | Error | Type argument could not be resolved |
 | DM003 | Warning | Attribute references a property that does not exist on the declared type |
 | DM004 | Warning | `[MapMember]` source and destination property types are incompatible |
-| DM005 | Error | The destination has no parameterless constructor the profile class can call (a positional record, a private or protected parameterless constructor, or an abstract class), or has a `required` member the generated code leaves unset (a field, or a property that is ignored, has no source member, or has a source member whose type does not convert) and no `[SetsRequiredMembers]` on that constructor; the pair is not generated. Map it with `CreateMap`, which builds it through a constructor |
+| DM005 | Error | The destination has no constructor the profile class can call without arguments (one with no parameters or only optional or `params` ones) or has several that compete for that call (a positional record, a private or protected parameterless constructor, two constructors with only optional parameters, or an abstract class), or has a `required` member the generated code leaves unset (a field, or a property that is ignored, has no source member, or has a source member whose type does not convert) and no `[SetsRequiredMembers]` on that constructor; the pair is not generated. Map it with `CreateMap`, which builds it through a constructor |
 
 ## How It Works
 
