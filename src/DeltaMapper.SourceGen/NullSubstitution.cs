@@ -25,14 +25,27 @@ namespace DeltaMapper.SourceGen
                 return null;
 
             var widened = !SymbolEqualityComparer.Default.Equals(ValueConversion.Unwrap(source), valueType);
-            if (widened && !ValueConversion.IsSameOrWidenedConstant(value, destination))
-                return null; // the cast to the destination's type would not compile, or would narrow
+            if (!LiteralFits(value, valueType, widened))
+                return null; // the literal's type is not the destination's: the expression would not compile
 
             return $"src.{srcProp.Name} ?? {Literal(value, valueType, widened)}";
         }
 
+        /// <summary>True when the constant can be the destination's value, as an enum or as C# converts it.</summary>
+        /// <remarks>A widened pair casts the constant, so a looser gate would change its result.</remarks>
+        private static bool LiteralFits(object value, ITypeSymbol valueType, bool widened)
+        {
+            if (!valueType.IsValueType || valueType.TypeKind == TypeKind.Enum)
+                return true;
+
+            return widened
+                ? ValueConversion.IsSameOrWidenedConstant(value, valueType)
+                : ValueConversion.IsImplicitConstant(value, valueType);
+        }
+
+        /// <summary>True for a type a constant cannot stand for: a class, a struct or a collection.</summary>
         private static bool IsStructuredType(INamedTypeSymbol type)
-            => TypeShapes.IsComplexType(type) || TypeShapes.IsListType(type);
+            => TypeShapes.IsComplexType(type) || TypeShapes.GetEnumerableElementType(type) is not null;
 
         /// <summary>The constant as C# source, cast to the destination type for an enum and a widened pair.</summary>
         private static string Literal(object? value, ITypeSymbol valueType, bool widened)

@@ -186,6 +186,11 @@ public class GeneratedNullableValueTests
     [InlineData("int", "long", "7.5", "0", "throws")]
     [InlineData("short", "int", "7L", "0", "throws")]
     [InlineData("byte", "short", "300", "0", "throws")]
+    [InlineData("int", "int", "7L", "0", "throws")]
+    [InlineData("int", "int?", "7L", "", "throws")]
+    [InlineData("byte", "byte", "300", "0", "throws")]
+    [InlineData("uint", "uint", "-1", "0", "throws")]
+    [InlineData("float", "float", "7.5", "0", "throws")]
     public void ANullSource_KeepsThePlainCopyAndCompiles_WhenTheLiteralNeitherHasNorWidensToTheDestinationsType(
         string sourceType, string destinationType, string literal, string generated, string runtime)
     {
@@ -193,6 +198,25 @@ public class GeneratedNullableValueTests
 
         assembly.Call<string>("MyApp.Probe", "Generated").Should().Be(generated);
         assembly.Call<string>("MyApp.Probe", "Runtime").Should().Be(runtime);
+    }
+
+    [Theory]
+    [InlineData("byte", "byte", "5", "5")]
+    [InlineData("byte", "byte?", "5", "5")]
+    [InlineData("short", "short", "5", "5")]
+    [InlineData("uint", "uint", "5", "5")]
+    [InlineData("ulong", "ulong", "5L", "5")]
+    [InlineData("float", "float", "5", "5")]
+    [InlineData("int", "int?", "'a'", "97")]
+    [InlineData("ushort", "ushort", "'a'", "97")]
+    [InlineData("double", "double", "'a'", "97")]
+    public void ANullSource_TakesTheSubstitute_WhenCSharpConvertsTheConstantToTheDestinationsType_WhereMapThrows(
+        string sourceType, string destinationType, string literal, string generated)
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(PairSource(sourceType, destinationType, literal));
+
+        assembly.Call<string>("MyApp.Probe", "Generated").Should().Be(generated);
+        assembly.Call<string>("MyApp.Probe", "Runtime").Should().Be("throws");
     }
 
     [Theory]

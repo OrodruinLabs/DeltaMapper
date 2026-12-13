@@ -76,6 +76,17 @@ namespace DeltaMapper.SourceGen
                     && IsWidened(constant, destinationValue.SpecialType));
         }
 
+        /// <summary>True when C# converts the constant to the destination's value type without a cast.</summary>
+        /// <remarks>Widening pairs, an in-range integral constant, an integral one into a float, a char one.</remarks>
+        public static bool IsImplicitConstant(object value, ITypeSymbol destination)
+        {
+            var destinationValue = Unwrap(destination);
+            return IsSameOrWidenedConstant(value, destinationValue)
+                || IsInRangeIntegralConstant(value, destinationValue.SpecialType)
+                || (IsIntegral(value) && IsFloatingPoint(destinationValue.SpecialType))
+                || (value is char && IsCharConversionTarget(destinationValue.SpecialType));
+        }
+
         /// <summary>The expression that reads <paramref name="sourceAccess"/> as the destination type.</summary>
         /// <remarks>A null nullable source read into a non-nullable destination gives its default value.</remarks>
         public static string Read(string sourceAccess, ITypeSymbol source, ITypeSymbol destination)
@@ -90,6 +101,54 @@ namespace DeltaMapper.SourceGen
         // The runtime throws on a null enum into a non-nullable enum.
         private static bool IsNullEnumIntoNonNullableEnum(ITypeSymbol source, ITypeSymbol destination)
             => IsNullable(source) && !IsNullable(destination) && Unwrap(source).TypeKind == TypeKind.Enum;
+
+        // C# converts an int constant to a smaller or unsigned integral type, and a long one to ulong, within range.
+        private static bool IsInRangeIntegralConstant(object value, SpecialType destination)
+        {
+            long number;
+            if (value is int intValue)
+                number = intValue;
+            else if (value is long longValue && destination == SpecialType.System_UInt64)
+                number = longValue;
+            else
+                return false;
+
+            switch (destination)
+            {
+                case SpecialType.System_SByte: return number >= sbyte.MinValue && number <= sbyte.MaxValue;
+                case SpecialType.System_Byte: return number >= byte.MinValue && number <= byte.MaxValue;
+                case SpecialType.System_Int16: return number >= short.MinValue && number <= short.MaxValue;
+                case SpecialType.System_UInt16: return number >= ushort.MinValue && number <= ushort.MaxValue;
+                case SpecialType.System_UInt32: return number >= uint.MinValue && number <= uint.MaxValue;
+                case SpecialType.System_UInt64: return number >= 0;
+                default: return false;
+            }
+        }
+
+        private static bool IsIntegral(object value)
+            => value is int || value is uint || value is long || value is ulong;
+
+        // C# converts a char constant implicitly to these types.
+        private static bool IsCharConversionTarget(SpecialType type)
+        {
+            switch (type)
+            {
+                case SpecialType.System_UInt16:
+                case SpecialType.System_Int32:
+                case SpecialType.System_UInt32:
+                case SpecialType.System_Int64:
+                case SpecialType.System_UInt64:
+                case SpecialType.System_Single:
+                case SpecialType.System_Double:
+                case SpecialType.System_Decimal:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private static bool IsFloatingPoint(SpecialType type)
+            => type == SpecialType.System_Single || type == SpecialType.System_Double;
 
         private static bool IsWidened(SpecialType source, SpecialType destination)
             => WideningTargets.TryGetValue(source, out var targets)
