@@ -75,6 +75,8 @@ namespace DeltaMapper.SourceGen
 
             if (rawAttributes.Count == 0) return null;
 
+            if (!IsFirstAttributedDeclaration(rawAttributes, classDecl)) return null;
+
             // Parse companion attributes: [IgnoreMember], [NullSubstitute], [MapMember]
             var config = new AttributeConfig();
 
@@ -131,24 +133,35 @@ namespace DeltaMapper.SourceGen
             return new MappingInfo(classSymbol, rawAttributes, config, context.SemanticModel.Compilation);
         }
 
+        /// <summary>True when the declaration holds the profile's first [GenerateMap]; only it emits.</summary>
+        /// <remarks>Every partial declaration reads all attributes, so a second emitter repeats hint names.</remarks>
+        private static bool IsFirstAttributedDeclaration(
+            List<(AttributeData Data, Location Location)> rawAttributes,
+            ClassDeclarationSyntax classDecl)
+        {
+            // A source attribute has a reference; without one, no declaration emits rather than all of them.
+            var firstReference = rawAttributes[0].Data.ApplicationSyntaxReference;
+            return firstReference is not null
+                && firstReference.SyntaxTree == classDecl.SyntaxTree
+                && classDecl.Span.Contains(firstReference.Span);
+        }
+
         private static void Execute(SourceProductionContext context, MappingInfo info)
         {
             var properties = new MappableProperties(info.Compilation, info.ProfileClass);
 
-            // Resolve types, report DM002 for unresolvable ones, and keep valid pairs with their attribute location.
+            // Report DM002 for unresolvable pairs; keep each valid pair once (the `pairs` list is what maps read).
+            var pairs = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst)>();
             var validMappings = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst, Location Location)>();
 
             foreach (var (attr, location) in info.RawAttributes)
             {
                 var pair = MappingAnalyzer.ResolveAndValidateTypes(context, attr, location);
-                if (pair is not null)
-                    validMappings.Add((pair.Value.Src, pair.Value.Dst, location));
-            }
+                if (pair is null || PropertyAssignment.HasPair(pairs, pair.Value.Src, pair.Value.Dst)) continue;
 
-            // The pairs of this profile class: nested and element mapping, and DM001 and DM004, read this one list.
-            var pairs = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst)>(validMappings.Count);
-            foreach (var (src, dst, _) in validMappings)
-                pairs.Add((src, dst));
+                pairs.Add((pair.Value.Src, pair.Value.Dst));
+                validMappings.Add((pair.Value.Src, pair.Value.Dst, location));
+            }
 
             // Report DM001 for valid pairs only (invalid ones already have DM002), plus DM003 and DM004 for companions.
             foreach (var (src, dst, location) in validMappings)

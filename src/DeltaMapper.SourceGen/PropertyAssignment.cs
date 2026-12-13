@@ -136,7 +136,7 @@ namespace DeltaMapper.SourceGen
             return type.TypeArguments.Length == 1 ? type.TypeArguments[0] : null;
         }
 
-        private static bool HasPair(
+        internal static bool HasPair(
             IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> pairs,
             INamedTypeSymbol src,
             INamedTypeSymbol dst)

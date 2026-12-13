@@ -41,12 +41,15 @@ public static class GeneratorTestHelper
 
     /// <summary>Runs the generator and also returns the output compilation for diagnostic checking.</summary>
     public static (GeneratorDriverRunResult RunResult, Compilation OutputCompilation) RunGeneratorWithCompilation(string source)
-    {
-        var syntaxTree = CSharpSyntaxTree.ParseText(source);
+        => RunGeneratorWithCompilation([source]);
 
+    /// <summary>Runs the generator over one syntax tree per source, as a project with several files does.</summary>
+    public static (GeneratorDriverRunResult RunResult, Compilation OutputCompilation) RunGeneratorWithCompilation(
+        IReadOnlyList<string> sources)
+    {
         var compilation = CSharpCompilation.Create(
             "TestAssembly",
-            [syntaxTree],
+            sources.Select(source => CSharpSyntaxTree.ParseText(source)),
             BuildReferences(),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
@@ -77,10 +80,15 @@ public static class GeneratorTestHelper
         => diagnostic.Location.SourceTree?.FilePath.EndsWith(".g.cs", StringComparison.Ordinal) == true;
 
     /// <summary>Runs the generator, requires the output to compile, and loads the result in its own context.</summary>
-    public static Assembly CompileAndLoad(string source)
-    {
-        var (_, outputCompilation) = RunGeneratorWithCompilation(source);
+    public static Assembly CompileAndLoad(string source) => CompileAndLoad([source]);
 
+    /// <summary>Runs the generator over one tree per source, requires the output to compile, and loads it.</summary>
+    public static Assembly CompileAndLoad(IReadOnlyList<string> sources)
+        => Load(RunGeneratorWithCompilation(sources).OutputCompilation);
+
+    /// <summary>Emits the compilation, requires it to succeed, and loads the result in its own context.</summary>
+    public static Assembly Load(Compilation outputCompilation)
+    {
         using var stream = new MemoryStream();
         var emitResult = outputCompilation.Emit(stream);
         var errors = emitResult.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
