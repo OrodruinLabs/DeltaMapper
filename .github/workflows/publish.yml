@@ -12,6 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      sdk-version: ${{ steps.sdk.outputs.dotnet-version }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,6 +34,7 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Setup the SDK pinned in global.json
+        id: sdk
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
@@ -56,8 +59,25 @@ jobs:
             src/DeltaMapper.EFCore/bin/Release/*.nupkg
             src/DeltaMapper.OpenTelemetry/bin/Release/*.nupkg
 
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      checks: read
+
+    steps:
+      - name: Ship only a commit that passed build-and-test (provenance, not test coverage)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=build-and-test" \
+            --jq '[.check_runs[] | select(.app.id == 15368 and .status == "completed" and .conclusion == "success")] | length')
+          if [ "$passed" -lt 1 ]; then
+            echo "::error::$GITHUB_SHA has no successful build-and-test check run. Land it on main, then release with --target main."
+            exit 1
+          fi
+
   publish:
-    needs: build
+    needs: [build, verify]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -69,7 +89,7 @@ jobs:
       - name: Setup the SDK pinned in global.json
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '11.0.100'
+          dotnet-version: ${{ needs.build.outputs.sdk-version }}
 
       - name: Download the packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
