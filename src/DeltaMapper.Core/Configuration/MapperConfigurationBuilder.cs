@@ -141,8 +141,9 @@ public sealed class MapperConfigurationBuilder
                 "MapperConfiguration has no type maps registered. " +
                 "Add at least one Profile with CreateMap<TSource, TDest>().");
 
-        // Resolve every type map into a member plan once; only the last registration for a pair is ever used.
-        var latestPlans = LatestPerPair(allTypeMaps.Select(tm => MemberPlanResolver.Resolve(tm, _typeConverters)));
+        // Resolve the last registration of each pair into a member plan once; a replaced one is never resolved.
+        var latestPlans = LatestPerPair(allTypeMaps)
+            .ToDictionary(pair => pair.Key, pair => MemberPlanResolver.Resolve(pair.Value, _typeConverters));
         var compiled = TypeMapCompiler.CompileAll(latestPlans, _typeConverters, _middlewares.Count > 0);
 
         var buildErrors = ConfigurationValidator.BuildErrors(latestPlans.Values);
@@ -152,12 +153,12 @@ public sealed class MapperConfigurationBuilder
         return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans);
     }
 
-    /// <summary>The plan of the last registration for each pair, in registration order.</summary>
-    private static Dictionary<(Type, Type), TypeMapPlan> LatestPerPair(IEnumerable<TypeMapPlan> plans)
+    /// <summary>The last registration for each pair, in the order the pairs were first registered.</summary>
+    private static Dictionary<(Type, Type), TypeMapConfiguration> LatestPerPair(IEnumerable<TypeMapConfiguration> typeMaps)
     {
-        var latest = new Dictionary<(Type, Type), TypeMapPlan>();
-        foreach (var plan in plans)
-            latest[(plan.SourceType, plan.DestinationType)] = plan;
+        var latest = new Dictionary<(Type, Type), TypeMapConfiguration>();
+        foreach (var typeMap in typeMaps)
+            latest[(typeMap.SourceType, typeMap.DestinationType)] = typeMap;
         return latest;
     }
 }

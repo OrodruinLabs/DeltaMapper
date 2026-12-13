@@ -205,6 +205,32 @@ public class ConstructorMappingTests
         act.Should().Throw<DeltaMapperException>().WithMessage("*'Unbuildable'*missing*");
     }
 
+    // ── A replaced registration is not resolved ──────────────────────────────
+
+    [Fact]
+    public void Build_ReplacedRegistrationWithNoUsableConstructor_DoesNotThrow()
+    {
+        var mapper = Config(p =>
+        {
+            p.Add<PersonSource, Unbuildable>();
+            p.Add<PersonSource, Unbuildable>().ConstructUsing(src => new Unbuildable(src.Id, "built"));
+        }).CreateMapper();
+
+        mapper.Map<PersonSource, Unbuildable>(new PersonSource { Id = 7 }).Missing.Should().Be("built");
+    }
+
+    [Fact]
+    public void Build_LastRegistrationWithNoUsableConstructor_StillThrows()
+    {
+        var act = () => Config(p =>
+        {
+            p.Add<PersonSource, Unbuildable>().ConstructUsing(src => new Unbuildable(src.Id, "built"));
+            p.Add<PersonSource, Unbuildable>();
+        });
+
+        act.Should().Throw<DeltaMapperException>().WithMessage("*'Unbuildable'*missing*");
+    }
+
     // ── A cycle through constructor-built types ──────────────────────────────
 
     public class CycParent { public int Id { get; set; } public List<CycChild> Children { get; set; } = []; }
