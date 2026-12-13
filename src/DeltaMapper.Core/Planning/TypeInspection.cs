@@ -219,17 +219,6 @@ internal static class TypeInspection
         return _wideningMap.TryGetValue(srcUnderlying, out var targets) && targets.Contains(dstUnderlying);
     }
 
-    /// <summary>True when both types, Nullable unwrapped, are numeric or enum: the pairs a cast converts.</summary>
-    internal static bool IsNumericOrEnumPair(Type srcType, Type dstType)
-        => IsNumericOrEnum(srcType) && IsNumericOrEnum(dstType);
-
-    private static bool IsNumericOrEnum(Type type)
-    {
-        // An enum reports the type code of its underlying type.
-        var code = Type.GetTypeCode(Nullable.GetUnderlyingType(type) ?? type);
-        return code is >= TypeCode.SByte and <= TypeCode.Decimal;
-    }
-
     /// <summary>True for a user-defined struct: not a primitive, enum, decimal or Nullable.</summary>
     /// <remarks><see cref="IsComplexType"/> is false for it, though a map can be registered for it.</remarks>
     internal static bool IsComplexStruct(Type type)

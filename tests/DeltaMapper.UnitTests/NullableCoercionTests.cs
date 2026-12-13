@@ -1,3 +1,4 @@
+using FluentAssertions;
 using Xunit;
 
 namespace DeltaMapper.UnitTests;
@@ -75,5 +76,80 @@ public class NullableCoercionTests
         var mapper = MapperConfiguration.Create(cfg => cfg.AddProfile<NullableCoercionProfile>()).CreateMapper();
         var result = mapper.Map<Source, Dest>(new Source { Count = 42 });
         Assert.Equal(42, result.Count);
+    }
+
+    // ── A widened nullable numeric: null gives default, as the same-type pair does ─
+
+    private class WidenSource { public int? Count { get; set; } }
+    private class WidenSettable { public long Count { get; set; } }
+    private record WidenPositional(long Count);
+    private enum Level { None = 0, High = 5 }
+    private class LevelDest { public Level Count { get; set; } }
+    private class WidenBody { public int? Count { get; set; } }
+    private class WidenEnvelope { public WidenBody? Body { get; set; } = new(); }
+
+    private static IMapper WideningMapper() => MapperConfiguration.Create(cfg => cfg.AddProfile(new WideningProfile())).CreateMapper();
+
+    private class WideningProfile : Profile
+    {
+        public WideningProfile()
+        {
+            CreateMap<WidenSource, WidenSettable>();
+            CreateMap<WidenSource, WidenPositional>();
+            CreateMap<WidenSource, LevelDest>();
+            CreateMap<WidenEnvelope, WidenSettable>().IncludeMembers(s => s.Body!);
+        }
+    }
+
+    [Fact]
+    public void NullableInt_to_long_on_a_settable_property_with_null_maps_zero()
+    {
+        var result = WideningMapper().Map<WidenSource, WidenSettable>(new WidenSource { Count = null });
+
+        result.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void NullableInt_to_long_on_a_constructor_parameter_with_null_maps_zero()
+    {
+        var result = WideningMapper().Map<WidenSource, WidenPositional>(new WidenSource { Count = null });
+
+        result.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void NullableInt_to_long_on_an_included_member_with_null_maps_zero()
+    {
+        var result = WideningMapper().Map<WidenEnvelope, WidenSettable>(new WidenEnvelope { Body = new WidenBody { Count = null } });
+
+        result.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void NullableInt_to_an_enum_with_null_maps_default()
+    {
+        var result = WideningMapper().Map<WidenSource, LevelDest>(new WidenSource { Count = null });
+
+        result.Count.Should().Be(Level.None);
+    }
+
+    // ── Pairs only a cast converts: Map leaves them unmapped; ProjectTo casts them ─
+
+    private class FlagSource { public bool? Flag { get; set; } }
+    private class FlagDest { public int Flag { get; set; } }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(true)]
+    public void NullableBool_to_int_is_left_unmapped_by_Map(bool? flag)
+    {
+        var mapper = MapperConfiguration.Create(cfg => cfg.AddProfile(new FlagProfile())).CreateMapper();
+
+        mapper.Map<FlagSource, FlagDest>(new FlagSource { Flag = flag }).Flag.Should().Be(0);
+    }
+
+    private class FlagProfile : Profile
+    {
+        public FlagProfile() => CreateMap<FlagSource, FlagDest>();
     }
 }

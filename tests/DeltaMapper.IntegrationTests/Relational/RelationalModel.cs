@@ -14,6 +14,7 @@ public class RCustomer
     public int Id { get; set; }
     public string Name { get; set; } = "";
     public int Age { get; set; }
+    public int? Score { get; set; }
 }
 
 public class RItem
@@ -32,7 +33,10 @@ public class ROrder
     public int? Rank { get; set; }
     public DateTime Created { get; set; }
     public bool Shipped { get; set; }
+    public bool? ShippedN { get; set; }
     public char Grade { get; set; }
+    public char? GradeN { get; set; }
+    public short? RankS { get; set; }
     public int? CustomerId { get; set; }
     public RCustomer? Customer { get; set; }
     public List<RItem> Items { get; set; } = [];
@@ -61,10 +65,17 @@ public record KindOnlyXRec(int Id, EOnlyX? Kind);
 public record KindCodeRec(int Id, int Kind);
 public record IdShortRec(short Id);
 public record RankRec(int Id, int Rank);
+public record RankLongRec(int Id, long Rank);
+public record RankShortRec(int Id, short Rank);
 public record FlatRec(int Id, string? CustomerName);
 public record FlatAgeRec(int Id, int CustomerAge);
+public record FlatScoreRec(int Id, int CustomerScore);
+public class FlatScoreLongDto { public int Id { get; set; } public long CustomerScore { get; set; } }
 public record FactRec(int OrderId, string? Fact);
 public record IncRec(int Id, string? Name);
+public record IncScoreLongRec(int Id, long Score);
+public record RankKindRec(int Id, EA Rank);
+public record CodedNullRec(int Id, int ShippedN, int GradeN, int RankS);
 
 public class InitBoth
 {
@@ -93,10 +104,19 @@ public class RelationalProfile : Profile
         CreateMap<ROrder, KindCodeRec>();
         CreateMap<ROrder, IdShortRec>();
         CreateMap<ROrder, RankRec>();
+        CreateMap<ROrder, RankLongRec>();
+        CreateMap<ROrder, RankShortRec>();
         CreateMap<ROrder, FlatRec>();
         CreateMap<ROrder, FlatAgeRec>();
+        CreateMap<ROrder, FlatScoreRec>();
+        CreateMap<ROrder, FlatScoreLongDto>();
         CreateMap<OrderWithFact, FactRec>();
         CreateMap<ROrder, IncRec>().IncludeMembers(o => o.Customer).ForMember(d => d.Id, o => o.MapFrom(s => s.Id));
+        CreateMap<ROrder, IncScoreLongRec>()
+            .IncludeMembers(o => o.Customer)
+            .ForMember(d => d.Id, o => o.MapFrom(s => s.Id));
+        CreateMap<ROrder, RankKindRec>();
+        CreateMap<ROrder, CodedNullRec>();
         CreateMap<ROrder, InitBoth>();
     }
 }
@@ -148,13 +168,13 @@ public sealed class SqliteContext : RelationalContext
         db.Orders.AddRange(
             new ROrder
             {
-                Id = 1, Note = "first", Kind = EA.X, KindN = null, Rank = null, Shipped = true, Grade = 'A', Created = new DateTime(2026, 1, 1),
-                Customer = new RCustomer { Id = 1, Name = "Ann", Age = 40 },
+                Id = 1, Note = "first", Kind = EA.X, KindN = null, Rank = null, Shipped = true, ShippedN = null, Grade = 'A', GradeN = null, RankS = null, Created = new DateTime(2026, 1, 1),
+                Customer = new RCustomer { Id = 1, Name = "Ann", Age = 40, Score = 9 },
                 Items = [new RItem { Id = 1, Sku = "a" }, new RItem { Id = 2, Sku = "b" }],
             },
             new ROrder
             {
-                Id = 2, Note = null, Kind = EA.Y, KindN = EA.Y, Rank = 5, Shipped = false, Grade = 'B', Created = new DateTime(2026, 1, 2),
+                Id = 2, Note = null, Kind = EA.Y, KindN = EA.Y, Rank = 5, Shipped = false, ShippedN = true, Grade = 'B', GradeN = 'A', RankS = 7, Created = new DateTime(2026, 1, 2),
                 Customer = null,
             });
         db.SaveChanges();

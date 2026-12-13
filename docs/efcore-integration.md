@@ -177,10 +177,20 @@ An enum-to-enum member maps by name. A row whose source value has a name the des
 
 These cases cannot behave like `Map` inside a query.
 
-- **Null intermediates.** Flattened and included paths are plain member access, with no null guards.
-  - `Map` leaves a non-nullable value-type destination at its default and gives null to the rest.
+- **Null intermediates.** A flattened path, or a nested class into a struct member, is plain member access, with no null guards.
+  - `Map` leaves a non-nullable value-type destination as it was (`default` on a new object) and gives null to the rest.
   - `ProjectTo` on a relational provider gives null for nullable destinations, and fails loudly when a null reaches a non-nullable value type.
   - `ProjectTo` over in-memory LINQ throws `NullReferenceException`.
+  - A nullable property read directly from the source, or from an included member, is not an intermediate.
+    `Map` and `ProjectTo` give `default` when it is null and the destination is a non-nullable value type
+    (a null check in SQL), such as `int?` into `long`.
+    `ProjectTo` also casts the pairs only a cast converts (numeric, enum, `bool`, `char`, `nint`, `nuint` and user operators),
+    such as `bool?` into `int`, and gives `default` for null.
+    `Map` leaves such a pair unmapped: the member keeps its value (`default` on a new object).
+    The exception is a nullable enum into the same non-nullable enum, which fails in both.
+  - When the included member itself is null and the destination is a non-nullable value type, SQL gives `default`
+    (a null navigation is NULL), `Map` assigns nothing, and `ProjectTo` over in-memory LINQ throws
+    `NullReferenceException`.
 - **Undefined enum values.** A stored number that is not a member of the source enum, or a source name the destination enum lacks, projects as null when the destination enum is nullable. Otherwise it projects as a value that is not a member of the destination enum: -1 when the underlying type is signed and -1 is unused, else the highest unused value. `Enum.IsDefined` and an exhaustive `switch` catch it. `Map` throws for such a value.
 - **Recursive navigations.** The projection leaves a recursive navigation null (see above); `Map` fills it by following references.
 - **Casts and converters.** A pair `Map` does not convert is cast in the query, and a converter does not run in the query (see above).

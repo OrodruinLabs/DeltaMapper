@@ -107,6 +107,14 @@ public class SqlServerTranslationTests : IDisposable
     }
 
     [Fact]
+    public void NullableBoolCharAndShort_IntoInt_AreNullChecked_WithNoNulCharLiteral()
+    {
+        var sql = _db.Orders.ProjectTo<ROrder, CodedNullRec>(Config).ToQueryString();
+
+        sql.Should().Contain("IS NOT NULL").And.NotContain("\0");
+    }
+
+    [Fact]
     public void IncludedMember_IsPlainColumnAccess()
     {
         // Id is the order's own; Name comes from the included Customer navigation.

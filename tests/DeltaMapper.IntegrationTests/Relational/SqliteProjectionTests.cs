@@ -70,6 +70,51 @@ public class SqliteProjectionTests : IDisposable
     }
 
     [Fact]
+    public void NullableToWiderOrNarrowerValueType_Results()
+    {
+        var wide = _db.Orders.ProjectTo<ROrder, RankLongRec>(Config).OrderBy(d => d.Id).Select(d => d.Rank).ToList();
+        var narrow = _db.Orders.ProjectTo<ROrder, RankShortRec>(Config).OrderBy(d => d.Id).Select(d => d.Rank).ToList();
+
+        wide.Should().Equal(0L, 5L);
+        narrow.Should().Equal((short)0, (short)5);
+    }
+
+    [Fact]
+    public void NullableToEnum_Results()
+    {
+        var kinds = _db.Orders.ProjectTo<ROrder, RankKindRec>(Config).OrderBy(d => d.Id).Select(d => d.Rank).ToList();
+
+        kinds.Should().Equal(default(EA), (EA)5);
+    }
+
+    [Fact]
+    public void IncludedMember_NullableLeaf_WiderValueType_NullNavigationGivesDefault()
+    {
+        var scores = _db.Orders.ProjectTo<ROrder, IncScoreLongRec>(Config)
+            .OrderBy(d => d.Id).Select(d => d.Score).ToList();
+
+        scores.Should().Equal(9L, 0L);
+    }
+
+    [Fact]
+    public void Flattened_NullIntermediate_NullableLeaf_NonNullableValueType_Throws()
+    {
+        // A null navigation is NULL in SQL too, so the rule for the own leaf above must not cover a flattened path.
+        var act = () => _db.Orders.ProjectTo<ROrder, FlatScoreRec>(Config).ToList();
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Flattened_NullIntermediate_NullableLeaf_WiderValueType_Throws()
+    {
+        // The cast pair takes the guarded route: a flattened path must not be coalesced to 0.
+        var act = () => _db.Orders.ProjectTo<ROrder, FlatScoreLongDto>(Config).ToList();
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
     public void Flattened_NullIntermediate_NullableDestination_IsNull()
     {
         var result = _db.Orders.ProjectTo<ROrder, FlatRec>(Config).OrderBy(d => d.Id).ToList();

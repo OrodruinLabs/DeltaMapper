@@ -45,7 +45,7 @@ internal static class TypeMapCompiler
                 continue;
             }
 
-            var value = BuildValue(member, typeConverters, nullResult: null);
+            var value = BuildValue(member, typeConverters, NullNestedResult(member));
             if (value == null) continue;
 
             var compiledSetter = CompileSetter(property);
@@ -115,7 +115,7 @@ internal static class TypeMapCompiler
         List<Action<object, object, MapperContext>> propertyAssignments = [];
         foreach (var member in plan.Properties)
         {
-            var value = BuildValue(member, typeConverters, nullResult: null);
+            var value = BuildValue(member, typeConverters, NullNestedResult(member));
             if (value == null) continue;
 
             // Init-only properties are set through reflection after construction.
@@ -181,6 +181,9 @@ internal static class TypeMapCompiler
         if (predicate == null) return value;
         return (src, ctx) => predicate(src) ? value(src, ctx) : Skip;
     }
+
+    /// <summary>What a property gets for a null nested value: nothing for a struct, which cannot hold null.</summary>
+    private static object? NullNestedResult(MemberPlan property) => IsNonNullableValueType(property.Type) ? Skip : null;
 
     private static ValueResolver? BuildUnconditionedValue(
         MemberPlan member,
@@ -310,10 +313,11 @@ internal static class TypeMapCompiler
             {
                 // Convert.ChangeType doesn't support Nullable<T>, so unwrap to underlying type
                 var targetType = Nullable.GetUnderlyingType(memberType) ?? memberType;
+                var defaultValue = Activator.CreateInstance(memberType);
                 return (src, _) =>
                 {
                     var value = read(src);
-                    return value == null ? null : System.Convert.ChangeType(value, targetType);
+                    return value == null ? defaultValue : System.Convert.ChangeType(value, targetType);
                 };
             }
 

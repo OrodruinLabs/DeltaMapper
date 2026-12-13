@@ -149,4 +149,64 @@ public class NestedMappingTests
 
         act.Should().Throw<DeltaMapperException>();
     }
+
+    // ── A null nested class into a struct member: Map assigns nothing ────────
+
+    private struct Money { public int Amount { get; set; } }
+    private class MoneyView { public int Amount { get; set; } }
+    private class WalletSource { public int Id { get; set; } public MoneyView? Price { get; set; } }
+    private class WalletSettable { public Money Price { get; set; } }
+    private class WalletInitOnly
+    {
+        public WalletInitOnly(int id) { }
+        public Money Price { get; init; }
+    }
+    private record WalletPositional(Money Price);
+
+    private static IMapper WalletMapper() => MapperConfiguration.Create(cfg => cfg.AddProfile(new WalletProfile())).CreateMapper();
+
+    private class WalletProfile : Profile
+    {
+        public WalletProfile()
+        {
+            CreateMap<MoneyView, Money>();
+            CreateMap<WalletSource, WalletSettable>();
+            CreateMap<WalletSource, WalletInitOnly>();
+            CreateMap<WalletSource, WalletPositional>();
+        }
+    }
+
+    [Fact]
+    public void Map_NullClassIntoStructProperty_OfASettableType_GivesDefault()
+    {
+        var result = WalletMapper().Map<WalletSource, WalletSettable>(new WalletSource { Price = null });
+
+        result.Price.Should().Be(default(Money));
+    }
+
+    [Fact]
+    public void Map_NullClassIntoStructProperty_KeepsTheExistingDestinationValue()
+    {
+        var existing = new WalletSettable { Price = new Money { Amount = 7 } };
+
+        WalletMapper().Map(new WalletSource { Price = null }, existing);
+
+        existing.Price.Amount.Should().Be(7);
+    }
+
+    [Fact]
+    public void Map_NullClassIntoStructProperty_OfAConstructorBuiltType_GivesDefault()
+    {
+        var result = WalletMapper().Map<WalletSource, WalletInitOnly>(new WalletSource { Price = null });
+
+        result.Price.Should().Be(default(Money));
+    }
+
+    [Fact]
+    public void Map_NullClassIntoStructConstructorParameter_GivesTheParameterFallback()
+    {
+        var result = WalletMapper().Map<WalletSource, WalletPositional>(new WalletSource { Price = null });
+
+        result.Price.Should().Be(default(Money));
+    }
 }

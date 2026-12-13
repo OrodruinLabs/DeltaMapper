@@ -36,6 +36,10 @@ internal sealed class SourcePath
 
     public Type LeafType => Properties[^1].PropertyType;
 
+    /// <summary>True when the path walks through a member to reach its leaf, not a direct property.</summary>
+    /// <remarks>A direct property is the source's own, or an included member's.</remarks>
+    public bool IsFlattened => Properties.Count > (IncludedMember == null ? 1 : 2);
+
     public override string ToString() => string.Join(".", Properties.Select(p => p.Name));
 }
 

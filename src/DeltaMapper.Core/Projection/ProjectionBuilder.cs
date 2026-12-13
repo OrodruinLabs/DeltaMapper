@@ -135,12 +135,12 @@ internal static class ProjectionBuilder
             switch (member.ProjectionConversion)
             {
                 case ConversionKind.Direct:
-                case ConversionKind.NumericWidening:
                 case ConversionKind.SameEnumNullability:
                     return ConvertIfNeeded(access, member.Type);
 
+                case ConversionKind.NumericWidening:
                 case ConversionKind.NullableToValue:
-                    return Expression.Coalesce(access, Expression.Default(member.Type));
+                    return CastDefaultingNull(member, access);
 
                 case ConversionKind.EnumByName:
                     return EnumByName(member, access);
@@ -159,19 +159,16 @@ internal static class ProjectionBuilder
             }
         }
 
-        /// <summary>Unconvertible by Map: tries a numeric or enum cast, a struct nest, then any other cast.</summary>
+        /// <summary>Unconvertible by Map: tries a struct nest, then a cast.</summary>
         /// <remarks>A pair none of these handles is refused, naming the type converter when one covers it.</remarks>
         private Expression? CastOrNestStruct(TypeMapPlan plan, MemberPlan member, Expression access)
         {
             var sourceType = member.SourceValueType!;
-            if (IsNumericOrEnumPair(sourceType, member.Type))
-                return Expression.Convert(access, member.Type);
-
             if (IsComplexStruct(sourceType) && (IsComplexStruct(member.Type) || IsComplexType(member.Type))
                 && config.GetPlan(sourceType, member.Type) != null)
                 return Nested(plan, member, access, sourceType);
 
-            if (TryCast(access, member.Type) is { } cast)
+            if (CastDefaultingNull(member, access) is { } cast)
                 return cast;
 
             if (member.ProjectionConversion == ConversionKind.TypeConverter)
@@ -180,6 +177,25 @@ internal static class ProjectionBuilder
                     "which cannot run inside a query. Use MapFrom with an expression, or map in memory.");
 
             throw Refusal(plan, member, $"has no conversion from {Name(sourceType)} to {Name(member.Type)}.");
+        }
+
+        /// <summary>Casts to the member's type; a null direct nullable leaf into a struct gives default.</summary>
+        /// <remarks>The cast sits under a null test, which EF cannot strip; a flattened path fails on a null.</remarks>
+        private static Expression? CastDefaultingNull(MemberPlan member, Expression access)
+        {
+            if (Nullable.GetUnderlyingType(access.Type) is not { } valueType
+                || !IsNonNullableValueType(member.Type)
+                || member.Source is not { IsFlattened: false })
+                return TryCast(access, member.Type);
+
+            if (valueType == member.Type)
+                return Expression.Coalesce(access, Expression.Default(member.Type));
+
+            if (TryCast(access, member.Type) is not { } cast)
+                return null;
+
+            var isPresent = Expression.NotEqual(access, Expression.Constant(null, access.Type));
+            return Expression.Condition(isPresent, cast, Expression.Default(member.Type));
         }
 
         private static Expression NullSubstitute(MemberPlan member, Expression source)

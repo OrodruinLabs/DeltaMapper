@@ -985,4 +985,160 @@ public class ProjectionTests
 
         Project<PriceExplicitSrc, WholeDst>(config, new PriceExplicitSrc()).Single().Amount.Should().Be(250);
     }
+
+    // ── A null nullable own or included leaf into a non-nullable value type gives default ──
+
+    public class RankWide { public long Rank { get; set; } }
+    public class TotalNarrow { public int Total { get; set; } }
+    public class TotalSrc { public long? Total { get; set; } }
+    public class LevelCodeSrc { public Level? Level { get; set; } public int? Code { get; set; } }
+    public class LevelSameDst { public Level Level { get; set; } }
+    public class OptionalCountBody { public int? Count { get; set; } }
+    public class OptionalCountHolder { public OptionalCountBody Body { get; set; } = new(); }
+    public class CountWide { public long Count { get; set; } }
+    public class DeepScore { public int? Score { get; set; } }
+    public class DeepBody { public DeepScore Deep { get; set; } = new(); }
+    public class DeepHolder { public DeepBody Body { get; set; } = new(); }
+    public class DeepScoreDst { public int DeepScore { get; set; } }
+    public class DeepScoreWideDst { public long DeepScore { get; set; } }
+
+    [Fact]
+    public void NullableWidening_NullGivesDefault_AndAValueIsKept()
+    {
+        var config = Config(p => p.Add<Order, RankWide>());
+
+        Project<Order, RankWide>(config, new Order { Rank = null }, new Order { Rank = 5 })
+            .Select(r => r.Rank).Should().Equal(0L, 5L);
+    }
+
+    [Fact]
+    public void NullableNarrowing_NullGivesDefault_AndAValueIsCast()
+    {
+        var config = Config(p => p.Add<TotalSrc, TotalNarrow>());
+
+        Project<TotalSrc, TotalNarrow>(config, new TotalSrc { Total = null }, new TotalSrc { Total = 9 })
+            .Select(r => r.Total).Should().Equal(0, 9);
+    }
+
+    [Fact]
+    public void NullableEnumAndNumericCasts_NullGiveDefault_AndAValueIsCast()
+    {
+        var config = Config(p => p.Add<LevelCodeSrc, LevelDst>());
+
+        var rows = Project<LevelCodeSrc, LevelDst>(config,
+            new LevelCodeSrc { Level = null, Code = null }, new LevelCodeSrc { Level = Level.High, Code = 2 });
+
+        rows.Select(r => (r.Level, r.Code)).Should().Equal((0, default(Level)), (2, Level.High));
+    }
+
+    [Fact]
+    public void NullableEnum_IntoTheSameEnum_NullStillFails()
+    {
+        var config = Config(p => p.Add<LevelCodeSrc, LevelSameDst>());
+
+        var act = () => Project<LevelCodeSrc, LevelSameDst>(config, new LevelCodeSrc { Level = null });
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void IncludedMember_NullableWidening_NullGivesDefault()
+    {
+        var config = Config(p => p.Add<OptionalCountHolder, CountWide>().IncludeMembers(s => s.Body));
+
+        Project<OptionalCountHolder, CountWide>(config, new OptionalCountHolder()).Single().Count.Should().Be(0);
+    }
+
+    public class NullableCountHolder { public OptionalCountBody? Body { get; set; } }
+
+    [Fact]
+    public void IncludedMember_ThatIsNull_NullableWidening_FailsInMemory()
+    {
+        var config = Config(p => p.Add<NullableCountHolder, CountWide>().IncludeMembers(s => s.Body!));
+
+        var act = () => Project<NullableCountHolder, CountWide>(config, new NullableCountHolder { Body = null });
+
+        act.Should().Throw<NullReferenceException>();
+    }
+
+    [Fact]
+    public void FlattenedThroughAnIncludedMember_NullLeaf_StillFails()
+    {
+        var config = Config(p => p.Add<DeepHolder, DeepScoreDst>().IncludeMembers(s => s.Body));
+
+        var act = () => Project<DeepHolder, DeepScoreDst>(config, new DeepHolder());
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void FlattenedThroughAnIncludedMember_NullLeafIntoAWiderType_StillFails()
+    {
+        var config = Config(p => p.Add<DeepHolder, DeepScoreWideDst>().IncludeMembers(s => s.Body));
+
+        var act = () => Project<DeepHolder, DeepScoreWideDst>(config, new DeepHolder());
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    public class CastOnlySrc { public bool? Flag { get; set; } public char? Grade { get; set; } public nint? Handle { get; set; } }
+    public class CastOnlyDst { public int Flag { get; set; } public int Grade { get; set; } public int Handle { get; set; } }
+
+    [Fact]
+    public void NullableBoolCharAndNint_IntoInt_NullGivesDefault_AndAValueIsCast()
+    {
+        var config = Config(p => p.Add<CastOnlySrc, CastOnlyDst>());
+
+        var rows = Project<CastOnlySrc, CastOnlyDst>(config,
+            new CastOnlySrc(), new CastOnlySrc { Flag = true, Grade = 'A', Handle = 7 });
+
+        rows.Select(r => (r.Flag, r.Grade, r.Handle)).Should().Equal((0, 0, 0), (1, 65, 7));
+    }
+
+    public struct Shifted
+    {
+        public int Value { get; set; }
+        public static explicit operator int(Shifted s) => s.Value + 100;
+    }
+
+    public class ShiftedSrc { public Shifted? Amount { get; set; } }
+
+    [Fact]
+    public void NullableStructWithAnOperator_NullGivesDefault_NotTheOperatorOfDefault()
+    {
+        var config = Config(p => p.Add<ShiftedSrc, WholeDst>());
+
+        Project<ShiftedSrc, WholeDst>(config, new ShiftedSrc(), new ShiftedSrc { Amount = new Shifted { Value = 5 } })
+            .Select(r => r.Amount).Should().Equal(0, 105);
+    }
+
+    public class FlagBody { public bool? Flag { get; set; } }
+    public class FlagHolder { public FlagBody Body { get; set; } = new(); }
+    public class BodyFlagDst { public int BodyFlag { get; set; } }
+
+    [Fact]
+    public void FlattenedNullableBool_NullLeafIntoInt_StillFails()
+    {
+        var config = Config(p => p.Add<FlagHolder, BodyFlagDst>());
+
+        var act = () => Project<FlagHolder, BodyFlagDst>(config, new FlagHolder());
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    public class ViewedPriceSrc { public PriceView? Price { get; set; } }
+
+    [Fact]
+    public void NullClassIntoStruct_Fails()
+    {
+        var config = Config(p =>
+        {
+            p.Add<PriceView, PriceDto>();
+            p.Add<ViewedPriceSrc, PricedDst>();
+        });
+
+        var act = () => Project<ViewedPriceSrc, PricedDst>(config, new ViewedPriceSrc { Price = null });
+
+        act.Should().Throw<NullReferenceException>();
+    }
 }

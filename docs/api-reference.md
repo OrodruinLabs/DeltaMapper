@@ -281,7 +281,7 @@ public enum MemberMapKind
 | `Unflattened` | the flat source properties that fill the nested object |
 | `SourceMember`, `Flattened`, `IncludedMember`, `NullSubstitute` | the one bound path, the same as `SourcePath` |
 | `Ignored`, `Unmapped` with no matching source member | empty |
-| `Unmapped` with a matching source member of a type `Map` does not convert | the matched source member: `Map` leaves the member unassigned, and `ProjectTo` casts a numeric or enum pair |
+| `Unmapped` with a matching source member of a type `Map` does not convert | the matched source member: `Map` leaves the member unassigned, and `ProjectTo` casts a pair only a cast converts |
 
 A member's `Condition` is listed too, except for `Unflattened` members, whose `Condition` `Map` does not apply: `ForMember(d => d.Id, o => o.Condition(s => s.Secret != null))` gives `Id` and `Secret`.
 

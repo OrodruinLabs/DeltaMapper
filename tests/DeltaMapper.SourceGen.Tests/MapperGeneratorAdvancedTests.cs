@@ -95,6 +95,34 @@ public class MapperGeneratorAdvancedTests
     }
 
     [Fact]
+    public void Generator_ClassIntoStructMember_EmitsANullGuard_AndCompiles()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class MoneyView { public int Amount { get; set; } }
+                public struct Money { public int Amount { get; set; } }
+
+                public class Wallet    { public int Id { get; set; } public MoneyView? Price { get; set; } }
+                public class WalletDto { public int Id { get; set; } public Money Price { get; set; } }
+
+                [GenerateMap(typeof(MoneyView), typeof(Money))]
+                [GenerateMap(typeof(Wallet), typeof(WalletDto))]
+                public partial class WalletProfile { }
+            }
+            """;
+
+        var (result, outputCompilation) = GeneratorTestHelper.RunGeneratorWithCompilation(source);
+
+        var mapTree = result.GeneratedTrees.Single(t => t.FilePath.EndsWith("WalletProfile.Wallet_To_WalletDto.g.cs"));
+        mapTree.ToString().Should().Contain("if (src.Price is not null)",
+            "the nested struct is assigned only when the class source is not null");
+        outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Should().BeEmpty();
+    }
+
+    [Fact]
     public void Generator_NestedType_SkippedWhenNoPairExists()
     {
         // Address only — no GenerateMap for the nested pair, so Address property is skipped.

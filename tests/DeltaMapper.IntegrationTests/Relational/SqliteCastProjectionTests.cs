@@ -61,4 +61,12 @@ public class SqliteCastProjectionTests : IDisposable
 
         coded.Select(c => (c.Shipped, c.Grade)).Should().Equal((1, 65), (0, 66));
     }
+
+    [Fact]
+    public void NullableBoolCharAndShortColumns_NullGivesZero_AndAValueIsCast()
+    {
+        var coded = _db.Orders.ProjectTo<ROrder, CodedNullRec>(RelationalConfig.Instance).OrderBy(d => d.Id).ToList();
+
+        coded.Select(c => (c.ShippedN, c.GradeN, c.RankS)).Should().Equal((0, 0, 0), (1, 65, 7));
+    }
 }
