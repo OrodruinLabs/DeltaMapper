@@ -53,6 +53,8 @@ One resolution of every destination member, done once when the configuration is 
 | `IMapper.ProjectTo` and `IMapper.GetProjection` | not members of `IMapper` | instance members. An extension method on `IMapper` with the same signature is no longer called after you recompile, because the instance member takes precedence |
 | Telemetry on a failed map (`DeltaMapper.OpenTelemetry`) | the span status description and the `exception.message` of the exception event carried the message of any exception | the status description is the exception's type name, and `exception.message` is exported only for a `DeltaMapperException`, because the message of another exception can carry the value being mapped |
 | `DeltaMapper.EFCore` | carried its own projection builder | `ProjectTo` keeps its signatures and forwards to the core projection |
+| `DeltaMapper.SourceGen` compiler requirement | built against Roslyn 4.14 | built against Roslyn 4.8, so it needs Roslyn 4.8 or later (.NET SDK 8.0.100, Visual Studio 2022 17.8) |
+| Package dependency minimums (net8.0 / net9.0 / net10.0) | `Microsoft.Extensions.DependencyInjection.Abstractions` 8.0.2 / 9.0.14 / 10.0.5; `Microsoft.EntityFrameworkCore` (DeltaMapper.EFCore) 8.0.25 / 9.0.14 / 10.0.5 | 8.0.0 / 9.0.0 / 10.0.0; 8.0.10 / 9.0.0 / 10.0.0 |
 
 ### Fixed
 
