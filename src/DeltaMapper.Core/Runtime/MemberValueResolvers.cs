@@ -243,7 +243,7 @@ internal static class MemberValueResolvers
         {
             if (read(src) is not { } value)
                 return nullResult;
-            return ctx.Config.InstanceMapSource(declared, value.GetType(), destination) is { } mapped
+            return ctx.Config.SelectMapSource(declared, destination).For(value.GetType()) is { } mapped
                 ? ctx.Config.Execute(value, mapped, destination, ctx)
                 : Skip;
         };

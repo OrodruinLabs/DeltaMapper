@@ -287,6 +287,13 @@ internal static class TypeInspection
            && GetDeclaredElementType(dstType) is { } dstElement
            && !CanBuildCollection(dstType, dstElement);
 
+    /// <summary>True when a pair maps a class or struct implementing the interface to the destination.</summary>
+    internal static bool HasInstanceMapCandidate(
+        IEnumerable<(Type Source, Type Destination)> pairs, Type declared, Type destination)
+        => declared.IsInterface
+           && pairs.Any(pair => pair.Destination == destination
+                                && !pair.Source.IsInterface && declared.IsAssignableFrom(pair.Source));
+
     /// <summary>True when the pair maps through a pair map: a class source or an unbuildable collection pair.</summary>
     internal static bool MapsAsNestedPair(Type srcType, Type dstType)
         => IsComplexType(srcType) || IsUnbuildableCollectionPair(srcType, dstType);

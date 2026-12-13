@@ -20,6 +20,7 @@ internal static class CollectionMaterializer
 
         var enumerable = (System.Collections.IEnumerable)sourceCollection;
         var directAssign = IsDirectlyAssignable(srcElementType, dstElementType);
+        var elementSource = ctx.Config.SelectMapSource(srcElementType, dstElementType);
         var capacity = enumerable is System.Collections.ICollection c ? c.Count : 0;
         List<object> items = new(capacity);
         foreach (var item in enumerable)
@@ -29,7 +30,7 @@ internal static class CollectionMaterializer
                 items.Add(null!);
                 continue;
             }
-            items.Add(directAssign ? item : ctx.Config.Execute(item, srcElementType, dstElementType, ctx));
+            items.Add(directAssign ? item : ctx.Config.ExecuteElement(item, elementSource, ctx));
         }
         return CreateCollection(dstCollectionType, dstElementType, items);
     }
@@ -77,6 +78,7 @@ internal static class CollectionMaterializer
             var srcDict = read(src);
             if (srcDict == null) return null;
 
+            var valueSource = ctx.Config.SelectMapSource(sVal, dVal);
             var newDict = (System.Collections.IDictionary)Activator.CreateInstance(dstDictType)!;
             foreach (var kvp in (System.Collections.IEnumerable)srcDict)
             {
@@ -90,7 +92,7 @@ internal static class CollectionMaterializer
                     newDict[key] = null;
                     continue;
                 }
-                var val = valAssignable ? entryVal : ctx.Config.Execute(entryVal, sVal, dVal, ctx);
+                var val = valAssignable ? entryVal : ctx.Config.ExecuteElement(entryVal, valueSource, ctx);
                 newDict[key] = val;
             }
             return newDict;

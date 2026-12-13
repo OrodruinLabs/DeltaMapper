@@ -20,6 +20,7 @@ public sealed class MapperConfiguration
     private readonly FrozenDictionary<(Type, Type), TypeMapPlan> _plans;
     private readonly ConcurrentDictionary<(Type, Type), LambdaExpression> _projections = new();
     private readonly ConcurrentDictionary<(Type, Type, Type), Type?> _instanceMapSources = new();
+    private readonly ConcurrentDictionary<(Type, Type), bool> _instanceMapCandidates = new();
     private readonly Lazy<IReadOnlyList<TypeMapInfo>> _typeMaps;
 
     private MapperConfiguration(
@@ -130,6 +131,27 @@ public sealed class MapperConfiguration
 
         return null;
     }
+
+    /// <summary>Chooses the map for values held as <paramref name="declared"/> that map to the destination.</summary>
+    /// <remarks>A declared pair map, compiled or generated, wins; an interface without one maps by instance.</remarks>
+    internal MapSourceSelector SelectMapSource(Type declared, Type dstType)
+        => new(this, declared, dstType, declared.IsInterface && !HasPairMap(declared, dstType));
+
+    /// <summary>Maps an element; an interface element with no map of its own uses its instance's map.</summary>
+    /// <remarks>With no map for the instance either, the declared pair's missing-map error is thrown.</remarks>
+    internal object ExecuteElement(object element, in MapSourceSelector selector, MapperContext ctx)
+        => Execute(element, selector.For(element.GetType()) ?? selector.Declared, selector.Destination, ctx);
+
+    /// <summary>True when elements of the source type can map to the destination type, by pair or instance.</summary>
+    internal bool CanMapElements(Type srcElement, Type dstElement)
+        => HasPairMap(srcElement, dstElement)
+           || _instanceMapCandidates.GetOrAdd(
+               (srcElement, dstElement),
+               static (key, config) => TypeInspection.HasInstanceMapCandidate(config._registry.Keys, key.Item1, key.Item2),
+               this);
+
+    private bool HasPairMap(Type srcType, Type dstType)
+        => HasMap(srcType, dstType) || GeneratedMapRegistry.HasMapping(srcType, dstType);
 
     /// <summary>The compiled map of the pair, which runs without the middleware pipeline.</summary>
     internal bool TryGetMap(Type srcType, Type dstType, [NotNullWhen(true)] out CompiledMap? map)

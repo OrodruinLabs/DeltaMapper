@@ -330,10 +330,7 @@ internal static class MemberPlanResolver
                 return null;
             if (registeredPairs.Contains((source, destination)))
                 return NestedSource.Declared;
-            return registeredPairs.Any(pair => pair.Destination == destination && pair.Source.IsClass
-                                               && source.IsAssignableFrom(pair.Source))
-                ? NestedSource.ByInstance
-                : null;
+            return HasInstanceMapCandidate(registeredPairs, source, destination) ? NestedSource.ByInstance : null;
         }
 
         private static ConversionKind ClassifyWithoutConverters(

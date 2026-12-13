@@ -97,12 +97,13 @@ public sealed class Mapper : IMapper
         ArgumentNullException.ThrowIfNull(source);
         var ctx = TrackingAllContext();
         var sourceList = source as ICollection<TSource> ?? source.ToList();
+        var elementSource = _config.SelectMapSource(typeof(TSource), typeof(TDestination));
         var result = new List<TDestination>(sourceList.Count);
         foreach (var item in sourceList)
         {
             if (item is null)
                 throw new ArgumentNullException(nameof(source), "Source enumerable contains a null element.");
-            result.Add((TDestination)_config.Execute(item, typeof(TSource), typeof(TDestination), ctx));
+            result.Add((TDestination)_config.ExecuteElement(item, elementSource, ctx));
         }
         return result;
     }
@@ -179,17 +180,17 @@ public sealed class Mapper : IMapper
         if (srcElementType == dstElementType)
             return false;
 
-        if (!_config.HasMap(srcElementType, dstElementType)
-            && !GeneratedMapRegistry.HasMapping(srcElementType, dstElementType))
+        if (!_config.CanMapElements(srcElementType, dstElementType))
             return false;
 
         var ctx = TrackingAllContext();
+        var elementSource = _config.SelectMapSource(srcElementType, dstElementType);
         var items = new List<object>();
         foreach (var item in (System.Collections.IEnumerable)source)
         {
             if (item is null)
                 throw new ArgumentNullException(nameof(source), "Source enumerable contains a null element.");
-            items.Add(_config.Execute(item, srcElementType, dstElementType, ctx));
+            items.Add(_config.ExecuteElement(item, elementSource, ctx));
         }
 
         result = (TDestination)BuildCollection(dstType, dstElementType, items);
