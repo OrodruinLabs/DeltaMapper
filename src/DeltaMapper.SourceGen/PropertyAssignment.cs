@@ -33,7 +33,7 @@ namespace DeltaMapper.SourceGen
             if (Resolve(srcProp, dstProp, knownPairs, substitute) is not { } copy)
                 return null;
 
-            return copy.NonNullAccess is null ? copy.Value : $"{copy.NonNullAccess} is null ? default! : {copy.Value}";
+            return copy.NonNullAccess is null ? copy.Value : NullOr(copy.NonNullAccess, copy.Value);
         }
 
         private static MemberCopy? Resolve(
@@ -49,10 +49,10 @@ namespace DeltaMapper.SourceGen
                 return new MemberCopy(substituted);
 
             if (dstType is IArrayTypeSymbol dstArray)
-                return BuildCollectionValue(srcProp, dstArray.ElementType, "ToArray", knownPairs);
+                return BuildCollectionValue(srcProp, dstProp, dstArray.ElementType, "ToArray", knownPairs);
 
             if (dstType is INamedTypeSymbol dstList && TypeShapes.IsListType(dstList))
-                return BuildCollectionValue(srcProp, dstList.TypeArguments[0], "ToList", knownPairs);
+                return BuildCollectionValue(srcProp, dstProp, dstList.TypeArguments[0], "ToList", knownPairs);
 
             // ── nested complex type ──────────────────────────────────────────
             if (dstType is INamedTypeSymbol dstComplex && TypeShapes.IsComplexType(dstComplex))
@@ -79,6 +79,7 @@ namespace DeltaMapper.SourceGen
         /// <remarks>materialize is the LINQ call that builds the destination collection.</remarks>
         private static MemberCopy? BuildCollectionValue(
             IPropertySymbol srcProp,
+            IPropertySymbol dstProp,
             ITypeSymbol dstElement,
             string materialize,
             IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs)
@@ -87,20 +88,34 @@ namespace DeltaMapper.SourceGen
             if (srcElement is null)
                 return null;
 
-            var read = srcProp.Type.IsReferenceType ? $"src.{srcProp.Name}?" : $"src.{srcProp.Name}";
-
             if (SymbolEqualityComparer.Default.Equals(srcElement, dstElement))
-                return new MemberCopy($"{read}.{materialize}()");
+                return new MemberCopy(NullSafeChain(srcProp, dstProp, $".{materialize}()"));
 
             if (dstElement is INamedTypeSymbol dstNamed &&
                 srcElement is INamedTypeSymbol srcNamed &&
                 HasPair(knownPairs, srcNamed, dstNamed))
             {
-                return new MemberCopy($"{read}.Select({BuildElementMapper(srcNamed, dstNamed, knownPairs)}).{materialize}()");
+                var select = $".Select({BuildElementMapper(srcNamed, dstNamed, knownPairs)}).{materialize}()";
+                return new MemberCopy(NullSafeChain(srcProp, dstProp, select));
             }
 
             return null;
         }
+
+        /// <summary>The null-safe call chain on a source collection; null in gives null out, as Map does.</summary>
+        /// <remarks>Reads the source once; a non-nullable destination takes the null with `!`.</remarks>
+        private static string NullSafeChain(IPropertySymbol srcProp, IPropertySymbol dstProp, string chain)
+        {
+            var read = $"src.{srcProp.Name}";
+            if (!srcProp.Type.IsReferenceType)
+                return read + chain;
+
+            var nullSafe = $"{read}?{chain}";
+            return dstProp.Type.NullableAnnotation == NullableAnnotation.NotAnnotated ? nullSafe + "!" : nullSafe;
+        }
+
+        /// <summary>The expression that gives null for a null access and the value otherwise.</summary>
+        private static string NullOr(string access, string value) => $"{access} is null ? default! : {value}";
 
         /// <summary>The source access that must not be null for the member to be copied, or null.</summary>
         private static string? NonNullAccessOf(string srcName, ITypeSymbol srcType)
@@ -125,7 +140,7 @@ namespace DeltaMapper.SourceGen
             IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs)
         {
             var create = $"Create_{PairNames.For(srcElement, dstElement, knownPairs)}(x)";
-            return srcElement.IsReferenceType ? $"x => x is null ? default! : {create}" : $"x => {create}";
+            return srcElement.IsReferenceType ? $"x => {NullOr("x", create)}" : $"x => {create}";
         }
 
         internal static bool HasPair(

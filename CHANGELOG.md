@@ -16,6 +16,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Generated collection maps compile without nullable warnings (CS8601) with `<Nullable>enable</Nullable>`, and a null source collection still gives a null destination, as `Map` does.
 - `Build` resolves only the last registration of a source and destination pair, so an earlier registration that has no usable constructor no longer makes `Build` throw.
 - `Patch` skips a pair of objects that is already being compared higher up the same path, so objects whose properties lead back to themselves, a back-reference to the patched object included, are compared once per path.
 - `Patch` reports a changed, added or removed dictionary entry at `Member[key]`, matching keys by `Equals`. An entry value is compared as a member is: an object by its properties (`Member[key].Name`), a list by position (`Member[key][0]`), a dictionary by key (`Member[key][k]`).
