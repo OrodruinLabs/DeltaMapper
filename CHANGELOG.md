@@ -7,7 +7,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [1.3.0] — Unreleased
+## [1.3.0] — 2026-12-13
 
 One resolution of every destination member, done once when the configuration is built, now drives `Map`, `ProjectTo`, `AssertConfigurationIsValid()` and the new `GetTypeMaps()`.
 
@@ -417,7 +417,8 @@ Initial release.
 - On-demand benchmark workflow via `workflow_dispatch`
 - BenchmarkDotNet suite comparing against Mapperly, AutoMapper, and hand-written code
 
-[Unreleased]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.0.0-rc.8...v1.0.0
