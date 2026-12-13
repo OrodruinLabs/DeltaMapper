@@ -81,7 +81,7 @@ internal static class MemberPlanResolver
         private sealed record ConstructorCandidate(ConstructorInfo Constructor, IReadOnlyList<MemberPlan> Parameters)
         {
             /// <summary>How many parameters a source member or a ForMember feeds.</summary>
-            public int Fed { get; } = Parameters.Count(Resolves);
+            public int Fed { get; } = Parameters.Count(p => p.IsResolved);
 
             /// <summary>Higher is better: parameters fed, then all parameters, then no params array.</summary>
             public (int Fed, int Total, bool WithoutParamsArray) Rank => (Fed, Parameters.Count, WithoutParamsArray);
@@ -90,7 +90,9 @@ internal static class MemberPlanResolver
 
             public bool AllResolve => Fed == Parameters.Count;
 
-            public bool AllResolveOrDefault => Parameters.All(ResolvesOrDefaults);
+            /// <summary>Every parameter is fed or takes a default; a params collection only on request.</summary>
+            public bool AllResolveOrDefault(bool paramsCollectionsTakeDefaults)
+                => Parameters.All(p => ResolvesOrDefaults(p, paramsCollectionsTakeDefaults));
         }
 
         /// <summary>The public constructor to use; null when the type is built without one.</summary>
@@ -110,12 +112,13 @@ internal static class MemberPlanResolver
             if (rejected.Count == 0)
                 return WithoutConstructor();
 
-            var byDefaults = _dstType.IsAbstract ? null : SelectByDefaults(rejected);
+            var byDefaults = _dstType.IsAbstract ? null : SelectByDefaults(rejected, paramsCollectionsTakeDefaults: false)
+                                                          ?? SelectByDefaults(rejected, paramsCollectionsTakeDefaults: true);
             if (byDefaults != null)
                 return byDefaults;
 
             // `new S()` on a struct does not call a constructor that takes only defaults.
-            return _dstType.IsValueType && rejected.Any(c => c.AllResolveOrDefault)
+            return _dstType.IsValueType && rejected.Any(c => c.AllResolveOrDefault(paramsCollectionsTakeDefaults: true))
                 ? null
                 : throw UnresolvedParameters(rejected[0]);
         }
@@ -134,9 +137,11 @@ internal static class MemberPlanResolver
         /// <summary>The constructor whose other parameters all take defaults and that a source feeds most.</summary>
         /// <remarks>A struct takes one only when a source feeds it; otherwise it is default-initialised.</remarks>
         /// <exception cref="DeltaMapperException">Several such constructors are equally good.</exception>
-        private ConstructorCandidate? SelectByDefaults(List<ConstructorCandidate> candidates)
+        private ConstructorCandidate? SelectByDefaults(List<ConstructorCandidate> candidates, bool paramsCollectionsTakeDefaults)
         {
-            var usable = candidates.Where(c => c.AllResolveOrDefault && (!_dstType.IsValueType || c.Fed > 0)).ToArray();
+            var usable = candidates
+                .Where(c => c.AllResolveOrDefault(paramsCollectionsTakeDefaults) && (!_dstType.IsValueType || c.Fed > 0))
+                .ToArray();
             if (usable.Length == 0)
                 return null;
 
@@ -150,7 +155,7 @@ internal static class MemberPlanResolver
 
         private DeltaMapperException UnresolvedParameters(ConstructorCandidate largest)
         {
-            var unresolved = largest.Parameters.Where(p => !Resolves(p)).Select(p => p.Name);
+            var unresolved = largest.Parameters.Where(p => !p.IsResolved).Select(p => p.Name);
             var signature = $"{_dstType.Name}({string.Join(", ", largest.Constructor.GetParameters().Select(p => $"{p.ParameterType.Name} {p.Name}"))})";
             return new DeltaMapperException(
                 $"No constructor of '{_dstType.Name}' can be used for {_srcType.Name} → {_dstType.Name}. " +
@@ -158,15 +163,11 @@ internal static class MemberPlanResolver
                 "Match them to source members by name, configure them with ForMember, or use ConstructUsing.");
         }
 
-        /// <summary>Resolved by any ForMember or same-named property (as in 1.2.0), or a convertible source.</summary>
-        private static bool Resolves(MemberPlan parameter)
-            => parameter.Configuration != null
-               || parameter.Kind == MemberMapKind.SourceMember
-               || (parameter.Kind != MemberMapKind.Unmapped && parameter.Conversion != ConversionKind.Incompatible);
-
         /// <summary>Resolves, or has a declared default or is a <c>params</c> array and takes it.</summary>
-        private static bool ResolvesOrDefaults(MemberPlan parameter)
-            => Resolves(parameter) || (parameter.Parameter is { } declared && TakesDefault(declared));
+        private static bool ResolvesOrDefaults(MemberPlan parameter, bool paramsCollectionTakesDefault)
+            => parameter.IsResolved
+               || (parameter.Parameter is { } declared && TakesDefault(declared))
+               || (paramsCollectionTakesDefault && parameter.ParamsCollectionType != null);
 
         private static bool TakesDefault(ParameterInfo parameter)
             => parameter.HasDefaultValue || IsParamsArray(parameter);
@@ -196,7 +197,7 @@ internal static class MemberPlanResolver
                 return parameter.DefaultValue;
             if (ParamsElementType(parameter) is { } element)
                 return Array.CreateInstance(element, 0);
-            return nonNullableValueType ? Activator.CreateInstance(type) : null;
+            return nonNullableValueType && !type.IsByRefLike ? Activator.CreateInstance(type) : null;
         }
 
         // ── Resolution order (spec 5.2) ──────────────────────────────────────
@@ -229,6 +230,7 @@ internal static class MemberPlanResolver
                     UnflattenParts = parts ?? [],
                     Configuration = configuration,
                     Fallback = fallback,
+                    ParamsCollectionType = parameter == null ? null : ParamsCollectionInstanceType(parameter),
                     Candidates = candidates,
                 };
 
@@ -268,7 +270,7 @@ internal static class MemberPlanResolver
                     sourceElement: source.Classified.SourceElement,
                     destinationElement: source.Classified.DestinationElement,
                     projection: source.Classified.Projection, nestedSource: source.Classified.NestedSource);
-                return parameter is { } declared && TakesDefault(declared) && !Resolves(bound)
+                return parameter is { } declared && TakesDefault(declared) && !bound.IsResolved
                     ? Make(MemberMapKind.Unmapped)
                     : bound;
             }

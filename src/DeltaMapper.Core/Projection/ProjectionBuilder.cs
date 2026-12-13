@@ -61,7 +61,7 @@ internal static class ProjectionBuilder
             else
             {
                 var args = plan.ConstructorParameters
-                    .Select(p => ConvertIfNeeded(Value(plan, p, source) ?? Expression.Constant(p.Fallback, p.Type), p.Type))
+                    .Select(p => ConvertIfNeeded(ArgumentValue(plan, p, source), p.Type))
                     .ToArray();
 
                 // Member info lets LINQ providers compose operators after the projection (EF Core needs it).
@@ -437,6 +437,12 @@ internal static class ProjectionBuilder
                 return null;
             }
         }
+
+        /// <summary>A constructor argument: its value, else a new empty params collection, else its fallback.</summary>
+        private Expression ArgumentValue(TypeMapPlan plan, MemberPlan parameter, Expression source)
+            => parameter.EmptyCollectionType is { } collectionType
+                ? Expression.New(collectionType)
+                : Value(plan, parameter, source) ?? Expression.Constant(parameter.Fallback, parameter.Type);
 
         private static Expression ConvertIfNeeded(Expression expression, Type type)
             => expression.Type == type ? expression : Expression.Convert(expression, type);

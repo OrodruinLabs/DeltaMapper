@@ -89,13 +89,26 @@ internal sealed class MemberPlan
     /// <summary>Constructor parameters: the declared default, an empty array for params, else default(T).</summary>
     public object? Fallback { get; init; }
 
+    /// <summary>The type a <c>params</c> collection parameter is built as; null for any other member.</summary>
+    public Type? ParamsCollectionType { get; init; }
+
+    /// <summary>Set for a <c>params</c> collection no source feeds: a new empty one for each construction.</summary>
+    public Type? EmptyCollectionType => IsResolved ? null : ParamsCollectionType;
+
     /// <summary>Every by-name source candidate, in rule order. Filled only for maps with included members.</summary>
     public IReadOnlyList<SourcePath> Candidates { get; init; } = [];
 
     public bool IsConstructorParameter => Parameter != null;
 
-    /// <summary>True for a constructor parameter with a default or a params array; false for properties.</summary>
-    public bool HasDefaultValue => Parameter is { } declared && (declared.HasDefaultValue || TypeInspection.ParamsElementType(declared) != null);
+    /// <summary>True when any ForMember, a same-named property or a convertible source feeds the member.</summary>
+    public bool IsResolved
+        => Configuration != null
+           || Kind == MemberMapKind.SourceMember
+           || (Kind != MemberMapKind.Unmapped && Conversion != ConversionKind.Incompatible);
+
+    /// <summary>True for a constructor parameter with a default, a params array or an unfed collection.</summary>
+    public bool HasDefaultValue => Parameter is { } declared
+        && (declared.HasDefaultValue || TypeInspection.ParamsElementType(declared) != null || EmptyCollectionType != null);
 
     /// <summary>True when the MapFrom lambda or Condition uses the source object itself.</summary>
     public bool ReadsWholeSource =>

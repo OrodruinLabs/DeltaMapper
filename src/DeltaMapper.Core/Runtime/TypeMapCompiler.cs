@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using DeltaMapper.Planning;
 using static DeltaMapper.Runtime.MemberValueResolvers;
 
@@ -50,6 +51,13 @@ internal static class TypeMapCompiler
 
     // ── Constructor path: constructor arguments, then SetValue ──────────────
 
+    /// <summary>The resolver of a params collection no source feeds: a new empty collection per construction.</summary>
+    private static ValueResolver NewEmptyCollection(Type collectionType)
+    {
+        var create = Expression.Lambda<Func<object>>(Expression.Convert(Expression.New(collectionType), typeof(object))).Compile();
+        return (_, _) => create();
+    }
+
     private static Func<object, object?, MapperContext, object> CompileConstructorMap(
         TypeMapPlan plan,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
@@ -62,6 +70,9 @@ internal static class TypeMapCompiler
         var argumentResolvers = plan.ConstructorParameters
             .Select(parameter =>
             {
+                if (parameter.EmptyCollectionType is { } collectionType)
+                    return NewEmptyCollection(collectionType);
+
                 var fallback = parameter.Fallback;
                 var value = BuildValue(parameter, typeConverters, nullResult: fallback);
                 if (value == null)

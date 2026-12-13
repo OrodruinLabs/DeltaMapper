@@ -9,6 +9,7 @@ internal static class TypeInspection
 {
     private const BindingFlags PublicInstance = BindingFlags.Public | BindingFlags.Instance;
     private const string NullableValueName = "Value";
+    private const string ParamCollectionAttributeName = "System.Runtime.CompilerServices.ParamCollectionAttribute";
 
     /// <summary>The type whose properties an included member contributes: a nullable struct gives its struct.</summary>
     internal static Type IncludedType(PropertyInfo includedMember)
@@ -109,6 +110,24 @@ internal static class TypeInspection
     /// <summary>The element type of a <c>params</c> array parameter; null for any other parameter.</summary>
     internal static Type? ParamsElementType(ParameterInfo parameter)
         => parameter.IsDefined(typeof(ParamArrayAttribute), inherit: false) ? parameter.ParameterType.GetElementType() : null;
+
+    /// <summary>The type a <c>params</c> collection parameter is built as; null if there is none.</summary>
+    /// <remarks>An interface gets a <see cref="List{T}"/>; a class needs a public parameterless constructor.</remarks>
+    internal static Type? ParamsCollectionInstanceType(ParameterInfo parameter)
+    {
+        if (!parameter.CustomAttributes.Any(a => a.AttributeType.FullName == ParamCollectionAttributeName))
+            return null;
+
+        var type = parameter.ParameterType;
+        if (type.IsInterface)
+        {
+            var list = typeof(List<>).MakeGenericType(type.GetGenericArguments());
+            return type.IsAssignableFrom(list) ? list : null;
+        }
+
+        var buildable = !type.IsByRefLike && !type.IsAbstract && type.GetConstructor(PublicInstance, Type.EmptyTypes) != null;
+        return buildable ? type : null;
+    }
 
     internal static bool IsInitOnly(PropertyInfo property)
     {

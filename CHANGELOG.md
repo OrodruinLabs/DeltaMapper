@@ -70,6 +70,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Among constructors that take defaults, the one that uses the most source members wins, then the one with the most parameters, then one without a `params` array; a remaining tie fails `Build` as ambiguous. `MemberMapInfo.HasDefaultValue` is true for a `params` array parameter.
 - An optional constructor parameter whose only source is a flattened or included member of an incompatible type takes its default.
 - A struct whose constructor takes a parameter from a source member is built through that constructor, and its other parameters take their declared defaults (`readonly record struct P(int Id, string Name = "x")` from a source with `Id` gives `Id` and `Name` "x"). A struct with `init` members whose constructors take no parameter from the source is built default-initialised, as `new S()` builds it.
+- `Map` and `ProjectTo` build a type whose constructor has a `params` collection parameter (`params List<int>`, `params IEnumerable<int>`) that no source member feeds, giving a new empty collection for each destination; they threw at `Build`. Such a constructor is used only when no other constructor qualifies, a `params` collection a source member or `ForMember` feeds keeps its value, and a `params` span stays unresolved. `MemberMapInfo.HasDefaultValue` is true for the parameter no source feeds.
 
 ---
 
