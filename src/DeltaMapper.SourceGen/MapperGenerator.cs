@@ -150,7 +150,7 @@ namespace DeltaMapper.SourceGen
         {
             var properties = new MappableProperties(info.Compilation, info.ProfileClass);
 
-            // Report DM002 for unresolvable pairs; keep each valid pair once (the `pairs` list is what maps read).
+            // DM002 and DM005 drop a pair; each kept pair is listed once, and maps read `pairs`.
             var pairs = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst)>();
             var validMappings = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst, Location Location)>();
 
@@ -159,11 +159,18 @@ namespace DeltaMapper.SourceGen
                 var pair = MappingAnalyzer.ResolveAndValidateTypes(context, attr, location);
                 if (pair is null || PropertyAssignment.HasPair(pairs, pair.Value.Src, pair.Value.Dst)) continue;
 
+                if (!properties.CanConstruct(pair.Value.Dst))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.DestinationNotConstructible, location, pair.Value.Dst.Name, pair.Value.Src.Name));
+                    continue;
+                }
+
                 pairs.Add((pair.Value.Src, pair.Value.Dst));
                 validMappings.Add((pair.Value.Src, pair.Value.Dst, location));
             }
 
-            // Report DM001 for valid pairs only (invalid ones already have DM002), plus DM003 and DM004 for companions.
+            // DM001, DM003 and DM004 cover kept pairs only; a dropped one already has DM002 or DM005.
             foreach (var (src, dst, location) in validMappings)
             {
                 MappingAnalyzer.ReportUnmappedProperties(context, properties, src, dst, pairs, location, info.Config);

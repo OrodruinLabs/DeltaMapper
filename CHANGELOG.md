@@ -15,11 +15,12 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- DM001 also reports an `init`-only destination member that generated code cannot set: one whose setter it cannot call (`private init`), or one on a destination with no accessible parameterless constructor.
+- DM001 also reports an `init`-only destination member that generated code cannot set: one whose setter it cannot call (`private init`).
 - DM001 also reports a destination member that the generated map leaves unmapped when the first source member of that name, in any case, has an incompatible type, or when the first of several `[MapMember]` attributes for it names a missing source member.
 
 ### Fixed
 
+- The source generator reports DM005 for a destination with no parameterless constructor the profile class can call, such as a positional record, an abstract class or a class whose parameterless constructor is private, instead of emitting a factory that does not compile.
 - Generated collection maps compile without nullable warnings (CS8601) with `<Nullable>enable</Nullable>`, and a null source collection still gives a null destination, as `Map` does.
 - `Map`, `ProjectTo` and `Patch` treat a pair as a collection when both types are an array or implement `IEnumerable<T>` (a `string` is not) and the destination is a single-dimension array or a type a `List<T>` is assignable to. A `List<T>` subclass member (`PersonList : List<Person>`, `PersonBag<TTag> : List<Person>`) maps into a `List<TDto>` member element by element, as the top-level `Map` already does. A type that implements several `IEnumerable<T>` has its one type argument as the element type when it enumerates that argument, and no element type otherwise.
 - A member whose destination type is a one-type-argument generic that cannot hold a `List<T>` (`HashSet<T>`, `Collection<T>`, a generic `List<T>` subclass such as `Bag<T> : List<T>`) is no longer a collection pair when the source member is an array or a one-type-argument generic over its element type (`List<T>`, `IReadOnlyList<T>`, `ImmutableArray<T>`): `Map` and `Patch` report that no mapping is registered for the pair instead of an `InvalidCastException`, and `ProjectTo` refuses the member as an unmapped nested pair instead of an unbuildable collection type. A registered map for the pair is used.

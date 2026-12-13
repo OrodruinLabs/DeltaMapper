@@ -4,7 +4,7 @@
 
 4 NuGet packages:
 - **DeltaMapper.Core** (net8.0/9.0/10.0) — Runtime mapper, expression-compiled delegates, FrozenDictionary registry, Profile API, MappingDiff/Patch, middleware, DI
-- **DeltaMapper.SourceGen** (netstandard2.0) — Roslyn IIncrementalGenerator: [GenerateMap], [IgnoreMember], [NullSubstitute], [MapMember]. DM001-DM004 diagnostics
+- **DeltaMapper.SourceGen** (netstandard2.0) — Roslyn IIncrementalGenerator: [GenerateMap], [IgnoreMember], [NullSubstitute], [MapMember]. DM001-DM005 diagnostics
 - **DeltaMapper.EFCore** (net8.0/9.0/10.0) — ProjectTo IQueryable projections + proxy-aware middleware
 - **DeltaMapper.OpenTelemetry** (net8.0/9.0/10.0) — Activity span tracing
 
@@ -18,7 +18,7 @@ SourceGen targets netstandard2.0 — block-scoped namespaces required (`namespac
 
 - `SymbolEqualityComparer.Default` for all ISymbol comparisons
 - `CultureInfo.InvariantCulture` for all numeric ToString() in emitted code
-- Diagnostic IDs: DM001 (unmapped prop), DM002 (type not found), DM003 (non-existent property ref), DM004 (type incompatible)
+- Diagnostic IDs: DM001 (unmapped prop), DM002 (type not found), DM003 (non-existent property ref), DM004 (type incompatible), DM005 (destination not constructible)
 
 ## Conventions
 

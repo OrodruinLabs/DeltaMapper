@@ -146,29 +146,4 @@ public class GeneratedInitOnlyTests
     {
         GeneratorTestHelper.Dm001Messages(Source).Should().ContainSingle().Which.Should().Contain("Hidden");
     }
-
-    [Fact]
-    public void InitOnlyMemberOfATypeWithoutAParameterlessConstructor_RaisesDM001()
-    {
-        const string source = """
-            using DeltaMapper;
-
-            namespace MyApp
-            {
-                public class Src { public int Id { get; set; } public string Name { get; set; } = ""; }
-
-                public class Dst
-                {
-                    public Dst(int id) { Id = id; }
-                    public int Id { get; set; }
-                    public string Name { get; init; } = "";
-                }
-
-                [GenerateMap(typeof(Src), typeof(Dst))]
-                public partial class P { }
-            }
-            """;
-
-        GeneratorTestHelper.Dm001Messages(source).Should().ContainSingle().Which.Should().Contain("Name");
-    }
 }

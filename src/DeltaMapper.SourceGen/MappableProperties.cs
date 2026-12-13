@@ -54,28 +54,27 @@ namespace DeltaMapper.SourceGen
             => property.SetMethod is { IsInitOnly: false } setter && IsAccessible(setter);
 
         /// <summary>True when generated code can set the property, by assignment or an object initializer.</summary>
-        /// <remarks>An initializer needs <paramref name="type"/> to have a parameterless constructor.</remarks>
-        public bool CanFill(INamedTypeSymbol type, IPropertySymbol property)
-            => CanAssign(property) || CanInitialize(type, property);
+        public bool CanFill(IPropertySymbol property)
+            => CanAssign(property) || CanInitialize(property);
 
         /// <summary>The accessible init-only properties generated code can set in an object initializer.</summary>
         public IReadOnlyList<IPropertySymbol> GetInitializable(INamedTypeSymbol type)
-            => GetWritable(type).Where(p => CanInitialize(type, p)).ToList();
+            => GetWritable(type).Where(CanInitialize).ToList();
 
-        /// <summary>True for an accessible init-only setter on a type that has a parameterless constructor.</summary>
-        /// <remarks>Only an object initializer sets it; without that constructor there is none.</remarks>
-        private bool CanInitialize(INamedTypeSymbol type, IPropertySymbol property)
-            => property.SetMethod is { IsInitOnly: true } setter
-               && IsAccessible(setter)
-               && HasParameterlessConstructor(type);
+        /// <summary>True for an accessible init-only setter; only an object initializer sets it.</summary>
+        private bool CanInitialize(IPropertySymbol property)
+            => property.SetMethod is { IsInitOnly: true } setter && IsAccessible(setter);
 
         private IEnumerable<IPropertySymbol> VisibleProperties(INamedTypeSymbol type)
             => DeclaringTypes(type)
                 .SelectMany(t => t.GetMembers().OfType<IPropertySymbol>())
                 .Where(p => !p.IsStatic && !p.IsIndexer && IsAccessible(p));
 
-        private bool HasParameterlessConstructor(INamedTypeSymbol type)
-            => type.IsValueType || type.InstanceConstructors.Any(c => c.Parameters.Length == 0 && IsAccessible(c));
+        /// <summary>True for a value type, or a concrete type whose parameterless constructor is callable.</summary>
+        /// <remarks>An abstract type has no constructor <c>new()</c> can reach, so it never qualifies.</remarks>
+        public bool CanConstruct(INamedTypeSymbol type)
+            => type.IsValueType
+               || (!type.IsAbstract && type.InstanceConstructors.Any(c => c.Parameters.Length == 0 && IsAccessible(c)));
 
         private bool IsAccessible(ISymbol symbol) => _compilation.IsSymbolAccessibleWithin(symbol, _profileClass);
 

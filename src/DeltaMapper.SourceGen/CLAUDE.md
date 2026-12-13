@@ -9,7 +9,7 @@ The Roslyn incremental generator and analyzers behind `[GenerateMap]`. Read the 
   `Microsoft.CodeAnalysis.CSharp` with `PrivateAssets="all"`. Do not add a runtime dependency; anything the generator
   needs at run time is emitted as source (see `AttributeSources/` and `GenerateMapAttributeSource.cs`).
 - **Output is source text:** escape identifiers and string literals, emit deterministic output (stable ordering, no
-  timestamps), and report a diagnostic (the DM001 to DM004 family, in `Diagnostics/`) rather than emit broken code.
+  timestamps), and report a diagnostic (the DM001 to DM005 family, in `Diagnostics/`) rather than emit broken code.
   A new diagnostic needs an id, a test that triggers it, and a line in `docs/source-generator.md`.
 - **Generated code must behave like the runtime path** in `DeltaMapper.Core`. Change one and the other together, with a
   test in `tests/DeltaMapper.SourceGen.Tests` that compiles the sample and checks the result.

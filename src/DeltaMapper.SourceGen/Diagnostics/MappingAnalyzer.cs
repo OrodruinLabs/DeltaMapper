@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis;
 
 namespace DeltaMapper.SourceGen.Diagnostics
 {
-    /// <summary>Analyzes a [GenerateMap] attribute and reports DM001 to DM004 diagnostics.</summary>
+    /// <summary>Analyzes a [GenerateMap] attribute and reports DM001 to DM004; the generator reports DM005.</summary>
     internal static class MappingAnalyzer
     {
         /// <summary>Reports DM001 for each unmatched, non-ignored writable destination property.</summary>
@@ -36,7 +36,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
                 if (sourceProp is not null && config.FindMapMember(src, dst, dstProp.Name) is not null)
                     continue;
 
-                bool hasMatch = properties.CanFill(dst, dstProp) &&
+                bool hasMatch = properties.CanFill(dstProp) &&
                     sourceProp is { } srcProp &&
                     PropertyAssignment.Build(srcProp, dstProp, knownPairs, config.FindNullSubstitute(src, dst, dstProp.Name)) is not null;
 
@@ -144,7 +144,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
                 }
 
                 // A [MapMember] onto a member generated code cannot assign leaves that member unmapped.
-                if (!properties.CanFill(dst, dstProp))
+                if (!properties.CanFill(dstProp))
                 {
                     var diagnostic = Diagnostic.Create(
                         DiagnosticDescriptors.UnmappedDestinationProperty,

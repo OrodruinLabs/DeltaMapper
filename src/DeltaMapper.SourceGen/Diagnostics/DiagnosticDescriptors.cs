@@ -47,5 +47,17 @@ namespace DeltaMapper.SourceGen.Diagnostics
             isEnabledByDefault: true,
             description: "The source and destination properties named in [MapMember] have types that cannot be assigned " +
                          "to each other without an explicit conversion. The property will be skipped in the generated mapping.");
+
+        // DM005 — Destination cannot be constructed (Error)
+        public static readonly DiagnosticDescriptor DestinationNotConstructible = new DiagnosticDescriptor(
+            id: "DM005",
+            title: "Destination cannot be constructed by generated code",
+            messageFormat: "'{0}' has no parameterless constructor that generated code can call, so the pair {1} -> {0} is not generated. Remove this pair's [GenerateMap] attribute and map the pair with CreateMap, which builds it through a constructor.",
+            category: "DeltaMapper",
+            defaultSeverity: DiagnosticSeverity.Error,
+            isEnabledByDefault: true,
+            description: "Generated code builds the destination with its parameterless constructor. A destination that is not a value type " +
+                         "and has no such constructor the profile class can call (a positional record, a private parameterless " +
+                         "constructor, or an abstract class) gets no generated mapping.");
     }
 }

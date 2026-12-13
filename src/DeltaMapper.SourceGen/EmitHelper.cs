@@ -158,7 +158,7 @@ using System.Linq;
             AttributeConfig? attrConfig = null)
         {
             var srcProps = properties.GetReadable(src);
-            var dstProps = properties.GetWritable(dst).Where(p => properties.CanFill(dst, p));
+            var dstProps = properties.GetWritable(dst).Where(p => properties.CanFill(p));
 
             var lines = new List<string>();
 

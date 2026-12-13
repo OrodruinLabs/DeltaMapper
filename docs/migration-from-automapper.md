@@ -103,7 +103,7 @@ CreateMap<OrderDto, Order>()
     .ConstructUsing(s => new Order(s.Id, s.Name));
 ```
 
-A `[GenerateMap]` map needs an accessible parameterless constructor for such a destination. Use the runtime map otherwise.
+A `[GenerateMap]` map needs a parameterless constructor that the profile class can call for the destination; the generator reports DM005 for the pair otherwise. Use the runtime map for such a destination.
 
 ---
 
