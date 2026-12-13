@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Globalization;
 using DeltaMapper.Planning;
 
 namespace DeltaMapper.Diff;
@@ -30,91 +31,98 @@ internal static class DiffEngine
 
         foreach (var key in before.Keys)
         {
-            var beforeValue = before[key];
             after.TryGetValue(key, out var afterValue);
-
-            var fullKey = prefix.Length > 0 ? prefix + key : key;
-
-            // Skip properties where both sides are null
-            if (beforeValue is null && afterValue is null)
-                continue;
-
-            // One side null → emit single change for the whole property (no recursion)
-            if (beforeValue is null || afterValue is null)
-            {
-                changes.Add(new PropertyChange(fullKey, beforeValue, afterValue, ChangeKind.Modified));
-                continue;
-            }
-
-            // Determine if this is a simple or complex type
-            var valueType = beforeValue.GetType();
-            if (IsSimpleType(valueType))
-            {
-                if (!Equals(beforeValue, afterValue))
-                    changes.Add(new PropertyChange(fullKey, beforeValue, afterValue, ChangeKind.Modified));
-            }
-            else if (beforeValue is IList beforeList && afterValue is IList afterList)
-            {
-                // Collection — compare by index
-                changes.AddRange(CompareCollection(beforeList, afterList, fullKey));
-            }
-            else
-            {
-                // Complex object — recurse with dot-notation prefix
-                var nestedBefore = Snapshot(beforeValue);
-                var nestedAfter = Snapshot(afterValue);
-                changes.AddRange(Compare(nestedBefore, nestedAfter, fullKey + "."));
-            }
+            CompareValue(prefix.Length > 0 ? prefix + key : key, before[key], afterValue, changes, collectionsByProperties: false);
         }
 
         return changes;
     }
 
-    /// <summary>Compares two collections element by element by index; extra items are Added or Removed.</summary>
-    private static List<PropertyChange> CompareCollection(IList before, IList after, string propertyName)
+    /// <summary>Compares one value present on both sides and adds its changes, recursing by its kind.</summary>
+    /// <param name="path">The path of the value in the diff.</param>
+    /// <param name="before">The value before the patch.</param>
+    /// <param name="after">The value after the patch.</param>
+    /// <param name="changes">The list the changes are added to.</param>
+    /// <param name="collectionsByProperties">True for a list element: compared by its properties, as in 1.3.1.</param>
+    private static void CompareValue(
+        string path,
+        object? before,
+        object? after,
+        List<PropertyChange> changes,
+        bool collectionsByProperties)
     {
-        var changes = new List<PropertyChange>();
+        if (before is null && after is null)
+            return;
+
+        if (before is null || after is null)
+        {
+            changes.Add(new PropertyChange(path, before, after, ChangeKind.Modified));
+            return;
+        }
+
+        if (IsSimpleType(before.GetType()))
+        {
+            if (!Equals(before, after))
+                changes.Add(new PropertyChange(path, before, after, ChangeKind.Modified));
+        }
+        else if (!collectionsByProperties && before is IList beforeList && after is IList afterList)
+        {
+            CompareCollection(beforeList, afterList, path, changes);
+        }
+        else if (!collectionsByProperties && before is IDictionary beforeDictionary && after is IDictionary afterDictionary)
+        {
+            CompareDictionary(beforeDictionary, afterDictionary, path, changes);
+        }
+        else
+        {
+            changes.AddRange(Compare(Snapshot(before), Snapshot(after), path + "."));
+        }
+    }
+
+    /// <summary>Compares two lists element by element by index; extra items are Added or Removed.</summary>
+    private static void CompareCollection(IList before, IList after, string path, List<PropertyChange> changes)
+    {
         var shared = Math.Min(before.Count, after.Count);
 
         for (var i = 0; i < shared; i++)
-        {
-            var bItem = before[i];
-            var aItem = after[i];
-            var path = $"{propertyName}[{i}]";
-
-            if (bItem is null && aItem is null)
-                continue;
-
-            if (bItem is null || aItem is null)
-            {
-                changes.Add(new PropertyChange(path, bItem, aItem, ChangeKind.Modified));
-                continue;
-            }
-
-            if (IsSimpleType(bItem.GetType()))
-            {
-                if (!Equals(bItem, aItem))
-                    changes.Add(new PropertyChange(path, bItem, aItem, ChangeKind.Modified));
-            }
-            else
-            {
-                // Complex element — recurse into its properties
-                var nestedBefore = Snapshot(bItem);
-                var nestedAfter = Snapshot(aItem);
-                changes.AddRange(Compare(nestedBefore, nestedAfter, path + "."));
-            }
-        }
+            CompareValue(EntryPath(path, i), before[i], after[i], changes, collectionsByProperties: true);
 
         // Items added (after is longer)
         for (var i = shared; i < after.Count; i++)
-            changes.Add(new PropertyChange($"{propertyName}[{i}]", null, after[i], ChangeKind.Added));
+            changes.Add(new PropertyChange(EntryPath(path, i), null, after[i], ChangeKind.Added));
 
         // Items removed (before was longer)
         for (var i = shared; i < before.Count; i++)
-            changes.Add(new PropertyChange($"{propertyName}[{i}]", before[i], null, ChangeKind.Removed));
-
-        return changes;
+            changes.Add(new PropertyChange(EntryPath(path, i), before[i], null, ChangeKind.Removed));
     }
+
+    /// <summary>Compares two dictionaries by key, paired by <c>Equals</c>; the rest are Added or Removed.</summary>
+    private static void CompareDictionary(IDictionary before, IDictionary after, string path, List<PropertyChange> changes)
+    {
+        var beforeKeys = new HashSet<object>(before.Keys.Cast<object>());
+        var afterEntries = new Dictionary<object, object?>();
+        foreach (DictionaryEntry entry in after)
+            afterEntries[entry.Key] = entry.Value;
+
+        foreach (DictionaryEntry entry in before)
+        {
+            var entryPath = EntryPath(path, entry.Key);
+            if (afterEntries.TryGetValue(entry.Key, out var afterValue))
+                CompareValue(entryPath, entry.Value, afterValue, changes, collectionsByProperties: false);
+            else
+                changes.Add(new PropertyChange(entryPath, entry.Value, null, ChangeKind.Removed));
+        }
+
+        foreach (DictionaryEntry entry in after)
+        {
+            if (!beforeKeys.Contains(entry.Key))
+                changes.Add(new PropertyChange(EntryPath(path, entry.Key), null, entry.Value, ChangeKind.Added));
+        }
+    }
+
+    /// <summary>Builds the path of an entry: <c>Member[0]</c> for a position, <c>Member[key]</c> for a key.</summary>
+    private static string EntryPath(string path, object entry)
+        => string.Create(CultureInfo.InvariantCulture, $"{path}[{entry}]");
 
     /// <summary>Snapshots the target's readable public properties, indexers excluded; it does not recurse.</summary>
     internal static Dictionary<string, object?> Snapshot(object target)

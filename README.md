@@ -84,7 +84,7 @@ if (diff.HasChanges)
     await auditLog.RecordAsync(userId, diff.Changes);
 ```
 
-`diff.Changes` is `IReadOnlyList<PropertyChange>` — each entry has `PropertyName`, `From`, `To`, `ChangeKind`. Nested paths use dot-notation (`"Address.City"`).
+`diff.Changes` is `IReadOnlyList<PropertyChange>` — each entry has `PropertyName`, `From`, `To`, `ChangeKind`. Nested paths use dot-notation (`"Address.City"`), with `[i]` for a list element and `[key]` for a dictionary entry (`"Items[0].Name"`, `"Scores[math]"`).
 
 ## EF Core ProjectTo
 

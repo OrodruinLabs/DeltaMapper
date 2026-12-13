@@ -194,6 +194,12 @@ var list = mapper.Map<List<StudentDto>>(students);          // works!
 var array = mapper.Map<StudentDto[]>(students);             // works!
 ```
 
+### Diff paths
+
+`Patch` names each change by a path in `PropertyChange.PropertyName`. A nested object uses dot-notation (`Address.City`). A list or array member is compared by position at `Member[i]`, each element by value or by its public properties (`Items[0].Name`). A dictionary (any `IDictionary` that is not also an `IList`) is compared by key at `Member[key]` as `Modified`, `Added` or `Removed`; keys match by `Equals` and are formatted with `CultureInfo.InvariantCulture`; an entry value is compared as a member is (`ByKey[k].Name`, `Groups[k][0]`, `Nested[k][x]`).
+
+Paths are not escaped: the key `"0"` and the key `0` read the same, and a `]` or `.` inside a key appears as written.
+
 ## Projections (`ProjectTo`, `GetProjection`)
 
 A projection turns a map into an `Expression<Func<TSrc, TDst>>` that a LINQ provider such as EF Core translates to SQL, so only the columns the destination needs are read. It is built from the same member plan as `Map`.
