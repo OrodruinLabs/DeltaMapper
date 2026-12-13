@@ -31,9 +31,8 @@ namespace DeltaMapper.SourceGen
 
             var srcFullName = src.ToDisplayString();
             var dstFullName = dst.ToDisplayString();
-            var methodName = $"Map_{PairNames.For(src, dst)}";
-
             var pairs = knownPairs ?? Array.Empty<(INamedTypeSymbol, INamedTypeSymbol)>();
+            var methodName = $"Map_{PairNames.For(src, dst, pairs)}";
             var assignmentLines = BuildAssignmentLines(properties, src, dst, pairs, attrConfig);
 
             var indent = ns is not null ? IndentUnit : "";
@@ -74,9 +73,8 @@ using System.Linq;
 
             var srcFullName = src.ToDisplayString();
             var dstFullName = dst.ToDisplayString();
-            var methodName = $"Create_{PairNames.For(src, dst)}";
-
             var pairs = knownPairs ?? Array.Empty<(INamedTypeSymbol, INamedTypeSymbol)>();
+            var methodName = $"Create_{PairNames.For(src, dst, pairs)}";
 
             var indent = ns is not null ? IndentUnit : "";
             var nsOpen = ns is not null ? $"namespace {ns}\n{{\n" : "";
@@ -84,9 +82,12 @@ using System.Linq;
 
             var accessibility = profileClass.DeclaredAccessibility.ToString().ToLowerInvariant();
 
-            // Try object initializer for simple flat types (better JIT inlining)
-            var publicName = $"Map{src.Name}To{dst.Name}";
+            var publicName = PairNames.PublicMapName(src, dst, pairs);
+            var publicMethod = publicName is null
+                ? ""
+                : "\n" + BuildPublicMapMethod(indent, publicName, methodName, src, dst, srcFullName, dstFullName);
 
+            // Try object initializer for simple flat types (better JIT inlining)
             var initLines = TryBuildInitializerLines(properties, src, dst, attrConfig);
             if (initLines is not null)
             {
@@ -100,8 +101,7 @@ using System.Linq;
 {indent}    {{
 {indent}        {initializer}
 {indent}    }};
-
-{BuildPublicMapMethod(indent, publicName, methodName, src, dst, srcFullName, dstFullName)}
+{publicMethod}
 {indent}}}{nsClose}
 ";
             }
@@ -128,8 +128,7 @@ using System.Linq;
 {indent}    {{
 {indent}        {JoinLines(statements, statementIndent)}
 {indent}    }}
-
-{BuildPublicMapMethod(indent, publicName, methodName, src, dst, srcFullName, dstFullName)}
+{publicMethod}
 {indent}}}{nsClose}
 ";
         }
@@ -271,8 +270,9 @@ using System.Linq;
             {
                 var srcFull = src.ToDisplayString();
                 var dstFull = dst.ToDisplayString();
-                var mapMethod = $"Map_{PairNames.For(src, dst)}";
-                var factoryMethod = $"Create_{PairNames.For(src, dst)}";
+                var pairName = PairNames.For(src, dst, mappings);
+                var mapMethod = $"Map_{pairName}";
+                var factoryMethod = $"Create_{pairName}";
                 sb.AppendLine(
                     $"{indent}        DeltaMapper.Runtime.GeneratedMapRegistry.Register<{srcFull}, {dstFull}>" +
                     $"(static (src, dst) => {mapMethod}(src, dst));");

@@ -65,7 +65,7 @@ namespace DeltaMapper.SourceGen
                 if (srcProp.Type is INamedTypeSymbol srcComplex &&
                     HasPair(knownPairs, srcComplex, dstComplex))
                 {
-                    return BuildNestedValue(srcName, srcComplex, dstComplex);
+                    return BuildNestedValue(srcName, srcComplex, dstComplex, knownPairs);
                 }
 
                 // No known pair: a same-type class member is copied when set; a value type copies below.
@@ -101,7 +101,7 @@ namespace DeltaMapper.SourceGen
                 srcElement is INamedTypeSymbol srcNamed &&
                 HasPair(knownPairs, srcNamed, dstNamed))
             {
-                return new MemberCopy($"{read}.Select({BuildElementMapper(srcNamed, dstNamed)}).{materialize}()");
+                return new MemberCopy($"{read}.Select({BuildElementMapper(srcNamed, dstNamed, knownPairs)}).{materialize}()");
             }
 
             return null;
@@ -117,16 +117,23 @@ namespace DeltaMapper.SourceGen
 
         /// <summary>Maps a nested member through its factory, guarded by the nested source being non-null.</summary>
         /// <remarks>The factory fills init-only members, which a map method over a new instance cannot set.</remarks>
-        private static MemberCopy BuildNestedValue(string srcName, INamedTypeSymbol srcType, INamedTypeSymbol dstType)
+        private static MemberCopy BuildNestedValue(
+            string srcName,
+            INamedTypeSymbol srcType,
+            INamedTypeSymbol dstType,
+            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs)
         {
-            var create = $"Create_{PairNames.For(srcType, dstType)}(src.{srcName})";
+            var create = $"Create_{PairNames.For(srcType, dstType, knownPairs)}(src.{srcName})";
             return new MemberCopy(create, NonNullAccessOf(srcName, srcType));
         }
 
         /// <summary>The lambda that maps one collection element by its factory; a null element stays null.</summary>
-        private static string BuildElementMapper(INamedTypeSymbol srcElement, INamedTypeSymbol dstElement)
+        private static string BuildElementMapper(
+            INamedTypeSymbol srcElement,
+            INamedTypeSymbol dstElement,
+            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs)
         {
-            var create = $"Create_{PairNames.For(srcElement, dstElement)}(x)";
+            var create = $"Create_{PairNames.For(srcElement, dstElement, knownPairs)}(x)";
             return srcElement.IsReferenceType ? $"x => x is null ? default! : {create}" : $"x => {create}";
         }
 

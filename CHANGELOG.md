@@ -19,6 +19,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The generated factory (`Map<Source>To<Destination>`, and `Mapper.Map<TSource, TDestination>` without middleware) fills the `init`-only members of a destination that has an accessible parameterless constructor, through an object initializer (`new Dto { Id = src.Id }`). Nested destinations and collection elements are built by their factories, so their `init`-only members are filled too.
 - `Map` of a null source member into a non-nullable value member whose `NullSubstitute` value is null gives `default`.
 - The source generator maps a pair that one profile class declares more than once, and a profile class whose `[GenerateMap]` attributes are spread over several partial declarations.
+- The source generator maps one source type to several destination types that share a simple name within one profile class, through `IMapper`.
 
 ---
 

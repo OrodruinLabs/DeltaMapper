@@ -25,6 +25,10 @@ The generator emits:
 - A public `MapUserToUserDto(src)` method you can call directly, skipping `IMapper` dispatch; it calls the factory
 - A `[ModuleInitializer]` that registers delegates in `GeneratedMapRegistry`
 
+When one source maps to two destinations with the same simple name in one profile (`Order` to `NsA.Dto` and to
+`NsB.Dto`), those pairs map through `IMapper` and get no `Map{S}To{D}` method; moving one pair to its own profile class
+gives it one.
+
 ## Two Performance Tiers
 
 | Call Pattern | Mean (flat) | Use When |
