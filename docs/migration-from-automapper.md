@@ -103,7 +103,7 @@ CreateMap<OrderDto, Order>()
     .ConstructUsing(s => new Order(s.Id, s.Name));
 ```
 
-A `[GenerateMap]` map needs a parameterless constructor that the profile class can call for the destination; the generator reports DM005 for the pair otherwise. Use the runtime map for such a destination.
+A `[GenerateMap]` map needs a parameterless constructor that the profile class can call for the destination. The generated object initializer sets each `required` property that has a source member; a required field, or a required property with no source member or with one whose type does not convert, needs `[SetsRequiredMembers]` on that constructor. The generator reports DM005 for the pair otherwise. Use the runtime map for such a destination.
 
 ---
 

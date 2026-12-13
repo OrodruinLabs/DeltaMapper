@@ -9,6 +9,9 @@ namespace DeltaMapper.SourceGen
     /// <remarks>Generated code lives in the profile class, so access is judged from there.</remarks>
     internal sealed class MappableProperties
     {
+        private const string SetsRequiredMembersAttributeName =
+            "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute";
+
         private static readonly string[] IgnoreAttributeNames =
             { "Ignore", "IgnoreAttribute", "DeltaMapperIgnore", "DeltaMapperIgnoreAttribute" };
 
@@ -53,13 +56,27 @@ namespace DeltaMapper.SourceGen
         public bool CanAssign(IPropertySymbol property)
             => property.SetMethod is { IsInitOnly: false } setter && IsAccessible(setter);
 
+        /// <summary>True when generated code assigns the property after construction, not in the initializer.</summary>
+        public bool CanAssignAfterConstruction(INamedTypeSymbol type, IPropertySymbol property)
+            => CanAssign(property) && !SetsInInitializer(property, InitializerMustSetRequired(type));
+
         /// <summary>True when generated code can set the property, by assignment or an object initializer.</summary>
         public bool CanFill(IPropertySymbol property)
             => CanAssign(property) || CanInitialize(property);
 
-        /// <summary>The accessible init-only properties generated code can set in an object initializer.</summary>
+        /// <summary>The properties the initializer sets: init-only ones, and required ones it must set.</summary>
         public IReadOnlyList<IPropertySymbol> GetInitializable(INamedTypeSymbol type)
-            => GetWritable(type).Where(CanInitialize).ToList();
+        {
+            var mustSetRequired = InitializerMustSetRequired(type);
+            return GetWritable(type).Where(p => SetsInInitializer(p, mustSetRequired)).ToList();
+        }
+
+        /// <summary>True when the type has required members its constructor does not set.</summary>
+        private bool InitializerMustSetRequired(INamedTypeSymbol type)
+            => GetRequiredMembers(type).Count > 0;
+
+        private bool SetsInInitializer(IPropertySymbol property, bool mustSetRequired)
+            => CanInitialize(property) || (mustSetRequired && property.IsRequired && CanAssign(property));
 
         /// <summary>True for an accessible init-only setter; only an object initializer sets it.</summary>
         private bool CanInitialize(IPropertySymbol property)
@@ -73,8 +90,38 @@ namespace DeltaMapper.SourceGen
         /// <summary>True for a value type, or a concrete type whose parameterless constructor is callable.</summary>
         /// <remarks>An abstract type has no constructor <c>new()</c> can reach, so it never qualifies.</remarks>
         public bool CanConstruct(INamedTypeSymbol type)
-            => type.IsValueType
-               || (!type.IsAbstract && type.InstanceConstructors.Any(c => c.Parameters.Length == 0 && IsAccessible(c)));
+        {
+            if (type.IsAbstract)
+                return false;
+
+            return ParameterlessConstructor(type) is { } constructor
+                ? _compilation.IsSymbolAccessibleWithin(constructor, _profileClass, throughType: type)
+                : type.IsValueType;
+        }
+
+        /// <summary>The required members the initializer must set: none when the constructor sets them.</summary>
+        /// <remarks>An override repeats <c>required</c>, so each name counts once, most derived first.</remarks>
+        public IReadOnlyList<ISymbol> GetRequiredMembers(INamedTypeSymbol type)
+        {
+            if (ParameterlessConstructor(type) is { } constructor && SetsRequiredMembers(constructor))
+                return Array.Empty<ISymbol>();
+
+            var seenNames = new HashSet<string>(StringComparer.Ordinal);
+            return DeclaringTypes(type)
+                .SelectMany(t => t.GetMembers())
+                .Where(m => IsRequiredMember(m) && seenNames.Add(m.Name))
+                .ToList();
+        }
+
+        private static IMethodSymbol? ParameterlessConstructor(INamedTypeSymbol type)
+            => type.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
+
+        private static bool SetsRequiredMembers(IMethodSymbol constructor)
+            => constructor.GetAttributes()
+                .Any(a => a.AttributeClass?.ToDisplayString() == SetsRequiredMembersAttributeName);
+
+        private static bool IsRequiredMember(ISymbol member)
+            => member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true };
 
         private bool IsAccessible(ISymbol symbol) => _compilation.IsSymbolAccessibleWithin(symbol, _profileClass);
 

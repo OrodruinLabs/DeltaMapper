@@ -139,7 +139,7 @@ public partial class AppMappingProfile { }
 | DM002 | Error | Type argument could not be resolved |
 | DM003 | Warning | Attribute references a property that does not exist on the declared type |
 | DM004 | Warning | `[MapMember]` source and destination property types are incompatible |
-| DM005 | Error | The destination is not a value type and has no parameterless constructor the profile class can call (a positional record, a private parameterless constructor, or an abstract class); the pair is not generated. Map it with `CreateMap`, which builds it through a constructor |
+| DM005 | Error | The destination has no parameterless constructor the profile class can call (a positional record, a private or protected parameterless constructor, or an abstract class), or has a `required` member the generated code leaves unset (a field, or a property that is ignored, has no source member, or has a source member whose type does not convert) and no `[SetsRequiredMembers]` on that constructor; the pair is not generated. Map it with `CreateMap`, which builds it through a constructor |
 
 ## How It Works
 

@@ -52,12 +52,14 @@ namespace DeltaMapper.SourceGen.Diagnostics
         public static readonly DiagnosticDescriptor DestinationNotConstructible = new DiagnosticDescriptor(
             id: "DM005",
             title: "Destination cannot be constructed by generated code",
-            messageFormat: "'{0}' has no parameterless constructor that generated code can call, so the pair {1} -> {0} is not generated. Remove this pair's [GenerateMap] attribute and map the pair with CreateMap, which builds it through a constructor.",
+            messageFormat: "'{0}' cannot be built by generated code, so the pair {1} -> {0} is not generated: {2}. Remove this pair's [GenerateMap] attribute and map the pair with CreateMap, which builds it through a constructor.",
             category: "DeltaMapper",
             defaultSeverity: DiagnosticSeverity.Error,
             isEnabledByDefault: true,
-            description: "Generated code builds the destination with its parameterless constructor. A destination that is not a value type " +
-                         "and has no such constructor the profile class can call (a positional record, a private parameterless " +
-                         "constructor, or an abstract class) gets no generated mapping.");
+            description: "Generated code builds the destination with its parameterless constructor and an object initializer. " +
+                         "A destination that is not a value type and has no such constructor the profile class can call (a positional " +
+                         "record, a private or protected parameterless constructor, or an abstract class) gets no generated mapping. " +
+                         "Neither does one with a required member the initializer leaves unset, such as a required field, or an " +
+                         "unmatched or ignored required property, unless the constructor is marked [SetsRequiredMembers].");
     }
 }

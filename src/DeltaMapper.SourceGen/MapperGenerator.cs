@@ -12,6 +12,8 @@ namespace DeltaMapper.SourceGen
     [Generator]
     public sealed class MapperGenerator : IIncrementalGenerator
     {
+        private const string NoCallableConstructor = "it has no parameterless constructor the profile class can call";
+
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
             // 1. Register the attribute source texts
@@ -167,27 +169,27 @@ namespace DeltaMapper.SourceGen
         {
             var properties = new MappableProperties(info.Compilation, info.ProfileClass);
 
-            // DM002 and DM005 drop a pair; each kept pair is listed once, and maps read `pairs`.
-            var keptPairs = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst)>();
-            var validMappings = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst, Location Location)>();
+            // DM002 and DM005 drop a pair; each candidate is listed once, before the required members are judged.
+            var candidates = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst, Location Location)>();
+            var candidatePairs = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst)>();
 
             foreach (var (attr, location) in info.RawAttributes)
             {
                 var pair = MappingAnalyzer.ResolveAndValidateTypes(context, attr, location);
-                if (pair is null || PropertyAssignment.HasPair(keptPairs, pair.Value.Src, pair.Value.Dst)) continue;
+                if (pair is null || PropertyAssignment.HasPair(candidatePairs, pair.Value.Src, pair.Value.Dst)) continue;
 
                 if (!properties.CanConstruct(pair.Value.Dst))
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        DiagnosticDescriptors.DestinationNotConstructible, location, pair.Value.Dst.Name, pair.Value.Src.Name));
+                    ReportNotConstructible(context, location, pair.Value, NoCallableConstructor);
                     continue;
                 }
 
-                keptPairs.Add((pair.Value.Src, pair.Value.Dst));
-                validMappings.Add((pair.Value.Src, pair.Value.Dst, location));
+                candidatePairs.Add((pair.Value.Src, pair.Value.Dst));
+                candidates.Add((pair.Value.Src, pair.Value.Dst, location));
             }
 
-            var pairs = new ProfilePairs(keptPairs);
+            var validMappings = KeepBuildablePairs(context, properties, candidates, info.Config);
+            var pairs = new ProfilePairs(validMappings.Select(mapping => (mapping.Src, mapping.Dst)).ToList());
 
             // DM001, DM003 and DM004 cover kept pairs only; a dropped one already has DM002 or DM005.
             foreach (var (src, dst, location) in validMappings)
@@ -199,6 +201,44 @@ namespace DeltaMapper.SourceGen
 
             return validMappings.Count == 0 ? null : new ProfilePlan(info, properties, pairs);
         }
+
+        /// <summary>Drops pairs whose required members stay unset, repeating until the kept pairs are stable.</summary>
+        /// <remarks>Nested members read the kept pairs, so dropping one pair can leave its parent unset too.</remarks>
+        private static List<(INamedTypeSymbol Src, INamedTypeSymbol Dst, Location Location)> KeepBuildablePairs(
+            SourceProductionContext context,
+            MappableProperties properties,
+            List<(INamedTypeSymbol Src, INamedTypeSymbol Dst, Location Location)> candidates,
+            AttributeConfig config)
+        {
+            var kept = candidates;
+            while (true)
+            {
+                var keptPairs = new ProfilePairs(kept.Select(pair => (pair.Src, pair.Dst)).ToList());
+                var unsetByPair = kept
+                    .Select(pair => (Pair: pair, Unset: EmitHelper.UnsetRequiredMembers(properties, pair.Src, pair.Dst, keptPairs, config)))
+                    .Where(judged => judged.Unset.Count > 0)
+                    .ToList();
+                if (unsetByPair.Count == 0)
+                    return kept;
+
+                foreach (var (pair, unset) in unsetByPair)
+                    ReportNotConstructible(context, pair.Location, (pair.Src, pair.Dst), UnsetRequiredMembersReason(unset));
+
+                kept = kept.Except(unsetByPair.Select(judged => judged.Pair)).ToList();
+            }
+        }
+
+        private static string UnsetRequiredMembersReason(IReadOnlyList<string> unsetMembers)
+            => "its required members " + string.Join(", ", unsetMembers) +
+               " are not set by generated code, and its constructor is not marked [SetsRequiredMembers]";
+
+        private static void ReportNotConstructible(
+            SourceProductionContext context,
+            Location location,
+            (INamedTypeSymbol Src, INamedTypeSymbol Dst) pair,
+            string reason)
+            => context.ReportDiagnostic(Diagnostic.Create(
+                DiagnosticDescriptors.DestinationNotConstructible, location, pair.Dst.Name, pair.Src.Name, reason));
 
         private static void Emit(SourceProductionContext context, ProfilePlan plan, HintNames hintNames)
         {
