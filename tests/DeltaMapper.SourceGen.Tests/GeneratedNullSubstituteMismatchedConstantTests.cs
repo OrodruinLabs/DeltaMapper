@@ -16,6 +16,7 @@ public class GeneratedNullSubstituteMismatchedConstantTests
         {
             public enum Level { None = 0, Low = 1 }
             public enum Small : byte { Zero = 0, One = 1 }
+            public enum Wide : uint { Zero = 0, One = 1 }
 
             public class Item { public {{sourceType}} Value { get; set; } }
             public class ItemDto { public {{destinationType}} Value { get; set; } }
@@ -43,6 +44,11 @@ public class GeneratedNullSubstituteMismatchedConstantTests
         { "Small?", "Small?", "300", "Small.One", "One", "" },
         { "Level?", "Level?", "double.NaN", "Level.Low", "Low", "" },
         { "object?", "object?", "typeof(int)", "\"kept\"", "kept", "" },
+        { "Wide?", "Wide?", "-1", "Wide.One", "One", "" },
+        { "Small?", "Small?", "256", "Small.One", "One", "" },
+        { "Level?", "Level?", "double.PositiveInfinity", "Level.Low", "Low", "" },
+        { "System.Enum?", "System.Enum?", "1", "Level.Low", "Low", "" },
+        { "Wide?", "Wide?", "4294967296L", "Wide.One", "One", "" },
     };
 
     [Theory]
@@ -75,6 +81,10 @@ public class GeneratedNullSubstituteMismatchedConstantTests
         { "Level?", "1.0", "Low" },
         { "Level?", "'\\u0001'", "Low" },
         { "Small?", "1", "One" },
+        { "Level?", "1.5", "Low" },
+        { "Small?", "255", "255" },
+        { "Wide?", "4294967295u", "4294967295" },
+        { "System.ICloneable?", "\"s\"", "s" },
     };
 
     [Theory]
