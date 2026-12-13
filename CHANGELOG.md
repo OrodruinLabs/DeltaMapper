@@ -17,6 +17,10 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - DM001 also reports an `init`-only destination member that generated code cannot set: one whose setter it cannot call (`private init`).
 - DM001 also reports a destination member that the generated map leaves unmapped when the first source member of that name, in any case, has an incompatible type, or when the first of several `[MapMember]` attributes for it names a missing source member.
+- `Patch` compares a set member (`ISet<T>` or `IReadOnlySet<T>`) by membership: an element only in the source is an `Added` entry and one only in the destination a `Removed` entry, both at the set member's path and matched by `Equals`, instead of a `Member.Count` entry when the count changes. A set of a class without an `Equals` override reports each element as `Removed` and `Added`. Set entries share the member's `PropertyName`, so group changes with `GroupBy`, not `ToDictionary`.
+- `Patch` compares a queue, stack, linked list, dictionary key or value collection or other `ICollection<T>` member by position at `Member[i]`, as it compares a list, instead of by its properties (`Member.Count`); a collection's own properties are not compared.
+- `Patch` compares each element of a list or array as it compares a member, so an array element reports `Member[0][1]` instead of `Member[0].SyncRoot[1]`, and a grown one `Member[0][2]` instead of `Member[0].Length`, `Member[0].LongLength` and `Member[0].SyncRoot[2]`.
+- `Patch` reports one `Modified` entry for a member whose value changes to a different kind of collection (a set to a list, or a list to a dictionary or an object); it no longer throws.
 
 ### Fixed
 
@@ -35,9 +39,10 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A generated map builds an `IReadOnlyCollection<T>` member element by element from a `List<T>` or array source whose element type has a registered map (for example `List<Person>` into `IReadOnlyCollection<PersonDto>`), as `Map` does.
 - A generated map maps a source that implements `IEnumerable<T>` for its own type argument and for another type by its own type argument, as `Map` does.
 - `Build` resolves only the last registration of a source and destination pair, so an earlier registration that has no usable constructor no longer makes `Build` throw.
-- `Patch` skips a pair of objects already being compared the same way (by properties, by position or by key) higher up the same path.
+- `Patch` skips a pair of objects already being compared the same way (by properties, by position, by key or by membership) higher up the same path.
 - `Patch` reports a changed, added or removed dictionary entry at `Member[key]`, matching keys by `Equals`. An entry value is compared as a member is: an object by its properties (`Member[key].Name`), a list by position (`Member[key][0]`), a dictionary by key (`Member[key][k]`).
-- `Patch` compares a multi-dimensional array member element by element at `Member[i,j]`; a member whose dimensions change is one `Modified` entry.
+- `Patch` compares a multi-dimensional array member element by element at `Member[i,j]`; a member whose dimensions change is one `Modified` entry; one in a list element reads `Member[0][i,j]`.
+- `Patch` compares a list of lists or of dictionaries element by element (`Member[0][1]`, `Member[0][key]`).
 - A generated map gives the `[NullSubstitute]` value for a null source member whose type differs from its destination's only by nullability (`int?` into `int`, `bool?` into `bool`, a nullable enum into its enum), as `Map` does.
 - A generated map builds the destination of a collection member with `ToList()` or `ToArray()`, so `PersonList` into `List<Person>` gives a new list rather than the source instance.
 - A generated map reports DM001 for a multi-dimension array copied into or from a different collection type (`int[,]` into `List<int>` or `int[]`, `List<int>` into `int[,]`); `int[,]` into `int[,]` is assigned as is.

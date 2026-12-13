@@ -84,7 +84,7 @@ if (diff.HasChanges)
     await auditLog.RecordAsync(userId, diff.Changes);
 ```
 
-`diff.Changes` is `IReadOnlyList<PropertyChange>` — each entry has `PropertyName`, `From`, `To`, `ChangeKind`. Nested paths use dot-notation (`"Address.City"`), with `[i]` for a list element and `[key]` for a dictionary entry (`"Items[0].Name"`, `"Scores[math]"`); a multi-dimensional array member reads `"Grid[0,1]"`, and a member whose dimensions change is one `Modified` entry.
+`diff.Changes` is `IReadOnlyList<PropertyChange>` — each entry has `PropertyName`, `From`, `To`, `ChangeKind`. Nested paths use dot-notation (`"Address.City"`), with `[i]` for a list element and `[key]` for a dictionary entry (`"Items[0].Name"`, `"Scores[math]"`); a multi-dimensional array member reads `"Grid[0,1]"`, and a member whose dimensions change is one `Modified` entry. An element added to or removed from a set is reported on the set member (`"Tags"`).
 
 ## EF Core ProjectTo
 

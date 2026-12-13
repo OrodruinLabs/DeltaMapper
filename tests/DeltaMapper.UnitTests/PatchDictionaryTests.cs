@@ -230,16 +230,6 @@ public class PatchDictionaryTests
     }
 
     [Fact]
-    public void Patch_QueueGrows_StillReportsTheCountRow()
-    {
-        var diff = Patch(
-            new Pending { Q = new Queue<int>([1, 2]) },
-            new Pending { Q = new Queue<int>([1]) });
-
-        diff.Changes.Should().Contain(new PropertyChange("Q.Count", 1, 2, ChangeKind.Modified));
-    }
-
-    [Fact]
     public void Patch_CustomEnumerableWithOwnProperty_ReportsThatProperty()
     {
         var diff = Patch(
@@ -248,17 +238,6 @@ public class PatchDictionaryTests
 
         diff.Changes.Should().ContainSingle()
             .Which.Should().Be(new PropertyChange("M.Label", "old", "new", ChangeKind.Modified));
-    }
-
-    [Fact]
-    public void Patch_HashSetGrows_StillReportsTheCountRow()
-    {
-        var diff = Patch(
-            new Tagged { Tags = ["x", "y"] },
-            new Tagged { Tags = ["x"] });
-
-        diff.Changes.Should().ContainSingle()
-            .Which.Should().Be(new PropertyChange("Tags.Count", 1, 2, ChangeKind.Modified));
     }
 
     [Fact]
@@ -297,11 +276,6 @@ public class PatchDictionaryTests
     private sealed class PriceList
     {
         public Dictionary<decimal, int> Prices { get; set; } = new();
-    }
-
-    private sealed class Pending
-    {
-        public Queue<int> Q { get; set; } = new();
     }
 
     private sealed class Nested
@@ -353,11 +327,6 @@ public class PatchDictionaryTests
     private sealed class Legacy
     {
         public Hashtable M { get; set; } = new();
-    }
-
-    private sealed class Tagged
-    {
-        public HashSet<string> Tags { get; set; } = new();
     }
 
     private sealed class Ranked

@@ -51,13 +51,13 @@ public class PatchMultiDimensionalArrayTests
     }
 
     [Fact]
-    public void Patch_ListOfTwoDimensionalArraysElementChanged_ReportsSyncRootEntryAtBothIndices()
+    public void Patch_ListOfTwoDimensionalArraysElementChanged_ReportsEntryAtBothPositions()
     {
         var diff = Patch(
             new Grids { M = [new[,] { { 1, 2 }, { 3, 4 } }] },
             new Grids { M = [new[,] { { 1, 1 }, { 3, 4 } }] });
 
-        diff.Changes.Should().Equal(new PropertyChange("M[0].SyncRoot[0,1]", 1, 2, ChangeKind.Modified));
+        diff.Changes.Should().Equal(new PropertyChange("M[0][0,1]", 1, 2, ChangeKind.Modified));
     }
 
     [Fact]

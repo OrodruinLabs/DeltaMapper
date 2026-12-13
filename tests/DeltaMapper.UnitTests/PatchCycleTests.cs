@@ -13,7 +13,7 @@ public class PatchCycleTests
             new Chain { Links = new LinkedList<int>(new[] { 1, 2, 3 }) },
             new Chain { Links = new LinkedList<int>(new[] { 1, 9, 3 }) });
 
-        diff.Changes.Should().NotBeEmpty();
+        diff.Changes.Should().Equal(new PropertyChange("Links[1]", 9, 2, ChangeKind.Modified));
     }
 
     [Fact]

@@ -7,41 +7,36 @@ namespace DeltaMapper.UnitTests;
 public class PatchArrayElementTests
 {
     [Fact]
-    public void Patch_ListOfArraysElementChanged_ReportsSyncRootEntryAsIn131()
+    public void Patch_ListOfArraysElementChanged_ReportsEntryAtBothPositions()
     {
         var source = new Lists { M = [new[] { 1, 5 }] };
         var destination = new Lists { M = [new[] { 1, 2 }] };
 
         var diff = Patch(source, destination);
 
-        diff.Changes.Should().Equal(new PropertyChange("M[0].SyncRoot[1]", 2, 5, ChangeKind.Modified));
+        diff.Changes.Should().Equal(new PropertyChange("M[0][1]", 2, 5, ChangeKind.Modified));
     }
 
     [Fact]
-    public void Patch_JaggedArrayElementChanged_ReportsSyncRootEntryAsIn131()
+    public void Patch_JaggedArrayElementChanged_ReportsEntryAtBothPositions()
     {
         var source = new Jagged { M = [new[] { 1, 5 }] };
         var destination = new Jagged { M = [new[] { 1, 2 }] };
 
         var diff = Patch(source, destination);
 
-        diff.Changes.Should().Equal(new PropertyChange("M[0].SyncRoot[1]", 2, 5, ChangeKind.Modified));
+        diff.Changes.Should().Equal(new PropertyChange("M[0][1]", 2, 5, ChangeKind.Modified));
     }
 
     [Fact]
-    public void Patch_ListOfArraysElementGrows_ReportsTheThreeRowsOf131()
+    public void Patch_ListOfArraysElementGrows_ReportsOnlyTheAddedEntry()
     {
         var source = new Lists { M = [new[] { 1, 2, 3 }] };
         var destination = new Lists { M = [new[] { 1, 2 }] };
 
         var diff = Patch(source, destination);
 
-        diff.Changes.Should().HaveCount(3).And.Contain(
-        [
-            new PropertyChange("M[0].Length", 2, 3, ChangeKind.Modified),
-            new PropertyChange("M[0].LongLength", 2L, 3L, ChangeKind.Modified),
-            new PropertyChange("M[0].SyncRoot[2]", null, 3, ChangeKind.Added),
-        ]);
+        diff.Changes.Should().Equal(new PropertyChange("M[0][2]", null, 3, ChangeKind.Added));
     }
 
     [Fact]
@@ -52,7 +47,7 @@ public class PatchArrayElementTests
 
         var diff = Patch(source, destination);
 
-        diff.Changes.Should().Equal(new PropertyChange("M[0].SyncRoot[1]", 2, 5, ChangeKind.Modified));
+        diff.Changes.Should().Equal(new PropertyChange("M[0][1]", 2, 5, ChangeKind.Modified));
     }
 
     [Fact]

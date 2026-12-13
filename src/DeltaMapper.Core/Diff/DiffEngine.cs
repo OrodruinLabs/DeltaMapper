@@ -34,7 +34,7 @@ internal static class DiffEngine
         object afterRoot)
     {
         var run = new DiffRun();
-        run.Enter(beforeRoot, afterRoot, Comparison.Properties);
+        run.Enter(beforeRoot, afterRoot, CollectionKind.Properties);
         CompareMembers(before, after, string.Empty, run);
         return run.Changes;
     }
@@ -49,7 +49,7 @@ internal static class DiffEngine
         foreach (var key in before.Keys)
         {
             after.TryGetValue(key, out var afterValue);
-            CompareValue(prefix + key, before[key], afterValue, run, collectionsByProperties: false);
+            CompareValue(prefix + key, before[key], afterValue, run);
         }
     }
 
@@ -58,13 +58,7 @@ internal static class DiffEngine
     /// <param name="before">The value before the patch.</param>
     /// <param name="after">The value after the patch.</param>
     /// <param name="run">The changes found so far and the object pairs being compared above this value.</param>
-    /// <param name="collectionsByProperties">True for a list element: compared by its properties, as in 1.3.1.</param>
-    private static void CompareValue(
-        string path,
-        object? before,
-        object? after,
-        DiffRun run,
-        bool collectionsByProperties)
+    private static void CompareValue(string path, object? before, object? after, DiffRun run)
     {
         if (before is null && after is null)
             return;
@@ -75,6 +69,9 @@ internal static class DiffEngine
             return;
         }
 
+        if (ReferenceEquals(before, after))
+            return;
+
         if (IsSimpleType(before.GetType()))
         {
             if (!Equals(before, after))
@@ -82,49 +79,38 @@ internal static class DiffEngine
             return;
         }
 
-        var comparison = ChooseComparison(before, after, collectionsByProperties);
-        if (!run.Enter(before, after, comparison))
+        var kind = CollectionKinds.Of(before);
+        if (kind != CollectionKinds.Of(after))
+        {
+            run.Changes.Add(new PropertyChange(path, before, after, ChangeKind.Modified));
+            return;
+        }
+
+        if (!run.Enter(before, after, kind))
             return;
 
-        CompareComplexValue(path, before, after, comparison, run);
+        CompareComplexValue(path, before, after, kind, run);
         run.Leave();
     }
 
-    /// <summary>Chooses how a pair is compared: as a grid, a list, a dictionary or by properties.</summary>
-    private static Comparison ChooseComparison(object before, object after, bool collectionsByProperties)
+    /// <summary>Compares a non-null, non-simple pair of one kind in the way of that kind.</summary>
+    private static void CompareComplexValue(string path, object before, object after, CollectionKind kind, DiffRun run)
     {
-        if (collectionsByProperties)
-            return Comparison.Properties;
-        if (IsMultiDimensional(before) || IsMultiDimensional(after))
-            return Comparison.MultiDimensional;
-        if (before is IList && after is IList)
-            return Comparison.List;
-        if (before is IDictionary && after is IDictionary)
-            return Comparison.Dictionary;
-
-        return Comparison.Properties;
-    }
-
-    /// <summary>Compares a non-null, non-simple pair in the chosen way.</summary>
-    private static void CompareComplexValue(
-        string path,
-        object before,
-        object after,
-        Comparison comparison,
-        DiffRun run)
-    {
-        switch (comparison)
+        switch (kind)
         {
-            case Comparison.MultiDimensional:
-                CompareMultiDimensionalArrays(before, after, path, run);
+            case CollectionKind.MultiDimensional:
+                CompareMultiDimensionalArrays((Array)before, (Array)after, path, run);
                 break;
-            case Comparison.List:
-                CompareCollection((IList)before, (IList)after, path, run);
+            case CollectionKind.Positional:
+                CompareCollection(AsList((IEnumerable)before), AsList((IEnumerable)after), path, run);
                 break;
-            case Comparison.Dictionary:
+            case CollectionKind.Dictionary:
                 CompareDictionary((IDictionary)before, (IDictionary)after, path, run);
                 break;
-            case Comparison.Properties:
+            case CollectionKind.Set:
+                CompareSet((IEnumerable)before, (IEnumerable)after, path, run);
+                break;
+            case CollectionKind.Properties:
                 CompareMembers(Snapshot(before), Snapshot(after), path + ".", run);
                 break;
             default:
@@ -138,7 +124,7 @@ internal static class DiffEngine
         var shared = Math.Min(before.Count, after.Count);
 
         for (var i = 0; i < shared; i++)
-            CompareValue(EntryPath(path, i), before[i], after[i], run, collectionsByProperties: true);
+            CompareValue(EntryPath(path, i), before[i], after[i], run);
 
         // Items added (after is longer)
         for (var i = shared; i < after.Count; i++)
@@ -149,14 +135,14 @@ internal static class DiffEngine
             run.Changes.Add(new PropertyChange(EntryPath(path, i), before[i], null, ChangeKind.Removed));
     }
 
-    /// <summary>Tells whether the value is an array of rank two or more.</summary>
-    private static bool IsMultiDimensional(object value) => value is Array { Rank: > 1 };
+    /// <summary>Gets the sequence as a list, enumerating it once when it is not one.</summary>
+    private static IList AsList(IEnumerable sequence) => sequence as IList ?? sequence.Cast<object?>().ToList();
 
     /// <summary>Compares same-shape arrays element by element at <c>Member[i,j]</c>; others are one change.</summary>
-    private static void CompareMultiDimensionalArrays(object before, object after, string path, DiffRun run)
+    private static void CompareMultiDimensionalArrays(Array before, Array after, string path, DiffRun run)
     {
-        if (before is Array beforeArray && after is Array afterArray && HaveSameShape(beforeArray, afterArray))
-            CompareArrayElements(beforeArray, afterArray, path, run);
+        if (HaveSameShape(before, after))
+            CompareArrayElements(before, after, path, run);
         else
             run.Changes.Add(new PropertyChange(path, before, after, ChangeKind.Modified));
     }
@@ -170,7 +156,7 @@ internal static class DiffEngine
         {
             afterItems.MoveNext();
             var entryPath = EntryPath(path, FormatIndices(indices));
-            CompareValue(entryPath, beforeItem, afterItems.Current, run, collectionsByProperties: false);
+            CompareValue(entryPath, beforeItem, afterItems.Current, run);
             Advance(indices, before);
         }
     }
@@ -219,7 +205,7 @@ internal static class DiffEngine
         {
             var entryPath = EntryPath(path, entry.Key);
             if (afterEntries.TryGetValue(entry.Key, out var afterValue))
-                CompareValue(entryPath, entry.Value, afterValue, run, collectionsByProperties: false);
+                CompareValue(entryPath, entry.Value, afterValue, run);
             else
                 run.Changes.Add(new PropertyChange(entryPath, entry.Value, null, ChangeKind.Removed));
         }
@@ -229,6 +215,19 @@ internal static class DiffEngine
             if (!beforeKeys.Contains(entry.Key))
                 run.Changes.Add(new PropertyChange(EntryPath(path, entry.Key), null, entry.Value, ChangeKind.Added));
         }
+    }
+
+    /// <summary>Compares two sets by <c>Equals</c> membership; an element in one only is Removed or Added.</summary>
+    private static void CompareSet(IEnumerable before, IEnumerable after, string path, DiffRun run)
+    {
+        var beforeItems = new HashSet<object?>(before.Cast<object?>());
+        var afterItems = new HashSet<object?>(after.Cast<object?>());
+
+        foreach (var item in beforeItems.Where(item => !afterItems.Contains(item)))
+            run.Changes.Add(new PropertyChange(path, item, null, ChangeKind.Removed));
+
+        foreach (var item in afterItems.Where(item => !beforeItems.Contains(item)))
+            run.Changes.Add(new PropertyChange(path, null, item, ChangeKind.Added));
     }
 
     /// <summary>Builds the path of an entry: <c>Member[0]</c> for a position, <c>Member[key]</c> for a key.</summary>
@@ -247,15 +246,6 @@ internal static class DiffEngine
         return snapshot;
     }
 
-    /// <summary>How a pair of objects is compared; the same pair compared a different way is not a cycle.</summary>
-    private enum Comparison
-    {
-        Properties,
-        MultiDimensional,
-        List,
-        Dictionary,
-    }
-
     /// <summary>The changes of one comparison and the object pairs being compared above the current value.</summary>
     private sealed class DiffRun
     {
@@ -266,9 +256,9 @@ internal static class DiffEngine
 
         /// <summary>Adds the pair to the path, unless it is already being compared the same way above.</summary>
         /// <returns>True when the pair was added; false when it is already on the path.</returns>
-        internal bool Enter(object before, object after, Comparison comparison)
+        internal bool Enter(object before, object after, CollectionKind kind)
         {
-            var pair = new ObjectPair(before, after, comparison);
+            var pair = new ObjectPair(before, after, kind);
             if (_path.Contains(pair))
                 return false;
 
@@ -281,16 +271,16 @@ internal static class DiffEngine
     }
 
     /// <summary>Two values compared as a pair; equal for the same instances compared the same way.</summary>
-    private readonly struct ObjectPair(object before, object after, Comparison comparison) : IEquatable<ObjectPair>
+    private readonly struct ObjectPair(object before, object after, CollectionKind kind) : IEquatable<ObjectPair>
     {
         private readonly object _before = before;
         private readonly object _after = after;
-        private readonly Comparison _comparison = comparison;
+        private readonly CollectionKind _kind = kind;
 
         /// <inheritdoc/>
         public bool Equals(ObjectPair other)
             => ReferenceEquals(_before, other._before)
                 && ReferenceEquals(_after, other._after)
-                && _comparison == other._comparison;
+                && _kind == other._kind;
     }
 }
