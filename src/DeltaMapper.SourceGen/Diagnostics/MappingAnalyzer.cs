@@ -19,6 +19,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
+            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs,
             Location attributeLocation,
             AttributeConfig config)
         {
@@ -61,9 +62,9 @@ namespace DeltaMapper.SourceGen.Diagnostics
                 if (suppressedNames.Contains(dstProp.Name))
                     continue;
 
-                bool hasMatch = !IsAssignmentRefused(properties, dstProp) && srcReadableProps.Any(srcProp =>
+                bool hasMatch = !properties.IsSetterInaccessible(dstProp) && srcReadableProps.Any(srcProp =>
                     string.Equals(srcProp.Name, dstProp.Name, StringComparison.OrdinalIgnoreCase) &&
-                    ValueConversion.IsAssignable(srcProp.Type, dstProp.Type));
+                    PropertyAssignment.Build(srcProp, dstProp, knownPairs) is not null);
 
                 if (!hasMatch)
                 {
@@ -138,6 +139,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
+            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs,
             AttributeConfig config)
         {
             var srcProps = properties.GetReadable(src);
@@ -182,7 +184,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
                 }
 
                 // A [MapMember] onto a member generated code cannot assign leaves that member unmapped.
-                if (IsAssignmentRefused(properties, dstProp))
+                if (properties.IsSetterInaccessible(dstProp))
                 {
                     var diagnostic = Diagnostic.Create(
                         DiagnosticDescriptors.UnmappedDestinationProperty,
@@ -194,7 +196,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
                     continue;
                 }
 
-                if (!ValueConversion.IsAssignable(srcProp.Type, dstProp.Type))
+                if (PropertyAssignment.Build(srcProp, dstProp, knownPairs) is null)
                 {
                     var diagnostic = Diagnostic.Create(
                         DiagnosticDescriptors.MapMemberTypeIncompatible,
@@ -256,11 +258,6 @@ namespace DeltaMapper.SourceGen.Diagnostics
         }
 
         // ── helpers ──────────────────────────────────────────────────────────
-
-        /// <summary>True when generated code cannot assign the property and DM001 says so.</summary>
-        /// <remarks>An init-only property is skipped without a report, as in 1.2.0.</remarks>
-        private static bool IsAssignmentRefused(MappableProperties properties, IPropertySymbol prop)
-            => !properties.CanAssign(prop) && prop.SetMethod is not { IsInitOnly: true };
 
         private static bool IsIgnored(IPropertySymbol prop)
         {

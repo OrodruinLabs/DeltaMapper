@@ -10,13 +10,21 @@ namespace DeltaMapper.SourceGen.AttributeSources
 
             namespace DeltaMapper
             {
+                /// <summary>Leaves one destination member out of the map between two types.</summary>
                 [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple = true)]
                 public sealed class IgnoreMemberAttribute : System.Attribute
                 {
+                    /// <summary>The source type of the map.</summary>
                     public System.Type SourceType { get; }
+                    /// <summary>The destination type of the map.</summary>
                     public System.Type DestinationType { get; }
+                    /// <summary>The destination member the map skips.</summary>
                     public string MemberName { get; }
 
+                    /// <summary>Creates the attribute for one destination member of a pair.</summary>
+                    /// <param name="sourceType">The source type of the map.</param>
+                    /// <param name="destinationType">The destination type of the map.</param>
+                    /// <param name="memberName">The destination member the map skips.</param>
                     public IgnoreMemberAttribute(System.Type sourceType, System.Type destinationType, string memberName)
                     {
                         SourceType = sourceType;

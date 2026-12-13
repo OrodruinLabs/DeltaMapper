@@ -28,7 +28,7 @@ namespace DeltaMapper.SourceGen
                 .ToList();
         }
 
-        /// <summary>The instance properties of the type and its bases that have a setter, of any visibility.</summary>
+        /// <summary>The accessible instance properties, bases included, that have a setter of any visibility.</summary>
         public IReadOnlyList<IPropertySymbol> GetWritable(INamedTypeSymbol type)
         {
             var seenNames = new HashSet<string>(StringComparer.Ordinal);
@@ -40,6 +40,11 @@ namespace DeltaMapper.SourceGen
         /// <summary>True when generated code can assign the property: an accessible, non-init-only setter.</summary>
         public bool CanAssign(IPropertySymbol property)
             => property.SetMethod is { IsInitOnly: false } setter && IsAccessible(setter);
+
+        /// <summary>True when the property has a setter, not init-only, that the profile class cannot reach.</summary>
+        /// <remarks>An init-only property is skipped without a report, as in 1.2.0.</remarks>
+        public bool IsSetterInaccessible(IPropertySymbol property)
+            => property.SetMethod is { IsInitOnly: false } setter && !IsAccessible(setter);
 
         private IEnumerable<IPropertySymbol> VisibleProperties(INamedTypeSymbol type)
             => DeclaringTypes(type)

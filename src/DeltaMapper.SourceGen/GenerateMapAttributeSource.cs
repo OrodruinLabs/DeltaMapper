@@ -10,12 +10,18 @@ namespace DeltaMapper.SourceGen
 
             namespace DeltaMapper
             {
+                /// <summary>Marks a profile class to generate the map from one type to another.</summary>
                 [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple = true)]
                 public sealed class GenerateMapAttribute : System.Attribute
                 {
+                    /// <summary>The type the map reads from.</summary>
                     public System.Type Source { get; }
+                    /// <summary>The type the map writes to.</summary>
                     public System.Type Destination { get; }
 
+                    /// <summary>Creates the attribute for one source and destination pair.</summary>
+                    /// <param name="source">The type the map reads from.</param>
+                    /// <param name="destination">The type the map writes to.</param>
                     public GenerateMapAttribute(System.Type source, System.Type destination)
                     {
                         Source = source;

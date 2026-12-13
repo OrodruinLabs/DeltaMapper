@@ -10,14 +10,24 @@ namespace DeltaMapper.SourceGen.AttributeSources
 
             namespace DeltaMapper
             {
+                /// <summary>Maps a destination member from a source member with another name.</summary>
                 [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple = true)]
                 public sealed class MapMemberAttribute : System.Attribute
                 {
+                    /// <summary>The source type of the map.</summary>
                     public System.Type SourceType { get; }
+                    /// <summary>The destination type of the map.</summary>
                     public System.Type DestinationType { get; }
+                    /// <summary>The destination member the map sets.</summary>
                     public string DestinationMember { get; }
+                    /// <summary>The source member the map reads.</summary>
                     public string SourceMember { get; }
 
+                    /// <summary>Creates the attribute for one destination member of a pair.</summary>
+                    /// <param name="sourceType">The source type of the map.</param>
+                    /// <param name="destinationType">The destination type of the map.</param>
+                    /// <param name="destinationMember">The destination member the map sets.</param>
+                    /// <param name="sourceMember">The source member the map reads.</param>
                     public MapMemberAttribute(System.Type sourceType, System.Type destinationType, string destinationMember, string sourceMember)
                     {
                         SourceType = sourceType;

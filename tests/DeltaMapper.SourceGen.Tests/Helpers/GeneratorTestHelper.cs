@@ -60,6 +60,26 @@ public static class GeneratorTestHelper
         return (driver.GetRunResult(), outputCompilation);
     }
 
+    /// <summary>Compiles the source with the generator under the parse options and returns every diagnostic.</summary>
+    /// <remarks>Parse options reach the generated trees too, so a documentation mode applies to them.</remarks>
+    public static IReadOnlyList<Diagnostic> CompileDiagnostics(string source, CSharpParseOptions parseOptions)
+    {
+        var compilation = CSharpCompilation.Create(
+            "TestAssembly",
+            [CSharpSyntaxTree.ParseText(source, parseOptions)],
+            BuildReferences(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            [new MapperGenerator().AsSourceGenerator()], parseOptions: parseOptions);
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out _);
+        return outputCompilation.GetDiagnostics();
+    }
+
+    /// <summary>True when the diagnostic is located in a file the generator emitted.</summary>
+    public static bool IsInGeneratedCode(this Diagnostic diagnostic)
+        => diagnostic.Location.SourceTree?.FilePath.EndsWith(".g.cs", StringComparison.Ordinal) == true;
+
     /// <summary>Runs the generator, requires the output to compile, and loads the result in its own context.</summary>
     public static Assembly CompileAndLoad(string source)
     {

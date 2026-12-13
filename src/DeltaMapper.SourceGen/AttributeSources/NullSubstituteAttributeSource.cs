@@ -10,14 +10,24 @@ namespace DeltaMapper.SourceGen.AttributeSources
 
             namespace DeltaMapper
             {
+                /// <summary>Gives a destination member a fixed value when its source member is null.</summary>
                 [System.AttributeUsage(System.AttributeTargets.Class, AllowMultiple = true)]
                 public sealed class NullSubstituteAttribute : System.Attribute
                 {
+                    /// <summary>The source type of the map.</summary>
                     public System.Type SourceType { get; }
+                    /// <summary>The destination type of the map.</summary>
                     public System.Type DestinationType { get; }
+                    /// <summary>The destination member that takes the value.</summary>
                     public string MemberName { get; }
+                    /// <summary>The value used when the source member is null.</summary>
                     public object Value { get; }
 
+                    /// <summary>Creates the attribute for one destination member of a pair.</summary>
+                    /// <param name="sourceType">The source type of the map.</param>
+                    /// <param name="destinationType">The destination type of the map.</param>
+                    /// <param name="memberName">The destination member that takes the value.</param>
+                    /// <param name="value">The value used when the source member is null.</param>
                     public NullSubstituteAttribute(System.Type sourceType, System.Type destinationType, string memberName, object value)
                     {
                         SourceType = sourceType;

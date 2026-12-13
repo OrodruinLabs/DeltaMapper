@@ -145,21 +145,22 @@ namespace DeltaMapper.SourceGen
                     validMappings.Add((pair.Value.Src, pair.Value.Dst, location));
             }
 
+            // The pairs of this profile class: nested and element mapping, and DM001 and DM004, read this one list.
+            var pairs = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst)>(validMappings.Count);
+            foreach (var (src, dst, _) in validMappings)
+                pairs.Add((src, dst));
+
             // Report DM001 for valid pairs only (invalid ones already have DM002), plus DM003 and DM004 for companions.
             foreach (var (src, dst, location) in validMappings)
             {
-                MappingAnalyzer.ReportUnmappedProperties(context, properties, src, dst, location, info.Config);
+                MappingAnalyzer.ReportUnmappedProperties(context, properties, src, dst, pairs, location, info.Config);
                 MappingAnalyzer.ReportInvalidIgnoreMembers(context, properties, src, dst, info.Config);
-                MappingAnalyzer.ReportIncompatibleMapMembers(context, properties, src, dst, info.Config);
+                MappingAnalyzer.ReportIncompatibleMapMembers(context, properties, src, dst, pairs, info.Config);
             }
 
             if (validMappings.Count == 0) return;
 
             // Emit one map-method file per (src, dst) pair.
-            var pairs = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst)>(validMappings.Count);
-            foreach (var (src, dst, _) in validMappings)
-                pairs.Add((src, dst));
-
             foreach (var (src, dst) in pairs)
             {
                 var source = EmitHelper.EmitMapMethod(info.ProfileClass, properties, src, dst, pairs, info.Config);

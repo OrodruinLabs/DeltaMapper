@@ -10,9 +10,6 @@ namespace DeltaMapper.SourceGen
         private const string IgnoreAttributeShortName = "Ignore";
         private const string IgnoreAttributeAltName = "DeltaMapperIgnore";
 
-        /// <summary>The <c>{Src}_To_{Dst}</c> name that keys a pair's methods and generated files.</summary>
-        private static string PairName(INamedTypeSymbol src, INamedTypeSymbol dst) => $"{src.Name}_To_{dst.Name}";
-
         // ── map method emission ──────────────────────────────────────────────
 
         /// <summary>Emits the partial-class map method for one pair; knownPairs enables nested mapping.</summary>
@@ -31,7 +28,7 @@ namespace DeltaMapper.SourceGen
 
             var srcFullName = src.ToDisplayString();
             var dstFullName = dst.ToDisplayString();
-            var methodName = $"Map_{PairName(src, dst)}";
+            var methodName = $"Map_{PairNames.For(src, dst)}";
 
             var pairs = knownPairs ?? Array.Empty<(INamedTypeSymbol, INamedTypeSymbol)>();
             var assignmentLines = BuildAssignmentLines(properties, src, dst, pairs, attrConfig);
@@ -71,7 +68,7 @@ using System.Linq;
 
             var srcFullName = src.ToDisplayString();
             var dstFullName = dst.ToDisplayString();
-            var methodName = $"Create_{PairName(src, dst)}";
+            var methodName = $"Create_{PairNames.For(src, dst)}";
 
             var pairs = knownPairs ?? Array.Empty<(INamedTypeSymbol, INamedTypeSymbol)>();
 
@@ -97,7 +94,7 @@ using System.Linq;
 {indent}        {initLines}
 {indent}    }};
 
-{BuildPublicMapMethod(indent, publicName, methodName, srcFullName, dstFullName)}
+{BuildPublicMapMethod(indent, publicName, methodName, src, dst)}
 {indent}}}{nsClose}
 ";
             }
@@ -116,23 +113,29 @@ using System.Linq;
 {indent}        return dst;
 {indent}    }}
 
-{BuildPublicMapMethod(indent, publicName, methodName, srcFullName, dstFullName)}
+{BuildPublicMapMethod(indent, publicName, methodName, src, dst)}
 {indent}}}{nsClose}
 ";
         }
 
         /// <summary>Builds the public entry point that calls the private map method, with its one-line doc.</summary>
+        /// <remarks>The doc names the types by documentation ID: a cref cannot spell a constructed generic.</remarks>
         private static string BuildPublicMapMethod(
             string indent,
             string publicName,
             string methodName,
-            string srcFullName,
-            string dstFullName) => $@"{indent}    /// <summary>Maps <see cref=""{srcFullName}""/> to <see cref=""{dstFullName}""/> by direct assignment, without <c>IMapper</c> dispatch.</summary>
+            INamedTypeSymbol src,
+            INamedTypeSymbol dst)
+        {
+            var srcFullName = src.ToDisplayString();
+            var dstFullName = dst.ToDisplayString();
+            return $@"{indent}    /// <summary>Maps <see cref=""{src.GetDocumentationCommentId()}""/> to <see cref=""{dst.GetDocumentationCommentId()}""/> by direct assignment, without <c>IMapper</c> dispatch.</summary>
 {indent}    public static {dstFullName} {publicName}({srcFullName} src)
 {indent}    {{
 {indent}        System.ArgumentNullException.ThrowIfNull(src);
 {indent}        return {methodName}(src);
 {indent}    }}";
+        }
 
         /// <summary>Builds initializer lines for simple flat types; null if a property needs control flow.</summary>
         /// <remarks>attrConfig supplies the [IgnoreMember], [NullSubstitute] and [MapMember] overrides.</remarks>
@@ -188,9 +191,9 @@ using System.Linq;
                         return null;
 
                     bool isNullableVt = ValueConversion.IsNullable(dstProp.Type);
-                    if (!isNullableVt && dstProp.Type is INamedTypeSymbol complexNs && IsComplexType(complexNs))
+                    if (!isNullableVt && dstProp.Type is INamedTypeSymbol complexNs && TypeShapes.IsComplexType(complexNs))
                         return null;
-                    if (dstProp.Type is INamedTypeSymbol namedNs && IsListType(namedNs))
+                    if (dstProp.Type is INamedTypeSymbol namedNs && TypeShapes.IsListType(namedNs))
                         return null;
                     if (dstProp.Type is IArrayTypeSymbol)
                         return null;
@@ -208,10 +211,10 @@ using System.Linq;
                 if (!SymbolEqualityComparer.Default.Equals(srcProp.Type, dstProp.Type))
                     return null; // Not simple -- fall back to two-step
 
-                if (dstProp.Type is INamedTypeSymbol complex && IsComplexType(complex))
+                if (dstProp.Type is INamedTypeSymbol complex && TypeShapes.IsComplexType(complex))
                     return null; // Nested type -- needs control flow
 
-                if (dstProp.Type is INamedTypeSymbol named && IsListType(named))
+                if (dstProp.Type is INamedTypeSymbol named && TypeShapes.IsListType(named))
                     return null; // Collection -- needs control flow
 
                 if (dstProp.Type is IArrayTypeSymbol)
@@ -229,7 +232,7 @@ using System.Linq;
         /// <summary>Returns the hint name for the factory method file.</summary>
         public static string BuildFactoryFileName(INamedTypeSymbol profileClass, INamedTypeSymbol src, INamedTypeSymbol dst)
         {
-            return $"{profileClass.Name}.{PairName(src, dst)}.Factory.g.cs";
+            return $"{profileClass.Name}.{PairNames.For(src, dst)}.Factory.g.cs";
         }
 
         /// <summary>Emits the [ModuleInitializer] file that registers a profile class's maps.</summary>
@@ -251,8 +254,8 @@ using System.Linq;
             {
                 var srcFull = src.ToDisplayString();
                 var dstFull = dst.ToDisplayString();
-                var mapMethod = $"Map_{PairName(src, dst)}";
-                var factoryMethod = $"Create_{PairName(src, dst)}";
+                var mapMethod = $"Map_{PairNames.For(src, dst)}";
+                var factoryMethod = $"Create_{PairNames.For(src, dst)}";
                 sb.AppendLine(
                     $"{indent}        DeltaMapper.Runtime.GeneratedMapRegistry.Register<{srcFull}, {dstFull}>" +
                     $"(static (src, dst) => {mapMethod}(src, dst));");
@@ -287,7 +290,7 @@ using System.Linq;
 
         public static string BuildFileName(INamedTypeSymbol profileClass, INamedTypeSymbol src, INamedTypeSymbol dst)
         {
-            return $"{profileClass.Name}.{PairName(src, dst)}.g.cs";
+            return $"{profileClass.Name}.{PairNames.For(src, dst)}.g.cs";
         }
 
         // ── assignment building ──────────────────────────────────────────────
@@ -346,7 +349,7 @@ using System.Linq;
                     bool isNullableValueType = ValueConversion.IsNullable(dstProp.Type);
                     bool isComplexNonNullable = !isNullableValueType
                         && dstProp.Type is INamedTypeSymbol ntComplex
-                        && IsComplexType(ntComplex);
+                        && TypeShapes.IsComplexType(ntComplex);
 
                     // ?? requires the left operand to be nullable (reference type or Nullable<T>).
                     bool srcIsNullable = srcProp.Type.IsReferenceType || isNullableValueType;
@@ -354,7 +357,7 @@ using System.Linq;
                     if (srcIsNullable
                         && SymbolEqualityComparer.Default.Equals(srcProp.Type, dstProp.Type)
                         && !isComplexNonNullable
-                        && !(dstProp.Type is INamedTypeSymbol ntList && IsListType(ntList))
+                        && !(dstProp.Type is INamedTypeSymbol ntList && TypeShapes.IsListType(ntList))
                         && !(dstProp.Type is IArrayTypeSymbol))
                     {
                         var defaultLiteral = FormatConstantLiteral(nullSub.Value);
@@ -363,7 +366,7 @@ using System.Linq;
                     }
                 }
 
-                var line = BuildPropertyAssignment(srcProp, dstProp, knownPairs);
+                var line = PropertyAssignment.Build(srcProp.Symbol, dstProp.Symbol, knownPairs);
                 if (line is not null)
                     lines.Add(line);
             }
@@ -371,137 +374,6 @@ using System.Linq;
             return lines.Count == 0
                 ? "// no matched properties"
                 : string.Join("\n            ", lines);
-        }
-
-        private static string? BuildPropertyAssignment(
-            (string Name, ITypeSymbol Type, IPropertySymbol Symbol) srcProp,
-            (string Name, ITypeSymbol Type, IPropertySymbol Symbol) dstProp,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> knownPairs)
-        {
-            var dstType = dstProp.Type;
-            var srcName = srcProp.Name;
-            var dstName = dstProp.Name;
-
-            // ── array type ───────────────────────────────────────────────────
-            if (dstType is IArrayTypeSymbol dstArray)
-            {
-                ITypeSymbol? srcElement;
-                if (srcProp.Type is IArrayTypeSymbol srcArr)
-                    srcElement = srcArr.ElementType;
-                else
-                    srcElement = GetCollectionElementType(srcProp.Type as INamedTypeSymbol);
-
-                if (srcElement is null)
-                    return null;
-
-                var dstElement = dstArray.ElementType;
-
-                if (SymbolEqualityComparer.Default.Equals(srcElement, dstElement))
-                {
-                    // primitive/string elements -- direct .ToArray()
-                    return $"dst.{dstName} = src.{srcName}?.ToArray();";
-                }
-
-                // complex element -- check if nested pair exists
-                if (dstElement is INamedTypeSymbol dstElemNamedArr &&
-                    srcElement is INamedTypeSymbol srcElemNamedArr &&
-                    FindPair(knownPairs, srcElemNamedArr, dstElemNamedArr) is { } nestedPairArr)
-                {
-                    return $"dst.{dstName} = src.{srcName}?.Select({BuildElementMapper(srcElemNamedArr, nestedPairArr)}).ToArray();";
-                }
-
-                return null;
-            }
-
-            // ── List<T> type ─────────────────────────────────────────────────
-            if (dstType is INamedTypeSymbol dstListNamed && IsListType(dstListNamed))
-            {
-                var dstElement = dstListNamed.TypeArguments.Length == 1
-                    ? dstListNamed.TypeArguments[0]
-                    : null;
-                if (dstElement is null) return null;
-
-                ITypeSymbol? srcElement = GetCollectionElementType(srcProp.Type as INamedTypeSymbol);
-                if (srcElement is null && srcProp.Type is IArrayTypeSymbol srcArrT)
-                    srcElement = srcArrT.ElementType;
-
-                if (srcElement is null) return null;
-
-                if (SymbolEqualityComparer.Default.Equals(srcElement, dstElement))
-                {
-                    return $"dst.{dstName} = src.{srcName}?.ToList();";
-                }
-
-                if (dstElement is INamedTypeSymbol dstElemNamedList &&
-                    srcElement is INamedTypeSymbol srcElemNamedList &&
-                    FindPair(knownPairs, srcElemNamedList, dstElemNamedList) is { } nestedPairList)
-                {
-                    return $"dst.{dstName} = src.{srcName}?.Select({BuildElementMapper(srcElemNamedList, nestedPairList)}).ToList();";
-                }
-
-                return null;
-            }
-
-            // ── nested complex type ──────────────────────────────────────────
-            if (dstType is INamedTypeSymbol dstComplex && IsComplexType(dstComplex))
-            {
-                if (srcProp.Type is INamedTypeSymbol srcComplex &&
-                    FindPair(knownPairs, srcComplex, dstComplex) is { } nestedPair)
-                {
-                    return BuildNestedAssignment(srcName, dstName, srcComplex, nestedPair);
-                }
-
-                // No known pair: a same-type class member is copied when set; a value type copies below.
-                if (dstComplex.IsReferenceType && ValueConversion.IsAssignable(srcProp.Type, dstType))
-                    return $"{NotNullGuard(srcName, srcProp.Type)}dst.{dstName} = src.{srcName};";
-            }
-
-            // ── same-type assignment, or a conversion Map makes between value types ──
-            if (ValueConversion.IsAssignable(srcProp.Type, dstType))
-                return $"dst.{dstName} = {ValueConversion.Read($"src.{srcName}", srcProp.Type, dstType)};";
-
-            return null; // type mismatch
-        }
-
-        /// <summary>The prefix that runs a member assignment only for a non-null reference source.</summary>
-        private static string NotNullGuard(string srcName, ITypeSymbol srcType)
-            => srcType.IsReferenceType ? $"if (src.{srcName} is not null) " : "";
-
-        /// <summary>Maps a nested member; a null source leaves the destination member as it is.</summary>
-        /// <remarks>A struct destination is built by its factory: a struct passed to a map method is a copy.</remarks>
-        private static string BuildNestedAssignment(
-            string srcName,
-            string dstName,
-            INamedTypeSymbol srcType,
-            (INamedTypeSymbol Src, INamedTypeSymbol Dst) nestedPair)
-        {
-            var guard = NotNullGuard(srcName, srcType);
-            var pairName = PairName(nestedPair.Src, nestedPair.Dst);
-
-            if (nestedPair.Dst.IsValueType)
-                return $"{guard}dst.{dstName} = Create_{pairName}(src.{srcName});";
-
-            var dstFull = nestedPair.Dst.ToDisplayString();
-            return $"{guard}{{ dst.{dstName} = new {dstFull}(); Map_{pairName}(src.{srcName}, dst.{dstName}); }}";
-        }
-
-        /// <summary>The lambda that maps one collection element; a null class element stays null or default.</summary>
-        /// <remarks>A struct destination is built by its factory: a struct passed to a map method is a copy.</remarks>
-        private static string BuildElementMapper(
-            INamedTypeSymbol srcElement,
-            (INamedTypeSymbol Src, INamedTypeSymbol Dst) nestedPair)
-        {
-            var pairName = PairName(nestedPair.Src, nestedPair.Dst);
-
-            if (nestedPair.Dst.IsValueType)
-            {
-                var create = $"Create_{pairName}(x)";
-                return srcElement.IsReferenceType ? $"x => x is null ? default : {create}" : $"x => {create}";
-            }
-
-            var nullGuard = srcElement.IsReferenceType ? "if (x is null) return null!; " : "";
-            var dstFull = nestedPair.Dst.ToDisplayString();
-            return $"x => {{ {nullGuard}var mapped = new {dstFull}(); Map_{pairName}(x, mapped); return mapped; }}";
         }
 
         // ── attribute config helpers ─────────────────────────────────────────
@@ -618,45 +490,6 @@ using System.Linq;
                        fullName == "DeltaMapper.IgnoreAttribute" ||
                        fullName == "DeltaMapper.DeltaMapperIgnoreAttribute";
             });
-        }
-
-        private static bool IsListType(INamedTypeSymbol type)
-        {
-            if (!type.IsGenericType) return false;
-            var fullName = type.ConstructedFrom.ToDisplayString();
-            return fullName == "System.Collections.Generic.List<T>" ||
-                   fullName == "System.Collections.Generic.IList<T>" ||
-                   fullName == "System.Collections.Generic.IEnumerable<T>" ||
-                   fullName == "System.Collections.Generic.ICollection<T>" ||
-                   fullName == "System.Collections.Generic.IReadOnlyList<T>";
-        }
-
-        private static bool IsComplexType(INamedTypeSymbol type)
-        {
-            if (type.SpecialType != SpecialType.None) return false; // primitives, string, etc.
-            if (IsListType(type)) return false;
-            if (type.TypeKind == TypeKind.Enum) return false;
-            if (ValueConversion.IsNullable(type)) return false;
-            return type.TypeKind == TypeKind.Class || type.TypeKind == TypeKind.Struct;
-        }
-
-        private static ITypeSymbol? GetCollectionElementType(INamedTypeSymbol? type)
-        {
-            if (type is null || !type.IsGenericType) return null;
-            return type.TypeArguments.Length == 1 ? type.TypeArguments[0] : null;
-        }
-
-        private static (INamedTypeSymbol Src, INamedTypeSymbol Dst)?
-            FindPair(IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> pairs,
-                     INamedTypeSymbol src, INamedTypeSymbol dst)
-        {
-            foreach (var pair in pairs)
-            {
-                if (SymbolEqualityComparer.Default.Equals(pair.Src, src) &&
-                    SymbolEqualityComparer.Default.Equals(pair.Dst, dst))
-                    return pair;
-            }
-            return null;
         }
 
         // ── property readers ─────────────────────────────────────────────────

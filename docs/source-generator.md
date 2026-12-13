@@ -125,7 +125,7 @@ public partial class AppMappingProfile { }
 
 | Code | Severity | Description |
 |---|---|---|
-| DM001 | Warning | Unmapped destination property: no matching readable source property, or a setter generated code cannot call (for example `private set`) |
+| DM001 | Warning | Unmapped destination property: no matching readable source property, or a setter generated code cannot call (for example `private set`). A nested or collection member counts as matched only when its pair is registered in the same profile class |
 | DM002 | Error | Type argument could not be resolved |
 | DM003 | Warning | Attribute references a property that does not exist on the declared type |
 | DM004 | Warning | `[MapMember]` source and destination property types are incompatible |
