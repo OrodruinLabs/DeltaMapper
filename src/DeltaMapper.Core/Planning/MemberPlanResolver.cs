@@ -15,6 +15,11 @@ internal static class MemberPlanResolver
         return resolver.Resolve();
     }
 
+    /// <summary>The first source a member binds to, with the conversion Map and ProjectTo apply to it.</summary>
+    private sealed record BoundSource(
+        MemberMapKind Kind, SourcePath Path, ConversionKind Conversion, ConversionKind Projection,
+        Type? SourceElement, Type? DestinationElement);
+
     private sealed class Resolver(
         TypeMapConfiguration typeMap,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters)
@@ -181,51 +186,14 @@ internal static class MemberPlanResolver
                 }
 
                 if (configuration.HasNullSubstitute)
-                {
-                    // The source of the value to substitute: the own property, else an included member's.
-                    var substituteSource = FindProperty(_srcProperties, name) is { } ownSource
-                        ? new SourcePath([ownSource])
-                        : IncludedProperty(name);
-                    return Make(MemberMapKind.NullSubstitute, substituteSource);
-                }
+                    return Make(MemberMapKind.NullSubstitute, SubstituteSource(name, type));
             }
 
-            // 2. The source's own property of the same name
-            var own = FindProperty(_srcProperties, name);
-            if (own != null)
-            {
-                var conversion = Classify(own.PropertyType, type, out var projection, out var se, out var de);
-                return Make(MemberMapKind.SourceMember, new SourcePath([own]), conversion,
-                    sourceElement: se, destinationElement: de, projection: projection);
-            }
-
-            // 3. Flattening from the source's own members
-            var flattened = FindFlattenedPath(_srcType, name);
-            if (flattened != null)
-            {
-                var path = new SourcePath(flattened);
-                var conversion = CanAssignFlattenedLeaf(path.LeafType, type)
-                    ? ConversionKind.Direct
-                    : ConversionKind.Incompatible;
-                return Make(MemberMapKind.Flattened, path, conversion);
-            }
-
-            // 4. An included member's property of the same name, in IncludeMembers order
-            if (IncludedProperty(name) is { } included)
-            {
-                var conversion = Classify(included.LeafType, type, out var projection, out var se, out var de);
-                return Make(MemberMapKind.IncludedMember, included, conversion,
-                    sourceElement: se, destinationElement: de, projection: projection);
-            }
-
-            // 5. Flattening through an included member, in IncludeMembers order
-            if (IncludedFlattenedPath(name) is { } includedPath)
-            {
-                var conversion = CanAssignFlattenedLeaf(includedPath.LeafType, type)
-                    ? ConversionKind.Direct
-                    : ConversionKind.Incompatible;
-                return Make(MemberMapKind.IncludedMember, includedPath, conversion);
-            }
+            // 2-5. Own property, flattening, an included member's property, flattening through it
+            if (FindSource(name, type) is { } source)
+                return Make(source.Kind, source.Path, source.Conversion,
+                    sourceElement: source.SourceElement, destinationElement: source.DestinationElement,
+                    projection: source.Projection);
 
             // 6. Unflattening from the source's own members
             if (CanUnflatten(type) && Unflatten(name, type) is { Count: > 0 } parts)
@@ -234,6 +202,45 @@ internal static class MemberPlanResolver
             // 7. Nothing feeds this member
             return Make(MemberMapKind.Unmapped);
         }
+
+        /// <summary>The first source of a member: own, flattened, included, then included-flattened.</summary>
+        private BoundSource? FindSource(string name, Type type)
+        {
+            if (FindProperty(_srcProperties, name) is { } own)
+                return Bind(MemberMapKind.SourceMember, new SourcePath([own]), type);
+
+            if (FindFlattenedPath(_srcType, name) is { } flattened)
+                return BindFlattened(MemberMapKind.Flattened, new SourcePath(flattened), type);
+
+            if (IncludedProperty(name) is { } included)
+                return Bind(MemberMapKind.IncludedMember, included, type);
+
+            return IncludedFlattenedPath(name) is { } includedPath
+                ? BindFlattened(MemberMapKind.IncludedMember, includedPath, type)
+                : null;
+        }
+
+        private BoundSource Bind(MemberMapKind kind, SourcePath path, Type type)
+        {
+            var conversion = Classify(path.LeafType, type, out var projection, out var sourceElement, out var destinationElement);
+            return new BoundSource(kind, path, conversion, projection, sourceElement, destinationElement);
+        }
+
+        private static BoundSource BindFlattened(MemberMapKind kind, SourcePath path, Type type)
+        {
+            var conversion = CanAssignFlattenedLeaf(path.LeafType, type) ? ConversionKind.Direct : ConversionKind.Incompatible;
+            return new BoundSource(kind, path, conversion, conversion, null, null);
+        }
+
+        /// <summary>The source a NullSubstitute reads; none for a flattened leaf that cannot be the member.</summary>
+        /// <remarks>An own or included property keeps its 1.3.1 binding; its value may still convert.</remarks>
+        private SourcePath? SubstituteSource(string name, Type type)
+            => FindSource(name, type) is { } source && !IsUnusableFlattenedLeaf(source, type) ? source.Path : null;
+
+        /// <summary>Numeric widening is allowed: the substitute widens the value, as for an own property.</summary>
+        private static bool IsUnusableFlattenedLeaf(BoundSource source, Type type)
+            => source.Path.IsFlattened && source.Conversion == ConversionKind.Incompatible
+               && !IsNumericWidening(source.Path.LeafType, type);
 
         private SourcePath? IncludedProperty(string name)
             => _included.Select(i => PropertyPathIn(i.Member, i.Properties, name)).FirstOrDefault(path => path != null);

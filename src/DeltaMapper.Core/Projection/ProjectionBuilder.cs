@@ -201,11 +201,12 @@ internal static class ProjectionBuilder
             return Expression.Condition(isPresent, cast, Expression.Default(member.Type));
         }
 
+        /// <summary>A flattened source gives the substitute only, as 1.3.1 did: its path has no null guard.</summary>
         private static Expression NullSubstitute(TypeMapPlan plan, MemberPlan member, Expression source)
         {
             var substituteValue = member.Configuration!.NullSubstituteValue;
             var nullIntoValueMember = substituteValue == null && IsNonNullableValueType(member.Type);
-            if (member.Source == null)
+            if (member.Source is null or { IsFlattened: true })
                 return nullIntoValueMember
                     ? Expression.Default(member.Type)
                     : SubstituteAs(substituteValue, member.Type);
