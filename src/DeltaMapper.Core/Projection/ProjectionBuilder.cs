@@ -115,7 +115,7 @@ internal static class ProjectionBuilder
                 }
 
                 case MemberMapKind.NullSubstitute:
-                    return NullSubstitute(member, source);
+                    return NullSubstitute(plan, member, source);
 
                 case MemberMapKind.Unflattened:
                 {
@@ -171,13 +171,16 @@ internal static class ProjectionBuilder
             if (CastDefaultingNull(member, access) is { } cast)
                 return cast;
 
-            if (member.ProjectionConversion == ConversionKind.TypeConverter)
-                throw Refusal(plan, member,
-                    $"is converted by a type converter ({Name(sourceType)} to {Name(member.Type)}), " +
-                    "which cannot run inside a query. Use MapFrom with an expression, or map in memory.");
-
-            throw Refusal(plan, member, $"has no conversion from {Name(sourceType)} to {Name(member.Type)}.");
+            throw NoConversion(plan, member, sourceType);
         }
+
+        /// <summary>The refusal for a pair a projection cannot convert; names a covering type converter.</summary>
+        private static DeltaMapperException NoConversion(TypeMapPlan plan, MemberPlan member, Type sourceType)
+            => member.ProjectionConversion == ConversionKind.TypeConverter
+                ? Refusal(plan, member,
+                    $"is converted by a type converter ({Name(sourceType)} to {Name(member.Type)}), " +
+                    "which cannot run inside a query. Use MapFrom with an expression, or map in memory.")
+                : Refusal(plan, member, $"has no conversion from {Name(sourceType)} to {Name(member.Type)}.");
 
         /// <summary>Casts to the member's type; a null direct nullable leaf into a struct gives default.</summary>
         /// <remarks>The cast sits under a null test, which EF cannot strip; a flattened path fails on a null.</remarks>
@@ -198,16 +201,22 @@ internal static class ProjectionBuilder
             return Expression.Condition(isPresent, cast, Expression.Default(member.Type));
         }
 
-        private static Expression NullSubstitute(MemberPlan member, Expression source)
+        private static Expression NullSubstitute(TypeMapPlan plan, MemberPlan member, Expression source)
         {
             var substituteValue = member.Configuration!.NullSubstituteValue;
+            var nullIntoValueMember = substituteValue == null && IsNonNullableValueType(member.Type);
             if (member.Source == null)
-                return Expression.Constant(substituteValue, member.Type);
+                return nullIntoValueMember
+                    ? Expression.Default(member.Type)
+                    : Expression.Constant(substituteValue, member.Type);
 
             var access = Access(source, member.Source);
             // Coalesce only makes sense when the source can actually be null.
             if (IsNonNullableValueType(access.Type))
                 return access;
+
+            if (nullIntoValueMember)
+                return CastDefaultingNull(member, access) ?? throw NoConversion(plan, member, access.Type);
 
             var substitute = Expression.Constant(substituteValue, access.Type);
             return Expression.Coalesce(access, substitute);

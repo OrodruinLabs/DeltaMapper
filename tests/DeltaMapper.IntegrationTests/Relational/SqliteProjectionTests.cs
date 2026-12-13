@@ -69,6 +69,48 @@ public class SqliteProjectionTests : IDisposable
         ranks.Should().Equal(0, 5);
     }
 
+    public record SubstitutedRankRec(int Id, int Rank);
+    public record SubstitutedWideRankRec(int Id, long Rank);
+    public record SubstitutedExtraRec(int Id, int Extra);
+
+    private sealed class NullSubstituteNullProfile : Profile
+    {
+        public NullSubstituteNullProfile()
+        {
+            // Null is passed on purpose: the substitute is a null value.
+            CreateMap<ROrder, SubstitutedRankRec>().ForMember(d => d.Rank, o => o.NullSubstitute(null!));
+            CreateMap<ROrder, SubstitutedWideRankRec>().ForMember(d => d.Rank, o => o.NullSubstitute(null!));
+            CreateMap<ROrder, SubstitutedExtraRec>().ForMember(d => d.Extra, o => o.NullSubstitute(null!));
+        }
+    }
+
+    private static readonly MapperConfiguration NullSubstituteNullConfig =
+        MapperConfiguration.Create(cfg => cfg.AddProfile<NullSubstituteNullProfile>());
+
+    [Fact]
+    public void NullSubstituteNull_NullableToValue_GivesDefaultRow()
+    {
+        var ranks = _db.Orders.ProjectTo<ROrder, SubstitutedRankRec>(NullSubstituteNullConfig).OrderBy(d => d.Id).Select(d => d.Rank).ToList();
+
+        ranks.Should().Equal(0, 5);
+    }
+
+    [Fact]
+    public void NullSubstituteNull_NullableToWiderValue_GivesDefaultRow()
+    {
+        var ranks = _db.Orders.ProjectTo<ROrder, SubstitutedWideRankRec>(NullSubstituteNullConfig).OrderBy(d => d.Id).Select(d => d.Rank).ToList();
+
+        ranks.Should().Equal(0L, 5L);
+    }
+
+    [Fact]
+    public void NullSubstituteNull_MemberWithNoSource_GivesDefaultOnEveryRow()
+    {
+        var extras = _db.Orders.ProjectTo<ROrder, SubstitutedExtraRec>(NullSubstituteNullConfig).OrderBy(d => d.Id).Select(d => d.Extra).ToList();
+
+        extras.Should().Equal(0, 0);
+    }
+
     [Fact]
     public void NullableToWiderOrNarrowerValueType_Results()
     {
