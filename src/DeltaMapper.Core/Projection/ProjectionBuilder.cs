@@ -159,8 +159,8 @@ internal static class ProjectionBuilder
             }
         }
 
-        /// <summary>Unconvertible by Map: numeric and enum pairs are cast, structs with a map are nested.</summary>
-        /// <remarks>Any other pair is refused, as in 1.2.0.</remarks>
+        /// <summary>Unconvertible by Map: tries a numeric or enum cast, a struct nest, then any other cast.</summary>
+        /// <remarks>A pair none of these handles is refused, naming the type converter when one covers it.</remarks>
         private Expression? CastOrNestStruct(TypeMapPlan plan, MemberPlan member, Expression access)
         {
             var sourceType = member.SourceValueType!;
@@ -170,6 +170,9 @@ internal static class ProjectionBuilder
             if (IsComplexStruct(sourceType) && (IsComplexStruct(member.Type) || IsComplexType(member.Type))
                 && config.GetPlan(sourceType, member.Type) != null)
                 return Nested(plan, member, access, sourceType);
+
+            if (TryCast(access, member.Type) is { } cast)
+                return cast;
 
             if (member.ProjectionConversion == ConversionKind.TypeConverter)
                 throw Refusal(plan, member,
@@ -201,6 +204,10 @@ internal static class ProjectionBuilder
             var pair = (sourceType, member.Type);
             if (_visited.Contains(pair))
                 return null; // Self-referential: skipped, as in 1.2.0
+
+            // No map for the pair: 1.2.0 cast it, so an operator, a downcast or an interface member still projects.
+            if (config.GetPlan(sourceType, member.Type) == null && TryCast(access, member.Type) is { } cast)
+                return cast;
 
             var construction = ConstructPair(plan, member, pair, ConvertIfNeeded(access, sourceType));
             var typed = ConvertIfNeeded(construction, member.Type);
@@ -372,6 +379,19 @@ internal static class ProjectionBuilder
             foreach (var property in path.Properties)
                 access = Expression.Property(access, property);
             return access;
+        }
+
+        /// <summary>The cast to <paramref name="type"/>, or null when no conversion exists for the pair.</summary>
+        private static Expression? TryCast(Expression access, Type type)
+        {
+            try
+            {
+                return Expression.Convert(access, type);
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
         }
 
         private static Expression ConvertIfNeeded(Expression expression, Type type)

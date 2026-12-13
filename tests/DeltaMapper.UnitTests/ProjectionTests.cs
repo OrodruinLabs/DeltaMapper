@@ -628,16 +628,53 @@ public class ProjectionTests
     }
 
     public class TextSrc { public bool Flag { get; set; } }
-    public class TextDst { public int Flag { get; set; } }
+    public class TextDst { public decimal Flag { get; set; } }
 
     [Fact]
-    public void PairsOutsideNumericAndEnum_AreStillRefused()
+    public void PairsWithNoConversion_AreStillRefused()
     {
         var config = Config(p => p.Add<TextSrc, TextDst>());
 
         var act = () => config.GetProjection<TextSrc, TextDst>();
 
-        act.Should().Throw<DeltaMapperException>().WithMessage("*'Flag'*no conversion*Boolean*Int32*");
+        act.Should().Throw<DeltaMapperException>().WithMessage("*'Flag'*no conversion*Boolean*Decimal*");
+    }
+
+    // 1.2.0 cast these pairs, so ProjectTo keeps the cast and Map and ProjectTo can differ on them.
+    public class PrimitiveSrc
+    {
+        public bool Flag { get; set; } = true;
+        public char Letter { get; set; } = 'A';
+        public nint Handle { get; set; } = 7;
+        public int Count { get; set; } = 66;
+    }
+
+    public class PrimitiveDst
+    {
+        public int Flag { get; set; }
+        public int Letter { get; set; }
+        public int Handle { get; set; }
+        public nint Count { get; set; }
+    }
+
+    public class CodeDst { public char Count { get; set; } }
+
+    [Fact]
+    public void BoolCharAndNativeIntMembers_AreCast_AsIn120()
+    {
+        var config = Config(p => p.Add<PrimitiveSrc, PrimitiveDst>());
+
+        var projected = Project<PrimitiveSrc, PrimitiveDst>(config, new PrimitiveSrc()).Single();
+
+        (projected.Flag, projected.Letter, projected.Handle, projected.Count).Should().Be((1, 65, 7, (nint)66));
+    }
+
+    [Fact]
+    public void IntIntoChar_IsCast_AsIn120()
+    {
+        var config = Config(p => p.Add<PrimitiveSrc, CodeDst>());
+
+        Project<PrimitiveSrc, CodeDst>(config, new PrimitiveSrc()).Single().Count.Should().Be('B');
     }
 
     // ── A struct pair with a registered map projects as nested ───────────────
@@ -692,6 +729,193 @@ public class ProjectionTests
         act.Should().Throw<DeltaMapperException>().WithMessage("*'Price'*no conversion*");
     }
 
+    // ── Pairs only a cast converts (operators, downcasts) project with the cast, as in 1.2.0 ──
+
+    public class Celsius { public double Degrees { get; set; } public static explicit operator Fahrenheit(Celsius c) => new() { Degrees = c.Degrees * 9 / 5 + 32 }; }
+    public class ImplicitCelsius { public double Degrees { get; set; } public static implicit operator Fahrenheit(ImplicitCelsius c) => new() { Degrees = c.Degrees * 9 / 5 + 32 }; }
+    public class Fahrenheit { public double Degrees { get; set; } }
+
+    public struct ExplicitCents { public long Value { get; set; } public static explicit operator Euros(ExplicitCents c) => new() { Value = c.Value / 100m }; public static explicit operator int(ExplicitCents c) => (int)c.Value; }
+    public struct ImplicitCents { public long Value { get; set; } public static implicit operator Euros(ImplicitCents c) => new() { Value = c.Value / 100m }; public static implicit operator int(ImplicitCents c) => (int)c.Value; }
+    public struct Euros { public decimal Value { get; set; } }
+
+    public class ReadingSrc { public Celsius Temperature { get; set; } = new() { Degrees = 100 }; }
+    public class ImplicitReadingSrc { public ImplicitCelsius Temperature { get; set; } = new() { Degrees = 100 }; }
+    public class ReadingDst { public Fahrenheit? Temperature { get; set; } }
+
+    public class PriceExplicitSrc { public ExplicitCents Amount { get; set; } = new() { Value = 250 }; }
+    public class PriceImplicitSrc { public ImplicitCents Amount { get; set; } = new() { Value = 250 }; }
+    public class EurosDst { public Euros Amount { get; set; } }
+    public class WholeDst { public int Amount { get; set; } }
+    public class LongDst { public long Amount { get; set; } }
+
+    [Fact]
+    public void ExplicitOperator_ClassToClass_ProjectsTheOperatorResult()
+    {
+        var config = Config(p => p.Add<ReadingSrc, ReadingDst>());
+
+        Project<ReadingSrc, ReadingDst>(config, new ReadingSrc()).Single().Temperature!.Degrees.Should().Be(212);
+    }
+
+    [Fact]
+    public void ImplicitOperator_ClassToClass_ProjectsTheOperatorResult()
+    {
+        var config = Config(p => p.Add<ImplicitReadingSrc, ReadingDst>());
+
+        Project<ImplicitReadingSrc, ReadingDst>(config, new ImplicitReadingSrc()).Single().Temperature!.Degrees.Should().Be(212);
+    }
+
+    [Fact]
+    public void ExplicitOperator_StructToStruct_ProjectsTheOperatorResult()
+    {
+        var config = Config(p => p.Add<PriceExplicitSrc, EurosDst>());
+
+        Project<PriceExplicitSrc, EurosDst>(config, new PriceExplicitSrc()).Single().Amount.Value.Should().Be(2.5m);
+    }
+
+    [Fact]
+    public void ImplicitOperator_StructToStruct_ProjectsTheOperatorResult()
+    {
+        var config = Config(p => p.Add<PriceImplicitSrc, EurosDst>());
+
+        Project<PriceImplicitSrc, EurosDst>(config, new PriceImplicitSrc()).Single().Amount.Value.Should().Be(2.5m);
+    }
+
+    [Fact]
+    public void ExplicitOperator_StructToPrimitive_ProjectsTheOperatorResult()
+    {
+        var config = Config(p => p.Add<PriceExplicitSrc, WholeDst>());
+
+        Project<PriceExplicitSrc, WholeDst>(config, new PriceExplicitSrc()).Single().Amount.Should().Be(250);
+    }
+
+    [Fact]
+    public void ImplicitOperator_StructToPrimitive_ProjectsTheOperatorResult()
+    {
+        var config = Config(p => p.Add<PriceImplicitSrc, WholeDst>());
+
+        Project<PriceImplicitSrc, WholeDst>(config, new PriceImplicitSrc()).Single().Amount.Should().Be(250);
+    }
+
+    [Fact]
+    public void OperatorToAnotherNumericType_IsStillRefused()
+    {
+        var config = Config(p => p.Add<PriceImplicitSrc, LongDst>());
+
+        var act = () => config.GetProjection<PriceImplicitSrc, LongDst>();
+
+        act.Should().Throw<DeltaMapperException>().WithMessage("*'Amount'*no conversion*");
+    }
+
+    public class ReadingFromSrc { public Celsius Raw { get; set; } = new() { Degrees = 100 }; }
+
+    [Fact]
+    public void MapFrom_ReturningAnOperatorClass_ProjectsTheOperatorResult()
+    {
+        var config = Config(p => p.Add<ReadingFromSrc, ReadingDst>()
+            .ForMember(d => d.Temperature, o => o.MapFrom(s => s.Raw)));
+
+        Project<ReadingFromSrc, ReadingDst>(config, new ReadingFromSrc()).Single().Temperature!.Degrees.Should().Be(212);
+    }
+
+    public class CentsHolder { public ExplicitCents Amount { get; set; } = new() { Value = 250 }; }
+    public class FlatCentsSrc { public CentsHolder Price { get; set; } = new(); }
+    public class FlatCentsDst { public int PriceAmount { get; set; } }
+
+    [Fact]
+    public void FlattenedLeaf_WithAnOperator_ProjectsTheOperatorResult()
+    {
+        var config = Config(p => p.Add<FlatCentsSrc, FlatCentsDst>());
+
+        Project<FlatCentsSrc, FlatCentsDst>(config, new FlatCentsSrc()).Single().PriceAmount.Should().Be(250);
+    }
+
+    public class CelsiusRegisteredDst { public Fahrenheit Temperature { get; set; } = new(); }
+
+    [Fact]
+    public void RegisteredMap_WinsOverAnOperator()
+    {
+        var config = Config(p =>
+        {
+            p.Add<Celsius, Fahrenheit>().ForMember(d => d.Degrees, o => o.MapFrom(s => -1.0));
+            p.Add<ReadingSrc, CelsiusRegisteredDst>();
+        });
+
+        Project<ReadingSrc, CelsiusRegisteredDst>(config, new ReadingSrc()).Single().Temperature.Degrees.Should().Be(-1);
+    }
+
+    public interface IPet { string Name { get; } }
+    public class Pet : IPet { public string Name { get; set; } = ""; }
+    public class Dog : Pet { }
+    public class PetSrc { public Pet Companion { get; set; } = new Dog { Name = "Rex" }; }
+    public class ObjectSrc { public object Companion { get; set; } = new Dog { Name = "Rex" }; }
+    public class InterfaceSrc { public IPet Companion { get; set; } = new Dog { Name = "Rex" }; }
+    public class DogDst { public Dog? Companion { get; set; } }
+
+    [Fact]
+    public void Downcast_BaseClassToDerived_ProjectsTheSameInstance()
+    {
+        var config = Config(p => p.Add<PetSrc, DogDst>());
+        var source = new PetSrc();
+
+        Project<PetSrc, DogDst>(config, source).Single().Companion.Should().BeSameAs(source.Companion);
+    }
+
+    [Fact]
+    public void Downcast_ObjectToConcrete_ProjectsTheSameInstance()
+    {
+        var config = Config(p => p.Add<ObjectSrc, DogDst>());
+        var source = new ObjectSrc();
+
+        Project<ObjectSrc, DogDst>(config, source).Single().Companion.Should().BeSameAs(source.Companion);
+    }
+
+    [Fact]
+    public void Downcast_InterfaceToConcrete_ProjectsTheSameInstance()
+    {
+        var config = Config(p => p.Add<InterfaceSrc, DogDst>());
+        var source = new InterfaceSrc();
+
+        Project<InterfaceSrc, DogDst>(config, source).Single().Companion.Should().BeSameAs(source.Companion);
+    }
+
+    [Fact]
+    public void Downcast_OfAnInstanceThatIsOnlyTheBase_ThrowsInvalidCastWhenEnumerated()
+    {
+        var config = Config(p => p.Add<PetSrc, DogDst>());
+        var projection = config.GetProjection<PetSrc, DogDst>();
+
+        var act = () => new[] { new PetSrc { Companion = new Pet { Name = "Tom" } } }.AsQueryable().Select(projection).ToList();
+
+        act.Should().Throw<InvalidCastException>();
+    }
+
+    public class ReadingsSrc { public List<Celsius> Temperature { get; set; } = []; }
+    public class ReadingsDst { public List<Fahrenheit> Temperature { get; set; } = []; }
+
+    [Fact]
+    public void CollectionElement_WithAnOperatorButNoMap_IsStillRefused()
+    {
+        var config = Config(p => p.Add<ReadingsSrc, ReadingsDst>());
+
+        var act = () => config.GetProjection<ReadingsSrc, ReadingsDst>();
+
+        act.Should().Throw<DeltaMapperException>().WithMessage("*'Temperature'*Celsius*Fahrenheit*not registered*");
+    }
+
+    public record ReadingRec(Fahrenheit? Temperature);
+    public record WholeRec(int Amount);
+
+    [Fact]
+    public void ConstructorParameters_WithAnOperator_ProjectTheOperatorResult()
+    {
+        var classes = Config(p => p.Add<ReadingSrc, ReadingRec>());
+        var structs = Config(p => p.Add<PriceExplicitSrc, WholeRec>());
+
+        Project<ReadingSrc, ReadingRec>(classes, new ReadingSrc()).Single().Temperature!.Degrees.Should().Be(212);
+        Project<PriceExplicitSrc, WholeRec>(structs, new PriceExplicitSrc()).Single().Amount.Should().Be(250);
+    }
+
     // ── A member a type converter covers projects as it would without the converter ──
 
     public class ShelfSrc { public List<Item> Items { get; set; } = []; public Customer Owner { get; set; } = new(); }
@@ -728,7 +952,7 @@ public class ProjectionTests
     public void ConverterMember_WithNoConversionOtherwise_IsRefused_NamingTheConverter()
     {
         var config = Config(p => p.Add<TextSrc, TextDst>(),
-            cfg => cfg.CreateTypeConverter<bool, int>(b => b ? 1 : 0));
+            cfg => cfg.CreateTypeConverter<bool, decimal>(b => b ? 1m : 0m));
 
         var act = () => config.GetProjection<TextSrc, TextDst>();
 
@@ -742,5 +966,23 @@ public class ProjectionTests
             cfg => cfg.CreateTypeConverter<long, int>(l => -1));
 
         Project<WideSrc, NarrowDst>(config, new WideSrc()).Single().Big.Should().Be(5);
+    }
+
+    [Fact]
+    public void ConverterMember_OnABoolPair_IsCast()
+    {
+        var config = Config(p => p.Add<PrimitiveSrc, PrimitiveDst>(),
+            cfg => cfg.CreateTypeConverter<bool, int>(b => -1));
+
+        Project<PrimitiveSrc, PrimitiveDst>(config, new PrimitiveSrc()).Single().Flag.Should().Be(1);
+    }
+
+    [Fact]
+    public void ConverterMember_OnAnOperatorPair_ProjectsTheOperatorResult()
+    {
+        var config = Config(p => p.Add<PriceExplicitSrc, WholeDst>(),
+            cfg => cfg.CreateTypeConverter<ExplicitCents, int>(c => -1));
+
+        Project<PriceExplicitSrc, WholeDst>(config, new PriceExplicitSrc()).Single().Amount.Should().Be(250);
     }
 }

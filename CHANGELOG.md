@@ -11,7 +11,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 One resolution of every destination member, done once when the configuration is built, now drives `Map`, `ProjectTo`, `AssertConfigurationIsValid()` and the new `GetTypeMaps()`.
 
-`ProjectTo` keeps 1.2.0's numeric and enum casts for pairs `Map` does not convert, and projects a member covered by `CreateTypeConverter` without the converter (see the EF Core guide).
+`ProjectTo` keeps 1.2.0's numeric, enum, `bool` and `char` casts for pairs `Map` does not convert, keeps its casts for pairs with no registered map (user-defined operators, downcasts, interface to class), and projects a member covered by `CreateTypeConverter` without the converter (see the EF Core guide).
 
 ### Added
 
@@ -33,9 +33,9 @@ One resolution of every destination member, done once when the configuration is 
 | Change | Before (1.2.0) | After (1.3.0) |
 |---|---|---|
 | `ProjectTo`, enum to a different enum type | numeric conversion (wrong when the two enums number their members differently) | maps by name, as `Map` does. A row holding a source name the destination enum lacks gives null (nullable destination) or a value that is not a member of the destination enum, for that row only. A `[Flags]` pair whose members differ keeps the numeric conversion |
-| `ProjectTo`, a nested member or collection element whose types have no registered map | elements left out (null); nested members failed with a raw `InvalidOperationException` | the projection build throws `DeltaMapperException` naming the map, the member and the reason |
+| `ProjectTo`, a nested member or collection element whose types have no registered map | elements left out (null); nested members failed with a raw `InvalidOperationException` | the projection build throws `DeltaMapperException` naming the map, the member and the reason. A nested member whose types have a cast between them (an operator, a downcast) projects with the cast, as in 1.2.0 |
 | `ProjectTo`, a dictionary member that needs conversion | left out silently | the projection build throws `DeltaMapperException` naming the member |
-| `ProjectTo`, a member covered by `CreateTypeConverter` | the converter was not used; a pair with no other conversion failed with a raw "No coercion operator" error | the converter is still not used: the member projects as the pair would without it (nested map, collection, numeric or enum cast). A pair with no such conversion throws `DeltaMapperException` naming the converter. `Map` runs the converter |
+| `ProjectTo`, a member covered by `CreateTypeConverter` | the converter was not used; a pair with no other conversion failed with a raw "No coercion operator" error | the converter is still not used: the member projects as the pair would without it (nested map, collection, or any cast the types allow). A pair with none of these throws `DeltaMapperException` naming the converter. `Map` runs the converter |
 | `ProjectTo`, a nested class DTO whose source navigation is null | `new Dto(...)` over a null navigation | null-checked: a null navigation gives a null DTO, as `Map` does |
 | `ProjectTo`, `Nullable<T>` into `T` | conversion that fails on null | `value ?? default(T)`, as `Map` does (SQL `COALESCE`) |
 | `ProjectTo`, unflattened members (`CustomerName` into `Customer.Name`) | silently left out | projected |

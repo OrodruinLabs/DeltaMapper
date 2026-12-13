@@ -31,6 +31,8 @@ public class ROrder
     public EA? KindN { get; set; }
     public int? Rank { get; set; }
     public DateTime Created { get; set; }
+    public bool Shipped { get; set; }
+    public char Grade { get; set; }
     public int? CustomerId { get; set; }
     public RCustomer? Customer { get; set; }
     public List<RItem> Items { get; set; } = [];
@@ -136,7 +138,7 @@ public sealed class SqliteContext : RelationalContext
 
     public SqliteConnection Connection { get; }
 
-    /// <summary>Order 1 has a customer, two items, a note and Kind X; order 2 has none of those and Kind Y.</summary>
+    /// <summary>Order 1: customer, items, note, Kind X, shipped, grade A; order 2: Kind Y, grade B.</summary>
     public static SqliteContext CreateSeeded()
     {
         var connection = new SqliteConnection("DataSource=:memory:");
@@ -146,13 +148,13 @@ public sealed class SqliteContext : RelationalContext
         db.Orders.AddRange(
             new ROrder
             {
-                Id = 1, Note = "first", Kind = EA.X, KindN = null, Rank = null, Created = new DateTime(2026, 1, 1),
+                Id = 1, Note = "first", Kind = EA.X, KindN = null, Rank = null, Shipped = true, Grade = 'A', Created = new DateTime(2026, 1, 1),
                 Customer = new RCustomer { Id = 1, Name = "Ann", Age = 40 },
                 Items = [new RItem { Id = 1, Sku = "a" }, new RItem { Id = 2, Sku = "b" }],
             },
             new ROrder
             {
-                Id = 2, Note = null, Kind = EA.Y, KindN = EA.Y, Rank = 5, Created = new DateTime(2026, 1, 2),
+                Id = 2, Note = null, Kind = EA.Y, KindN = EA.Y, Rank = 5, Shipped = false, Grade = 'B', Created = new DateTime(2026, 1, 2),
                 Customer = null,
             });
         db.SaveChanges();

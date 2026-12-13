@@ -149,16 +149,21 @@ Verified with the SQL Server provider on EF Core 8, 9 and 10:
 A destination member that has a matched source the projection cannot express makes the projection build throw `DeltaMapperException`, naming the map, the member and the reason. The one member a projection leaves out on purpose is a recursive navigation, described below.
 
 - `BeforeMap`, `AfterMap`, `ConstructUsing` and `Condition` run code a query cannot run.
-- A nested member or collection element whose types have no registered map: register the map.
+- A collection element whose types have no registered map: register the map.
+- A nested member whose types have no registered map and no cast between them: register the map.
 - A member covered by `CreateTypeConverter` whose pair has no conversion a query can run (see below): the converter is a compiled delegate, not an expression. Use `MapFrom` with an expression, or map in memory.
-- A name-matched member with no conversion between the types that is neither a numeric pair, an enum pair nor a struct with a registered map, for example `string` into an enum, or `bool` into `int`.
+- A name-matched member with no conversion between the types that is neither a numeric pair, an enum pair, a struct with a registered map nor a cast, for example `string` into an enum, or `bool` into `decimal`.
 - A dictionary member that needs conversion, or a collection type that cannot hold a `List<T>` or an array.
 
 A recursive navigation, a member that would repeat a map already being built on the same path (a `Node` with `Children` of `Node`, or `Order.Customer.Orders`), is left out of the projection and is null, as in 1.2.0.
 
+### Operators and downcasts
+
+A pair with no registered map is cast, as in 1.2.0, when the framework defines a conversion between the types: a user-defined `explicit` or `implicit` operator, a base class into a derived class, `object` or an interface into a class. A registered map for the pair is used instead of the cast. A downcast of a row whose value is only the base type throws `InvalidCastException` when the query is enumerated, in memory and on SQLite. `Map` does not apply these casts, so it and `ProjectTo` can differ for such a member.
+
 ### Numeric and enum casts
 
-`Map` converts a numeric pair only when it widens (`int` into `long`), and leaves other pairs at their default. `ProjectTo` casts every numeric pair and every numeric-enum pair in the query, as 1.2.0 did, so a `long` column projects into an `int` member. To state the cast yourself, write it: `ForMember(d => d.Count, o => o.MapFrom(s => (int)s.Count))`.
+`Map` converts a numeric pair only when it widens (`int` into `long`), and leaves other pairs at their default. `ProjectTo` casts every numeric pair and every numeric-enum pair in the query, as 1.2.0 did, so a `long` column projects into an `int` member. `bool` and `char` pairs are cast as in 1.2.0 (`true` into `int` is 1, `'A'` into `int` is 65). To state the cast yourself, write it: `ForMember(d => d.Count, o => o.MapFrom(s => (int)s.Count))`.
 
 ### Enums that differ
 
@@ -166,7 +171,7 @@ An enum-to-enum member maps by name. A row whose source value has a name the des
 
 ### Type converters
 
-`Map` runs a converter registered with `CreateTypeConverter`. A projection cannot, so it projects the member as the pair would be without the converter: as a nested object, a collection, or a numeric or enum cast. For such a member `Map` and `ProjectTo` can give different values. Only a pair with none of these conversions is refused, with a message that names the converter.
+`Map` runs a converter registered with `CreateTypeConverter`. A projection cannot, so it projects the member as the pair would be without the converter: as a nested object, a collection, or any cast the types allow (a numeric, enum, `bool` or `char` cast, an operator, a downcast). For such a member `Map` and `ProjectTo` can give different values. Only a pair with none of these conversions is refused, with a message that names the converter.
 
 ### Where `ProjectTo` and `Map` differ on purpose
 
