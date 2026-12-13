@@ -85,7 +85,7 @@ namespace DeltaMapper.SourceGen
             if (ValueConversion.IsAssignable(srcProp.Type, dstType))
             {
                 var read = ValueConversion.Read($"src.{srcName}", srcProp.Type, dstType);
-                return new MemberCopy(ForgiveMember(read, srcProp.Type, dstType, MaybeNull(srcProp.Type)));
+                return new MemberCopy(ForgiveMember(read, srcProp.Type, dstType, IsNullableReference(srcProp.Type)));
             }
 
             return null; // type mismatch
@@ -121,7 +121,8 @@ namespace DeltaMapper.SourceGen
                 var mapper = BuildElementMapper(srcNamed, dstNamed, knownPairs);
                 var select = ambiguous ? "Select" + TypeArguments(srcNamed, dstNamed) : "Select";
                 var chain = $".{select}({mapper}).{materialize}()";
-                var mappedElementsDiffer = dstNamed.NullableAnnotation == NullableAnnotation.Annotated;
+                var mappedElementsDiffer = dstNamed.NullableAnnotation == NullableAnnotation.Annotated
+                    || HasNullableTypeArgument(dstNamed);
                 return new MemberCopy(NullSafeChain(srcProp, dstProp, chain, mappedElementsDiffer));
             }
 
@@ -146,10 +147,6 @@ namespace DeltaMapper.SourceGen
             return Forgive(value, NullIntoNonNullable(maybeNull, dstProp.Type) || elementsDiffer);
         }
 
-        /// <summary>True when a read of this source type can be null: a reference type annotated nullable.</summary>
-        private static bool MaybeNull(ITypeSymbol srcType)
-            => srcType.IsReferenceType && srcType.NullableAnnotation == NullableAnnotation.Annotated;
-
         /// <summary>The member value with `!` when null enters a non-null member or type arguments differ.</summary>
         private static string ForgiveMember(string value, ITypeSymbol srcType, ITypeSymbol dstType, bool maybeNull)
             => Forgive(value, NullIntoNonNullable(maybeNull, dstType) || TypeArgumentsDiffer(srcType, dstType));
@@ -168,6 +165,29 @@ namespace DeltaMapper.SourceGen
                 && !SymbolEqualityComparer.IncludeNullability.Equals(
                     srcType.WithNullableAnnotation(NullableAnnotation.NotAnnotated),
                     dstType.WithNullableAnnotation(NullableAnnotation.NotAnnotated));
+
+        /// <summary>True when a type argument, at any depth, is a reference type annotated nullable.</summary>
+        /// <remarks>A generated factory returns its pair's type without such arguments.</remarks>
+        private static bool HasNullableTypeArgument(ITypeSymbol type)
+        {
+            switch (type)
+            {
+                case IArrayTypeSymbol array:
+                    return IsOrContainsNullableReference(array.ElementType);
+                case INamedTypeSymbol named:
+                    return named.TypeArguments.Any(IsOrContainsNullableReference);
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>True when the type is a reference type annotated nullable, or has such a type argument.</summary>
+        private static bool IsOrContainsNullableReference(ITypeSymbol type)
+            => IsNullableReference(type) || HasNullableTypeArgument(type);
+
+        /// <summary>True when a read of this type can be null: a reference type annotated nullable.</summary>
+        private static bool IsNullableReference(ITypeSymbol type)
+            => type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.Annotated;
 
         /// <summary>The expression that gives null for a null access and the value otherwise.</summary>
         private static string NullOr(string access, string value) => $"{access} is null ? default! : {value}";
