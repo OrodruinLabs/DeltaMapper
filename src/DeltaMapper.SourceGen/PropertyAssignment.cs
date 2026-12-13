@@ -112,7 +112,8 @@ namespace DeltaMapper.SourceGen
                 var mapper = BuildElementMapper(srcNamed, dstNamed, knownPairs);
                 var select = ambiguous ? "Select" + TypeArguments(srcNamed, dstNamed) : "Select";
                 var chain = $".{select}({mapper}).{materialize}()";
-                return new MemberCopy(NullSafeChain(srcProp, dstProp, chain, elementsDiffer: false));
+                var mappedElementsDiffer = dstNamed.NullableAnnotation == NullableAnnotation.Annotated;
+                return new MemberCopy(NullSafeChain(srcProp, dstProp, chain, mappedElementsDiffer));
             }
 
             return null;

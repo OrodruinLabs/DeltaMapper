@@ -345,6 +345,60 @@ public class GeneratedNullableWarningTests
         }
         """;
 
+    private const string NullableElementDestinationSource = """
+        #nullable enable
+        using System.Collections.Generic;
+        using System.Linq;
+        using DeltaMapper;
+
+        namespace MyApp
+        {
+            public class Node
+            {
+                public string Name { get; set; } = "";
+                public List<Node?> Children { get; set; } = new();
+                public Node?[] Siblings { get; set; } = new Node?[0];
+            }
+
+            public class NodeDto
+            {
+                public string Name { get; set; } = "";
+                public List<NodeDto?>? Children { get; set; }
+                public NodeDto?[]? Siblings { get; set; }
+            }
+
+            [GenerateMap(typeof(Node), typeof(NodeDto))]
+            public partial class P { }
+
+            public class RuntimeProfile : Profile
+            {
+                public RuntimeProfile() => CreateMap<Node, NodeDto>();
+            }
+
+            public static class Probe
+            {
+                private static readonly IMapper Mapper = MapperConfiguration.Create(c => c.AddProfile<RuntimeProfile>()).CreateMapper();
+
+                private static Node Tree() => new()
+                {
+                    Name = "root",
+                    Children = new List<Node?> { new() { Name = "leaf" }, null },
+                    Siblings = new Node?[] { null, new() { Name = "twin" } },
+                };
+
+                public static string Runtime() => Describe(Mapper.Map<Node, NodeDto>(Tree()));
+
+                public static string Generated() => Describe(P.MapNodeToNodeDto(Tree()));
+
+                private static string Describe(NodeDto dto)
+                    => string.Join("|", dto.Name, Show(dto.Children), Show(dto.Siblings));
+
+                private static string Show(IEnumerable<NodeDto?>? nodes)
+                    => nodes is null ? "null" : string.Join(",", nodes.Select(n => n?.Name ?? "null"));
+            }
+        }
+        """;
+
     [Theory]
     [InlineData(Source)]
     [InlineData(NullableCollectionSource)]
@@ -352,6 +406,7 @@ public class GeneratedNullableWarningTests
     [InlineData(NullableElementSource)]
     [InlineData(NullableTypeArgumentSource)]
     [InlineData(FlatNullableMemberSource)]
+    [InlineData(NullableElementDestinationSource)]
     public void GeneratedMaps_CompileWithoutNullableWarnings(string source)
     {
         var (_, output) = GeneratorTestHelper.RunGeneratorWithCompilation(source);
@@ -416,5 +471,15 @@ public class GeneratedNullableWarningTests
         var assembly = GeneratorTestHelper.CompileAndLoad(FlatNullableMemberSource);
 
         assembly.Call<string>("MyApp.Probe", probe).Should().Be("1|null");
+    }
+
+    [Theory]
+    [InlineData("Runtime")]
+    [InlineData("Generated")]
+    public void MappedElementsIntoNullableElementDestinations_KeepTheirNulls_AsTheRuntimeDoes(string probe)
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(NullableElementDestinationSource);
+
+        assembly.Call<string>("MyApp.Probe", probe).Should().Be("root|leaf,null|null,twin");
     }
 }
