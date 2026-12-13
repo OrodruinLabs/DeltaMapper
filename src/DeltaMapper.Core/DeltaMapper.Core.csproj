@@ -8,7 +8,7 @@
 
     <!-- NuGet package identity -->
     <PackageId>DeltaMapper</PackageId>
-    <Version>1.3.0</Version>
+    <Version>1.3.1</Version>
     <Authors>Jose Mejia</Authors>
     <Description>Diff-aware .NET object mapper. Expression-compiled delegates, FrozenDictionary-backed lookup, fluent profile API, MappingDiff&lt;T&gt; / Patch support, source-generator integration, and DI extensions. MIT licensed.</Description>
     <PackageTags>mapper;object-mapper;dto;diff;patch;source-generator;net8;net9;net10;csharp</PackageTags>
@@ -19,7 +19,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
-    <PackageReleaseNotes>v1.3.0: records and constructor types in ProjectTo, IncludeMembers, MemberList.Both, IMapper.ProjectTo and IMapper.GetProjection, public projections and map list with source paths and constructor defaults, mapping errors without data values. See CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.3.1: Map and Patch fill struct destinations, and a null nullable value into a value-typed member gives default. XML documentation for IntelliSense. See CHANGELOG.md.</PackageReleaseNotes>
   </PropertyGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.0" />
