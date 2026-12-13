@@ -94,6 +94,19 @@ CreateMap<OrderFlatDto, Order>();   // CustomerName → Customer.Name
 
 ---
 
+## Constructor selection
+
+For a destination with no `init`-only member, a non-public parameterless constructor and a public constructor with parameters, runtime `Map` and `ProjectTo` create it through the parameterless constructor and assign its members. AutoMapper (14.0.0 and 17.0.0) picks the largest constructor it can resolve. `ConstructUsing` chooses the public one:
+
+```csharp
+CreateMap<OrderDto, Order>()
+    .ConstructUsing(s => new Order(s.Id, s.Name));
+```
+
+A `[GenerateMap]` map needs an accessible parameterless constructor for such a destination. Use the runtime map otherwise.
+
+---
+
 ## Type Converters
 
 AutoMapper converts between two types with `ConvertUsing`, given a lambda or an `ITypeConverter<TSource, TDestination>` class. DeltaMapper registers a lambda with `CreateTypeConverter`:

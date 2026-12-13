@@ -253,6 +253,44 @@ public class ConstructorMappingTests
         diff.Changes.Should().ContainSingle(c => c.PropertyName == "Name");
     }
 
+    // ── A non-public parameterless constructor beside a public one with parameters ──
+
+    public class PrivateCtorOrderDto { public int Id { get; set; } public string Name { get; set; } = ""; }
+
+    public class PrivateCtorOrder
+    {
+        private PrivateCtorOrder() => BuiltThrough = "private()";
+        public PrivateCtorOrder(int id, string name) { Id = id; Name = name; BuiltThrough = "public(int, string)"; }
+        public string BuiltThrough { get; private set; }
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+    }
+
+    [Fact]
+    public void Map_NonPublicParameterlessConstructor_IsUsedAndMembersAreAssigned()
+    {
+        var mapper = Config(p => p.Add<PrivateCtorOrderDto, PrivateCtorOrder>()).CreateMapper();
+
+        var result = mapper.Map<PrivateCtorOrderDto, PrivateCtorOrder>(new PrivateCtorOrderDto { Id = 7, Name = "n" });
+
+        result.BuiltThrough.Should().Be("private()");
+        result.Id.Should().Be(7);
+        result.Name.Should().Be("n");
+    }
+
+    [Fact]
+    public void ProjectTo_NonPublicParameterlessConstructor_GivesTheSameValuesAsMap()
+    {
+        var mapper = Config(p => p.Add<PrivateCtorOrderDto, PrivateCtorOrder>()).CreateMapper();
+        var query = new[] { new PrivateCtorOrderDto { Id = 7, Name = "n" } }.AsQueryable();
+
+        var result = mapper.ProjectTo<PrivateCtorOrder>(query).Single();
+
+        result.BuiltThrough.Should().Be("private()");
+        result.Id.Should().Be(7);
+        result.Name.Should().Be("n");
+    }
+
     // ── A narrowing pair on a constructor parameter ──────────────────────────
 
     public class WideSource { public long Count { get; set; } }
