@@ -97,6 +97,17 @@ public class SqliteProjectionTests : IDisposable
     }
 
     [Fact]
+    public void SkipAndTake_AfterProjectTo_PageTheProjectedRows()
+    {
+        _db.Orders.AddRange(new ROrder { Id = 3, Note = "third" }, new ROrder { Id = 4, Note = "fourth" });
+        _db.SaveChanges();
+
+        var page = _db.Orders.ProjectTo<ROrder, PosRec>(Config).OrderBy(d => d.Id).Skip(1).Take(2).ToList();
+
+        page.Should().Equal(new PosRec(2, null), new PosRec(3, "third"));
+    }
+
+    [Fact]
     public void EnumToInt_AndNarrowingNumeric_GiveTheStoredValues()
     {
         var kinds = _db.Orders.ProjectTo<ROrder, KindCodeRec>(Config).OrderBy(d => d.Id).Select(d => d.Kind).ToList();

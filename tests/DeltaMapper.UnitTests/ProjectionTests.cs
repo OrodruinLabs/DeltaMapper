@@ -675,7 +675,11 @@ public class ProjectionTests
         var projection = config.GetProjection<PricedSrc, PricedViewDst>();
 
         projection.Compile()(new PricedSrc { Price = new Price { Amount = 5 } }).Price.Amount.Should().Be(5);
-        projection.ToString().Should().NotContain("null");
+        var outerInit = projection.Body.Should().BeAssignableTo<MemberInitExpression>().Subject;
+        var priceBinding = outerInit.Bindings.Should().ContainSingle().Subject;
+        var priceAssignment = priceBinding.Should().BeAssignableTo<MemberAssignment>().Subject;
+        priceAssignment.Expression.Should().BeAssignableTo<MemberInitExpression>();
+        Contains<ConditionalExpression>(projection.Body).Should().BeFalse();
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using DeltaMapper.EFCore;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -37,6 +38,18 @@ public class SqlServerTranslationTests : IDisposable
             .Where(d => d.Note == "x").OrderBy(d => d.Id).ToQueryString();
 
         sql.Should().Contain("WHERE").And.Contain("ORDER BY");
+    }
+
+    [Fact]
+    public void SettableClass_ComposesWithSkipAndTake_AsOffsetFetch()
+    {
+        var sql = _db.Orders.ProjectTo<ROrder, OrderCls>(Config)
+            .OrderBy(d => d.Id).Skip(1).Take(2).ToQueryString();
+
+        var paging = Regex.Match(sql, @"OFFSET (?<offset>@\w+) ROWS FETCH NEXT (?<fetch>@\w+) ROWS ONLY");
+        paging.Success.Should().BeTrue("Skip and Take compose as OFFSET/FETCH");
+        sql.Should().Contain($"DECLARE {paging.Groups["offset"].Value} int = 1;", "Skip(1) is the offset")
+            .And.Contain($"DECLARE {paging.Groups["fetch"].Value} int = 2;", "Take(2) is the fetch count");
     }
 
     [Fact]

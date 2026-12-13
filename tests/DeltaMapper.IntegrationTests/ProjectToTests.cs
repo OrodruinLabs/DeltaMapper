@@ -55,6 +55,20 @@ public class ProjectToTests
         result[1].Name.Should().Be("Bob");
     }
 
+    [Fact]
+    public void ProjectTo_composes_with_OrderBy_Skip_and_Take_for_paging()
+    {
+        var config = MapperConfiguration.Create(cfg => cfg.AddProfile<UserProfile>());
+        var users = Enumerable.Range(1, 5)
+            .Select(i => new User { Id = i, Name = $"user{i}" })
+            .Reverse()
+            .AsQueryable();
+
+        var page = users.ProjectTo<User, UserDto>(config).OrderBy(d => d.Id).Skip(2).Take(2).ToList();
+
+        page.Select(d => (d.Id, d.Name)).Should().Equal((3, "user3"), (4, "user4"));
+    }
+
     // ── ForMember/MapFrom, Ignore, NullSubstitute ──
 
     public class UserWithCustomMap
