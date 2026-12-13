@@ -25,6 +25,11 @@ public class IncludeNullableStructMemberTests
     public class TaggedHolder { public Tagged? Body { get; set; } }
     public class Flat { public string? Label { get; set; } public int DetailLevel { get; set; } = 9; }
 
+    public struct Core { public int Level { get; set; } }
+    public struct Shell { public string? Label { get; set; } public Core? Core { get; set; } }
+    public class ShellHolder { public Shell? Body { get; set; } }
+    public class FlatShell { public string? Label { get; set; } public int CoreLevel { get; set; } = 9; }
+
     public class OwnFirstHolder { public string? First { get; set; } public Name? Body { get; set; } }
 
     [Fact]
@@ -161,5 +166,51 @@ public class IncludeNullableStructMemberTests
         var config = ConfigurationFor(p => p.Add<TaggedHolder, Flat>(MemberList.Both).IncludeMembers(s => s.Body));
 
         config.AssertConfigurationIsValid();
+    }
+
+    public static TheoryData<Shell?, string?, int> ShellCases => new()
+    {
+        { new Shell { Label = "L", Core = new Core { Level = 4 } }, "L", 4 },
+        { new Shell { Label = "L", Core = new Core { Level = 0 } }, "L", 0 },
+        { new Shell { Label = "L", Core = null }, "L", 9 },
+        { null, null, 9 },
+    };
+
+    [Theory]
+    [MemberData(nameof(ShellCases))]
+    public void Map_reads_a_nullable_struct_inside_an_included_nullable_struct(Shell? body, string? label, int coreLevel)
+    {
+        var mapper = MapperFor(p => p.Add<ShellHolder, FlatShell>().IncludeMembers(s => s.Body));
+
+        var result = mapper.Map<ShellHolder, FlatShell>(new ShellHolder { Body = body });
+
+        result.Label.Should().Be(label);
+        result.CoreLevel.Should().Be(coreLevel);
+    }
+
+    [Fact]
+    public void ProjectTo_reads_a_nullable_struct_inside_an_included_nullable_struct_when_both_are_present()
+    {
+        var mapper = MapperFor(p => p.Add<ShellHolder, FlatShell>().IncludeMembers(s => s.Body));
+        var source = new[] { new ShellHolder { Body = new Shell { Label = "L", Core = new Core { Level = 4 } } } }.AsQueryable();
+
+        var result = mapper.ProjectTo<ShellHolder, FlatShell>(source).Single();
+
+        result.Label.Should().Be("L");
+        result.CoreLevel.Should().Be(4);
+    }
+
+    public class CoreLevelOnly { public int CoreLevel { get; set; } }
+
+    [Fact]
+    public void ProjectTo_gives_the_default_for_a_null_nullable_struct_on_the_path_as_Map_does()
+    {
+        var config = ConfigurationFor(p => p.Add<ShellHolder, CoreLevelOnly>().IncludeMembers(s => s.Body));
+        var holder = new ShellHolder { Body = new Shell { Label = "L", Core = null } };
+
+        var projected = config.GetProjection<ShellHolder, CoreLevelOnly>().Compile()(holder);
+
+        projected.CoreLevel.Should().Be(0);
+        projected.CoreLevel.Should().Be(config.CreateMapper().Map<ShellHolder, CoreLevelOnly>(holder).CoreLevel);
     }
 }

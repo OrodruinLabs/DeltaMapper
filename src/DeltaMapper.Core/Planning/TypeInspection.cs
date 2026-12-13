@@ -11,7 +11,7 @@ internal static class TypeInspection
     private const string NullableValueName = "Value";
     private const string ParamCollectionAttributeName = "System.Runtime.CompilerServices.ParamCollectionAttribute";
 
-    /// <summary>The type whose properties an included member contributes: a nullable struct gives its struct.</summary>
+    /// <summary>The struct a nullable struct member holds, else the member's own type.</summary>
     internal static Type IncludedType(PropertyInfo includedMember)
         => Nullable.GetUnderlyingType(includedMember.PropertyType) ?? includedMember.PropertyType;
 
@@ -78,12 +78,20 @@ internal static class TypeInspection
     /// <summary>Finds the property chain a flattened name reads, such as [Customer, Name] for CustomerName.</summary>
     /// <remarks>Splits PascalCase greedily; returns <c>null</c> when no chain matches.</remarks>
     internal static IReadOnlyList<PropertyInfo>? FindFlattenedPath(Type root, string name)
+        => FindFlattenedPath(root, name, intoNullableStructs: false);
+
+    /// <summary>Finds the chain a flattened name reads through the struct a nullable struct member holds.</summary>
+    /// <remarks>Tried after <see cref="FindFlattenedPath(Type, string)"/> found none; it only adds bindings.</remarks>
+    internal static IReadOnlyList<PropertyInfo>? FindFlattenedPathThroughNullableStruct(Type root, string name)
+        => FindFlattenedPath(root, name, intoNullableStructs: true);
+
+    private static IReadOnlyList<PropertyInfo>? FindFlattenedPath(Type root, string name, bool intoNullableStructs)
     {
         var path = new List<PropertyInfo>();
-        return TryWalk(root, name, path) ? path : null;
+        return TryWalk(root, name, path, intoNullableStructs) ? path : null;
     }
 
-    private static bool TryWalk(Type currentType, string remaining, List<PropertyInfo> path)
+    private static bool TryWalk(Type currentType, string remaining, List<PropertyInfo> path, bool intoNullableStructs)
     {
         var properties = MatchableProperties(currentType);
         for (var length = remaining.Length; length >= 1; length--)
@@ -95,7 +103,8 @@ internal static class TypeInspection
 
             path.Add(matched);
             if (suffix.Length == 0) return true;
-            if (IsTraversableType(matched.PropertyType) && TryWalk(matched.PropertyType, suffix, path))
+            var walked = intoNullableStructs ? IncludedType(matched) : matched.PropertyType;
+            if (IsTraversableType(walked) && TryWalk(walked, suffix, path, intoNullableStructs))
                 return true;
             path.RemoveAt(path.Count - 1);
         }

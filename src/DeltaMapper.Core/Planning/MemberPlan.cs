@@ -50,6 +50,9 @@ internal sealed class SourcePath
     /// <remarks>A direct property is the source's own, or an included member's.</remarks>
     public bool IsFlattened => Properties.Count > (IncludedMember == null ? 1 : 2);
 
+    /// <summary>True when the property at <paramref name="hop"/> is read from the included member's value.</summary>
+    public bool ReadsIncludedMember(int hop) => IncludedMember != null && hop == 1;
+
     public override string ToString() => string.Join(".", Properties.Select(p => p.Name));
 }
 

@@ -263,8 +263,7 @@ internal static class MemberPlanResolver
                     return Make(MemberMapKind.NullSubstitute, SubstituteSource(name, type));
             }
 
-            // 2-5. Own property, flattening, an included member's property, flattening through it
-            if (FindSource(name, type) is { } source)
+            MemberPlan Bound(BoundSource source)
             {
                 var bound = Make(source.Kind, source.Path, source.Classified.Conversion,
                     sourceElement: source.Classified.SourceElement,
@@ -275,9 +274,17 @@ internal static class MemberPlanResolver
                     : bound;
             }
 
+            // 2-5. Own property, flattening, an included member's property, flattening through it
+            if (FindSource(name, type) is { } source)
+                return Bound(source);
+
             // 6. Unflattening from the source's own members
             if (CanUnflatten(type) && Unflatten(name, type) is { Count: > 0 } parts)
                 return Make(MemberMapKind.Unflattened, parts: parts);
+
+            // 6b. Flattening through a nullable struct, below every 1.3.1 binding, when exactly one path matches
+            if (FindNullableStructSource(name, type) is { } throughStruct)
+                return Bound(throughStruct);
 
             // 7. Nothing feeds this member
             return Make(MemberMapKind.Unmapped);
@@ -298,6 +305,17 @@ internal static class MemberPlanResolver
             return IncludedFlattenedPath(name) is { } includedPath
                 ? BindFlattened(MemberMapKind.IncludedMember, includedPath, type)
                 : null;
+        }
+
+        /// <summary>The source a name reads through a nullable struct, when exactly one such path exists.</summary>
+        /// <remarks>Two or more paths leave the member unbound, as on 1.3.1, so no new build error appears.</remarks>
+        private BoundSource? FindNullableStructSource(string name, Type type)
+        {
+            if (NullableStructPaths(name) is not [var only])
+                return null;
+
+            var kind = only.IncludedMember == null ? MemberMapKind.Flattened : MemberMapKind.IncludedMember;
+            return BindFlattened(kind, only, type);
         }
 
         private BoundSource Bind(MemberMapKind kind, SourcePath path, Type type)
@@ -329,7 +347,13 @@ internal static class MemberPlanResolver
             => FindProperty(properties, name) is { } property ? new SourcePath([member, property], member) : null;
 
         private static SourcePath? FlattenedPathIn(PropertyInfo member, string name)
-            => FindFlattenedPath(IncludedType(member), name) is { } path ? new SourcePath([member, .. path], member) : null;
+            => ThroughIncluded(member, FindFlattenedPath(IncludedType(member), name));
+
+        private static SourcePath? NullableStructPathIn(PropertyInfo member, string name)
+            => ThroughIncluded(member, FindFlattenedPathThroughNullableStruct(IncludedType(member), name));
+
+        private static SourcePath? ThroughIncluded(PropertyInfo member, IReadOnlyList<PropertyInfo>? path)
+            => path == null ? null : new SourcePath([member, .. path], member);
 
         private static bool CanUnflatten(Type type) => IsComplexType(type) && HasParameterlessConstructor(type);
 
@@ -352,6 +376,17 @@ internal static class MemberPlanResolver
                     candidates.Add(path);
             }
 
+            return candidates;
+        }
+
+        /// <summary>Every path a name reads through a nullable struct: own, then each included member's.</summary>
+        private List<SourcePath> NullableStructPaths(string name)
+        {
+            List<SourcePath> candidates = [];
+            if (FindFlattenedPathThroughNullableStruct(_srcType, name) is { } own)
+                candidates.Add(new SourcePath(own));
+
+            candidates.AddRange(_included.Select(i => NullableStructPathIn(i.Member, name)).OfType<SourcePath>());
             return candidates;
         }
 

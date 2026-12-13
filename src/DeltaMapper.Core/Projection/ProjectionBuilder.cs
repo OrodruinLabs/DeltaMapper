@@ -417,12 +417,25 @@ internal static class ProjectionBuilder
 
         // ── Helpers ─────────────────────────────────────────────────────────
 
+        /// <summary>The path's value; a null nullable struct on it gives the leaf's default, as Map does.</summary>
+        /// <remarks>The member an include names stays unguarded, as in 1.3.1: a null one fails.</remarks>
         private static Expression Access(Expression source, SourcePath path)
         {
             var access = source;
-            foreach (var property in path.Properties)
-                access = Expression.Property(ReadableOwner(access, property), property);
-            return access;
+            var presentChecks = new List<Expression>();
+            for (var hop = 0; hop < path.Properties.Count; hop++)
+            {
+                var property = path.Properties[hop];
+                var owner = ReadableOwner(access, property);
+                var isUnwrapped = !ReferenceEquals(owner, access);
+                if (isUnwrapped && !path.ReadsIncludedMember(hop))
+                    presentChecks.Add(Expression.Property(access, nameof(Nullable<int>.HasValue)));
+                access = Expression.Property(owner, property);
+            }
+
+            return presentChecks.Count == 0
+                ? access
+                : Expression.Condition(presentChecks.Aggregate(Expression.AndAlso), access, Expression.Default(access.Type));
         }
 
         /// <summary>The cast to <paramref name="type"/>, or null when no conversion exists for the pair.</summary>
