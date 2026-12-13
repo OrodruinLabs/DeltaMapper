@@ -140,12 +140,12 @@ public sealed class MapperConfigurationBuilder
         return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans);
     }
 
-    /// <summary>The convention-only reverse of each ReverseMap map whose pair no explicit map registers.</summary>
+    /// <summary>The convention-only reverse of each surviving ReverseMap map with no explicit reverse pair.</summary>
     private static List<TypeMapConfiguration> ReverseMaps(List<TypeMapConfiguration> explicitMaps)
     {
-        var explicitPairs = explicitMaps.Select(map => (map.SourceType, map.DestinationType)).ToHashSet();
-        return explicitMaps
-            .Where(map => map.HasReverseMap && !explicitPairs.Contains((map.DestinationType, map.SourceType)))
+        var surviving = LatestPerPair(explicitMaps);
+        return surviving.Values
+            .Where(map => map.HasReverseMap && !surviving.ContainsKey((map.DestinationType, map.SourceType)))
             .Select(map => new TypeMapConfiguration { SourceType = map.DestinationType, DestinationType = map.SourceType })
             .ToList();
     }

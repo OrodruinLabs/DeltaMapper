@@ -250,6 +250,39 @@ public class ReverseMapTests
         act.Should().NotThrow();
     }
 
+    private class PlainForwardProfile : Profile
+    {
+        public PlainForwardProfile() => CreateMap<Left, Right>().ForMember(r => r.Label, o => o.MapFrom(l => l.Name));
+    }
+
+    [Fact]
+    public void ReverseMap_OfAReplacedRegistrationRegistersNoReverse()
+    {
+        var config = MapperConfiguration.Create(cfg =>
+        {
+            cfg.AddProfile<ForwardWithReverseProfile>();
+            cfg.AddProfile<PlainForwardProfile>();
+        });
+
+        var act = () => config.CreateMapper().Map<Right, Left>(new Right { Id = 1, Label = "x" });
+
+        act.Should().Throw<DeltaMapperException>().WithMessage("*No mapping registered from*");
+    }
+
+    [Fact]
+    public void ReverseMap_OfTheSurvivingRegistrationStillRegistersTheReverse()
+    {
+        var config = MapperConfiguration.Create(cfg =>
+        {
+            cfg.AddProfile<PlainForwardProfile>();
+            cfg.AddProfile<ForwardWithReverseProfile>();
+        });
+
+        var left = config.CreateMapper().Map<Right, Left>(new Right { Id = 1, Label = "x" });
+
+        left.Id.Should().Be(1);
+    }
+
     [Fact]
     public void ReverseMap_ExplicitMapOfTheReversePairShapesProjectTo()
     {

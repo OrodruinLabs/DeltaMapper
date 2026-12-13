@@ -63,8 +63,8 @@ public class TypeMapInfoTests
     {
         var config = Config(p =>
         {
-            p.Add<Simple, SimpleDto>().ReverseMap();
             p.Add<Simple, SimpleDto>();
+            p.Add<Simple, SimpleDto>().ReverseMap();
         });
 
         config.GetTypeMaps().Select(m => (m.SourceType, m.DestinationType)).Should()
