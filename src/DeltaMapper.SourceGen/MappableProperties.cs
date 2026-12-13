@@ -9,6 +9,9 @@ namespace DeltaMapper.SourceGen
     /// <remarks>Generated code lives in the profile class, so access is judged from there.</remarks>
     internal sealed class MappableProperties
     {
+        private static readonly string[] IgnoreAttributeNames =
+            { "Ignore", "IgnoreAttribute", "DeltaMapperIgnore", "DeltaMapperIgnoreAttribute" };
+
         private readonly Compilation _compilation;
         private readonly INamedTypeSymbol _profileClass;
 
@@ -17,6 +20,15 @@ namespace DeltaMapper.SourceGen
             _compilation = compilation;
             _profileClass = profileClass;
         }
+
+        /// <summary>True for a property marked Ignore or DeltaMapperIgnore, with or without Attribute.</summary>
+        public static bool IsMarkedIgnored(IPropertySymbol property)
+            => property.GetAttributes().Any(a => a.AttributeClass is { } type && IgnoreAttributeNames.Contains(type.Name));
+
+        /// <summary>The first property whose name equals <paramref name="name"/> in any case, or null.</summary>
+        /// <remarks>Emitter and analyzer both match this way, so they pick the same source member.</remarks>
+        public static IPropertySymbol? FindByName(IReadOnlyList<IPropertySymbol> properties, string name)
+            => properties.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
 
         /// <summary>The instance properties generated code can read, including those of base types.</summary>
         /// <remarks>The most-derived accessible declaration of a name hides the others, as in the runtime.</remarks>

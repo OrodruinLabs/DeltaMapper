@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -8,10 +7,6 @@ namespace DeltaMapper.SourceGen.Diagnostics
     /// <summary>Analyzes a [GenerateMap] attribute and reports DM001 to DM004 diagnostics.</summary>
     internal static class MappingAnalyzer
     {
-        // Attribute short names that mark a destination property as ignored
-        private const string IgnoreAttributeShortName = "Ignore";
-        private const string IgnoreAttributeAltName = "DeltaMapperIgnore";
-
         /// <summary>Reports DM001 for each unmatched, non-ignored writable destination property.</summary>
         /// <remarks>A source property matches by name and type; [IgnoreMember] and [MapMember] suppress it.</remarks>
         public static void ReportUnmappedProperties(
@@ -25,46 +20,25 @@ namespace DeltaMapper.SourceGen.Diagnostics
         {
             var srcReadableProps = properties.GetReadable(src);
 
-            // Build suppressed set: properties covered by [IgnoreMember] or [MapMember]
-            var suppressedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var ignore in config.Ignores)
-            {
-                if (SymbolEqualityComparer.Default.Equals(ignore.SourceType, src) &&
-                    SymbolEqualityComparer.Default.Equals(ignore.DestinationType, dst))
-                {
-                    suppressedNames.Add(ignore.MemberName);
-                }
-            }
-
-            foreach (var mapMember in config.MapMembers)
-            {
-                if (SymbolEqualityComparer.Default.Equals(mapMember.SourceType, src) &&
-                    SymbolEqualityComparer.Default.Equals(mapMember.DestinationType, dst))
-                {
-                    // Suppress DM001 only when the source property exists; a typo yields DM003 and DM001 still shows.
-                    bool srcExists = srcReadableProps.Any(p =>
-                        string.Equals(p.Name, mapMember.SourceMember, StringComparison.OrdinalIgnoreCase));
-                    if (srcExists)
-                        suppressedNames.Add(mapMember.DestinationMember);
-                }
-            }
-
             foreach (var dstProp in properties.GetWritable(dst))
             {
                 // DM001 covers the destination's own members, as in 1.2.0; inherited ones are still mapped.
                 if (!SymbolEqualityComparer.Default.Equals(dstProp.ContainingType, dst))
                     continue;
 
-                if (IsIgnored(dstProp))
+                if (MappableProperties.IsMarkedIgnored(dstProp) || config.IsIgnored(src, dst, dstProp.Name))
                     continue;
 
-                if (suppressedNames.Contains(dstProp.Name))
+                var sourceName = config.SourceMemberFor(src, dst, dstProp.Name);
+                var sourceProp = MappableProperties.FindByName(srcReadableProps, sourceName);
+
+                // A [MapMember] from an existing source property is DM004's to judge; a typo yields DM003 and DM001.
+                if (sourceProp is not null && config.FindMapMember(src, dst, dstProp.Name) is not null)
                     continue;
 
-                bool hasMatch = properties.CanFill(dst, dstProp) && srcReadableProps.Any(srcProp =>
-                    string.Equals(srcProp.Name, dstProp.Name, StringComparison.OrdinalIgnoreCase) &&
-                    PropertyAssignment.Build(srcProp, dstProp, knownPairs, config.FindNullSubstitute(src, dst, dstProp.Name)) is not null);
+                bool hasMatch = properties.CanFill(dst, dstProp) &&
+                    sourceProp is { } srcProp &&
+                    PropertyAssignment.Build(srcProp, dstProp, knownPairs, config.FindNullSubstitute(src, dst, dstProp.Name)) is not null;
 
                 if (!hasMatch)
                 {
@@ -88,24 +62,19 @@ namespace DeltaMapper.SourceGen.Diagnostics
             INamedTypeSymbol dst,
             AttributeConfig config)
         {
-            var dstPropNames = new HashSet<string>(
-                properties.GetWritable(dst).Select(p => p.Name),
-                StringComparer.OrdinalIgnoreCase);
+            var dstProps = properties.GetWritable(dst);
 
             foreach (var ignore in config.Ignores)
             {
-                if (!SymbolEqualityComparer.Default.Equals(ignore.SourceType, src) ||
-                    !SymbolEqualityComparer.Default.Equals(ignore.DestinationType, dst))
-                {
+                if (!ignore.IsForPair(src, dst))
                     continue;
-                }
 
-                if (!dstPropNames.Contains(ignore.MemberName))
+                if (MappableProperties.FindByName(dstProps, ignore.TargetMember) is null)
                 {
                     var diagnostic = Diagnostic.Create(
                         DiagnosticDescriptors.IgnoreMemberPropertyNotFound,
                         ignore.Location,
-                        ignore.MemberName,
+                        ignore.TargetMember,
                         dst.Name);
 
                     context.ReportDiagnostic(diagnostic);
@@ -114,18 +83,15 @@ namespace DeltaMapper.SourceGen.Diagnostics
 
             foreach (var nullSub in config.NullSubstitutes)
             {
-                if (!SymbolEqualityComparer.Default.Equals(nullSub.SourceType, src) ||
-                    !SymbolEqualityComparer.Default.Equals(nullSub.DestinationType, dst))
-                {
+                if (!nullSub.IsForPair(src, dst))
                     continue;
-                }
 
-                if (!dstPropNames.Contains(nullSub.MemberName))
+                if (MappableProperties.FindByName(dstProps, nullSub.TargetMember) is null)
                 {
                     var diagnostic = Diagnostic.Create(
                         DiagnosticDescriptors.IgnoreMemberPropertyNotFound,
                         nullSub.Location,
-                        nullSub.MemberName,
+                        nullSub.TargetMember,
                         dst.Name);
 
                     context.ReportDiagnostic(diagnostic);
@@ -147,17 +113,11 @@ namespace DeltaMapper.SourceGen.Diagnostics
 
             foreach (var mapMember in config.MapMembers)
             {
-                if (!SymbolEqualityComparer.Default.Equals(mapMember.SourceType, src) ||
-                    !SymbolEqualityComparer.Default.Equals(mapMember.DestinationType, dst))
-                {
+                if (!mapMember.IsForPair(src, dst))
                     continue;
-                }
 
-                var srcProp = srcProps.FirstOrDefault(p =>
-                    string.Equals(p.Name, mapMember.SourceMember, StringComparison.OrdinalIgnoreCase));
-
-                var dstProp = dstProps.FirstOrDefault(p =>
-                    string.Equals(p.Name, mapMember.DestinationMember, StringComparison.OrdinalIgnoreCase));
+                var srcProp = MappableProperties.FindByName(srcProps, mapMember.SourceMember);
+                var dstProp = MappableProperties.FindByName(dstProps, mapMember.DestinationMember);
 
                 // Report DM003 when the source property doesn't exist
                 if (srcProp is null)
@@ -256,26 +216,6 @@ namespace DeltaMapper.SourceGen.Diagnostics
         private static bool IsErrorType(INamedTypeSymbol type)
         {
             return type.TypeKind == TypeKind.Error;
-        }
-
-        // ── helpers ──────────────────────────────────────────────────────────
-
-        private static bool IsIgnored(IPropertySymbol prop)
-        {
-            return prop.GetAttributes().Any(a =>
-            {
-                var name = a.AttributeClass?.Name ?? string.Empty;
-                var fullName = a.AttributeClass?.ToDisplayString() ?? string.Empty;
-
-                return name == IgnoreAttributeShortName ||
-                       name == IgnoreAttributeAltName ||
-                       name == IgnoreAttributeShortName + "Attribute" ||
-                       name == IgnoreAttributeAltName + "Attribute" ||
-                       fullName == "DeltaMapper.Ignore" ||
-                       fullName == "DeltaMapper.DeltaMapperIgnore" ||
-                       fullName == "DeltaMapper.IgnoreAttribute" ||
-                       fullName == "DeltaMapper.DeltaMapperIgnoreAttribute";
-            });
         }
     }
 }

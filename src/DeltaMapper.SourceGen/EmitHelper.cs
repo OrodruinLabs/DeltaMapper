@@ -1,15 +1,12 @@
 using System.Globalization;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace DeltaMapper.SourceGen
 {
     internal static class EmitHelper
     {
-        // Attribute short names that mark a destination property as ignored
-        private const string IgnoreAttributeShortName = "Ignore";
-        private const string IgnoreAttributeAltName = "DeltaMapperIgnore";
-
         private const string IndentUnit = "    ";
         private const string NoMatchedPropertiesComment = "// no matched properties";
 
@@ -236,15 +233,13 @@ using System.Linq;
             IReadOnlyList<IPropertySymbol> srcProps,
             IPropertySymbol dstProp)
         {
-            if (IsIgnored(dstProp) || (attrConfig is not null && IsAttrIgnored(attrConfig, src, dst, dstProp.Name)))
+            if (MappableProperties.IsMarkedIgnored(dstProp) || (attrConfig?.IsIgnored(src, dst, dstProp.Name) ?? false))
                 return null;
 
             // [MapMember] remaps the destination property to a different source property
-            var sourceName = attrConfig is not null
-                ? FindMapMember(attrConfig, src, dst, dstProp.Name)?.SourceMember ?? dstProp.Name
-                : dstProp.Name;
+            var sourceName = attrConfig?.SourceMemberFor(src, dst, dstProp.Name) ?? dstProp.Name;
 
-            var source = srcProps.FirstOrDefault(s => string.Equals(s.Name, sourceName, StringComparison.OrdinalIgnoreCase));
+            var source = MappableProperties.FindByName(srcProps, sourceName);
             return source is null
                 ? null
                 : (source, attrConfig?.FindNullSubstitute(src, dst, dstProp.Name));
@@ -324,101 +319,53 @@ using System.Linq;
             return lines;
         }
 
-        // ── attribute config helpers ─────────────────────────────────────────
-
-        /// <summary>True when an [IgnoreMember] on the profile class skips the property for the pair.</summary>
-        private static bool IsAttrIgnored(
-            AttributeConfig config,
-            INamedTypeSymbol src,
-            INamedTypeSymbol dst,
-            string memberName)
-        {
-            foreach (var ignore in config.Ignores)
-            {
-                if (SymbolEqualityComparer.Default.Equals(ignore.SourceType, src) &&
-                    SymbolEqualityComparer.Default.Equals(ignore.DestinationType, dst) &&
-                    string.Equals(ignore.MemberName, memberName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        /// <summary>Returns the first <see cref="MapMemberConfig"/> for the (src, dst, member), or null.</summary>
-        private static MapMemberConfig? FindMapMember(
-            AttributeConfig config,
-            INamedTypeSymbol src,
-            INamedTypeSymbol dst,
-            string destinationMember)
-        {
-            foreach (var mm in config.MapMembers)
-            {
-                if (SymbolEqualityComparer.Default.Equals(mm.SourceType, src) &&
-                    SymbolEqualityComparer.Default.Equals(mm.DestinationType, dst) &&
-                    string.Equals(mm.DestinationMember, destinationMember, StringComparison.OrdinalIgnoreCase))
-                {
-                    return mm;
-                }
-            }
-            return null;
-        }
-
-        /// <summary>Formats a constant as a C# literal: strings and chars quoted, null as "null".</summary>
+        /// <summary>Formats a constant as a C# literal: strings and chars quoted and escaped, null as "null".</summary>
         internal static string FormatConstantLiteral(object? value)
         {
             if (value is null)
                 return "null";
 
             if (value is string s)
-                return "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+                return SymbolDisplay.FormatLiteral(s, quote: true);
 
             if (value is char c)
-                return "'" + (c == '\'' ? "\\'" : c == '\\' ? "\\\\" : c.ToString()) + "'";
+                return SymbolDisplay.FormatLiteral(c, quote: true);
 
             if (value is bool b)
                 return b ? "true" : "false";
 
             if (value is float f)
-                return f.ToString("R", CultureInfo.InvariantCulture) + "f";
+                return NonFiniteMember("float", f) ?? f.ToString("R", CultureInfo.InvariantCulture) + "f";
 
             if (value is double d)
-                return d.ToString("R", CultureInfo.InvariantCulture) + "d";
+                return NonFiniteMember("double", d) ?? d.ToString("R", CultureInfo.InvariantCulture) + "d";
 
             if (value is decimal dec)
                 return dec.ToString(CultureInfo.InvariantCulture) + "m";
 
             if (value is long l)
-                return l.ToString() + "L";
+                return l.ToString(CultureInfo.InvariantCulture) + "L";
 
             if (value is ulong ul)
-                return ul.ToString() + "UL";
+                return ul.ToString(CultureInfo.InvariantCulture) + "UL";
 
             if (value is uint ui)
-                return ui.ToString() + "U";
+                return ui.ToString(CultureInfo.InvariantCulture) + "U";
 
             // int, byte, sbyte, short, ushort -- all emit as plain number
-            return value.ToString() ?? "null";
+            return Convert.ToString(value, CultureInfo.InvariantCulture) ?? "null";
         }
 
-        // ── type-classification helpers ──────────────────────────────────────
-
-        private static bool IsIgnored(IPropertySymbol prop)
+        /// <summary>The <c>float.NaN</c>-style constant for NaN or an infinity, or null for a finite number.</summary>
+        private static string? NonFiniteMember(string typeKeyword, double value)
         {
-            return prop.GetAttributes().Any(a =>
-            {
-                var name = a.AttributeClass?.Name ?? string.Empty;
-                var fullName = a.AttributeClass?.ToDisplayString() ?? string.Empty;
+            if (double.IsNaN(value))
+                return typeKeyword + ".NaN";
 
-                return name == IgnoreAttributeShortName ||
-                       name == IgnoreAttributeAltName ||
-                       name == IgnoreAttributeShortName + "Attribute" ||
-                       name == IgnoreAttributeAltName + "Attribute" ||
-                       fullName == "DeltaMapper.Ignore" ||
-                       fullName == "DeltaMapper.DeltaMapperIgnore" ||
-                       fullName == "DeltaMapper.IgnoreAttribute" ||
-                       fullName == "DeltaMapper.DeltaMapperIgnoreAttribute";
-            });
+            if (double.IsPositiveInfinity(value))
+                return typeKeyword + ".PositiveInfinity";
+
+            return double.IsNegativeInfinity(value) ? typeKeyword + ".NegativeInfinity" : null;
         }
     }
 }

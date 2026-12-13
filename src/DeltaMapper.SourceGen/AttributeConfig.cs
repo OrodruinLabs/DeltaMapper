@@ -1,5 +1,7 @@
 using Microsoft.CodeAnalysis;
+using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace DeltaMapper.SourceGen
 {
@@ -12,49 +14,70 @@ namespace DeltaMapper.SourceGen
 
         /// <summary>The first [NullSubstitute] for the member of the (src, dst) pair, or null.</summary>
         public NullSubstituteConfig? FindNullSubstitute(INamedTypeSymbol src, INamedTypeSymbol dst, string memberName)
-        {
-            foreach (var nullSubstitute in NullSubstitutes)
-            {
-                if (SymbolEqualityComparer.Default.Equals(nullSubstitute.SourceType, src) &&
-                    SymbolEqualityComparer.Default.Equals(nullSubstitute.DestinationType, dst) &&
-                    string.Equals(nullSubstitute.MemberName, memberName, System.StringComparison.OrdinalIgnoreCase))
-                {
-                    return nullSubstitute;
-                }
-            }
-            return null;
-        }
+            => NullSubstitutes.FirstOrDefault(c => c.Targets(src, dst, memberName));
+
+        /// <summary>True when an [IgnoreMember] skips the member for the (src, dst) pair.</summary>
+        public bool IsIgnored(INamedTypeSymbol src, INamedTypeSymbol dst, string memberName)
+            => Ignores.Any(c => c.Targets(src, dst, memberName));
+
+        /// <summary>The first [MapMember] for the destination member of the (src, dst) pair, or null.</summary>
+        public MapMemberConfig? FindMapMember(INamedTypeSymbol src, INamedTypeSymbol dst, string destinationMember)
+            => MapMembers.FirstOrDefault(c => c.Targets(src, dst, destinationMember));
+
+        /// <summary>The source member a destination member reads: its [MapMember] one, else its own name.</summary>
+        public string SourceMemberFor(INamedTypeSymbol src, INamedTypeSymbol dst, string destinationMember)
+            => FindMapMember(src, dst, destinationMember)?.SourceMember ?? destinationMember;
     }
 
-    /// <summary>Parsed data from one <c>[IgnoreMember(sourceType, destinationType, memberName)]</c>.</summary>
-    internal sealed class IgnoreMemberConfig
+    /// <summary>A companion attribute aimed at one member of a (source type, destination type) pair.</summary>
+    internal abstract class MemberConfig
     {
         public INamedTypeSymbol SourceType { get; }
         public INamedTypeSymbol DestinationType { get; }
-        public string MemberName { get; }
         public Location Location { get; }
 
+        /// <summary>The name of the destination member the attribute is aimed at.</summary>
+        public string TargetMember { get; }
+
+        protected MemberConfig(
+            INamedTypeSymbol sourceType,
+            INamedTypeSymbol destinationType,
+            string targetMember,
+            Location location)
+        {
+            SourceType = sourceType;
+            DestinationType = destinationType;
+            TargetMember = targetMember;
+            Location = location;
+        }
+
+        /// <summary>True when the attribute belongs to the (src, dst) pair.</summary>
+        public bool IsForPair(INamedTypeSymbol src, INamedTypeSymbol dst)
+            => SymbolEqualityComparer.Default.Equals(SourceType, src)
+               && SymbolEqualityComparer.Default.Equals(DestinationType, dst);
+
+        /// <summary>True when the attribute is aimed at <paramref name="memberName"/> (any case) of the pair.</summary>
+        public bool Targets(INamedTypeSymbol src, INamedTypeSymbol dst, string memberName)
+            => IsForPair(src, dst) && string.Equals(TargetMember, memberName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Parsed data from one <c>[IgnoreMember(sourceType, destinationType, memberName)]</c>.</summary>
+    internal sealed class IgnoreMemberConfig : MemberConfig
+    {
         public IgnoreMemberConfig(
             INamedTypeSymbol sourceType,
             INamedTypeSymbol destinationType,
             string memberName,
             Location location)
+            : base(sourceType, destinationType, memberName, location)
         {
-            SourceType = sourceType;
-            DestinationType = destinationType;
-            MemberName = memberName;
-            Location = location;
         }
     }
 
     /// <summary>Parsed data from one <c>[NullSubstitute(sourceType, destinationType, memberName, value)]</c>.</summary>
-    internal sealed class NullSubstituteConfig
+    internal sealed class NullSubstituteConfig : MemberConfig
     {
-        public INamedTypeSymbol SourceType { get; }
-        public INamedTypeSymbol DestinationType { get; }
-        public string MemberName { get; }
         public object? Value { get; }
-        public Location Location { get; }
 
         public NullSubstituteConfig(
             INamedTypeSymbol sourceType,
@@ -62,23 +85,17 @@ namespace DeltaMapper.SourceGen
             string memberName,
             object? value,
             Location location)
+            : base(sourceType, destinationType, memberName, location)
         {
-            SourceType = sourceType;
-            DestinationType = destinationType;
-            MemberName = memberName;
             Value = value;
-            Location = location;
         }
     }
 
     /// <summary>Parsed data from one <c>[MapMember]</c>: its types, destinationMember and sourceMember.</summary>
-    internal sealed class MapMemberConfig
+    internal sealed class MapMemberConfig : MemberConfig
     {
-        public INamedTypeSymbol SourceType { get; }
-        public INamedTypeSymbol DestinationType { get; }
-        public string DestinationMember { get; }
+        public string DestinationMember => TargetMember;
         public string SourceMember { get; }
-        public Location Location { get; }
 
         public MapMemberConfig(
             INamedTypeSymbol sourceType,
@@ -86,12 +103,9 @@ namespace DeltaMapper.SourceGen
             string destinationMember,
             string sourceMember,
             Location location)
+            : base(sourceType, destinationType, destinationMember, location)
         {
-            SourceType = sourceType;
-            DestinationType = destinationType;
-            DestinationMember = destinationMember;
             SourceMember = sourceMember;
-            Location = location;
         }
     }
 }

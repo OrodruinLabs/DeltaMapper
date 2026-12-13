@@ -12,6 +12,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - DM001 also reports an `init`-only destination member that generated code cannot set: one whose setter it cannot call (`private init`), or one on a destination with no accessible parameterless constructor.
+- DM001 also reports a destination member that the generated map leaves unmapped when the first source member of that name, in any case, has an incompatible type, or when the first of several `[MapMember]` attributes for it names a missing source member.
 
 ### Fixed
 
@@ -23,6 +24,8 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The source generator maps a pair that one profile class declares more than once, and a profile class whose `[GenerateMap]` attributes are spread over several partial declarations.
 - The source generator maps one source type to several destination types that share a simple name within one profile class, through `IMapper`.
 - A generated map gives the `[NullSubstitute]` value for a null source member that widens to its destination's type (`int?` into `long`), as `Map` does.
+- A generated map gives the `[NullSubstitute]` value, as `Map` does, for a string or char constant that holds a control character or a line separator, and for a `float` or `double` constant that is `NaN` or an infinity.
+- A generated map writes an integer `[NullSubstitute]` constant with an ASCII minus sign under any culture, including one whose minus sign is another character.
 
 ---
 
