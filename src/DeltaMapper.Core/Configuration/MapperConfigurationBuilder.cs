@@ -121,20 +121,7 @@ public sealed class MapperConfigurationBuilder
             allTypeMaps.AddRange(profile.TypeMaps);
         }
 
-        // Handle ReverseMap — generate inverse type maps with convention-only matching
-        List<TypeMapConfiguration> reverseMaps = [];
-        foreach (var tm in allTypeMaps)
-        {
-            if (tm.HasReverseMap)
-            {
-                reverseMaps.Add(new TypeMapConfiguration
-                {
-                    SourceType = tm.DestinationType,
-                    DestinationType = tm.SourceType
-                });
-            }
-        }
-        allTypeMaps.AddRange(reverseMaps);
+        allTypeMaps.AddRange(ReverseMaps(allTypeMaps));
 
         if (allTypeMaps.Count == 0)
             throw new DeltaMapperException(
@@ -151,6 +138,16 @@ public sealed class MapperConfigurationBuilder
             throw new DeltaMapperException(ConfigurationValidator.FormatErrors(buildErrors));
 
         return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans);
+    }
+
+    /// <summary>The convention-only reverse of each ReverseMap map whose pair no explicit map registers.</summary>
+    private static List<TypeMapConfiguration> ReverseMaps(List<TypeMapConfiguration> explicitMaps)
+    {
+        var explicitPairs = explicitMaps.Select(map => (map.SourceType, map.DestinationType)).ToHashSet();
+        return explicitMaps
+            .Where(map => map.HasReverseMap && !explicitPairs.Contains((map.DestinationType, map.SourceType)))
+            .Select(map => new TypeMapConfiguration { SourceType = map.DestinationType, DestinationType = map.SourceType })
+            .ToList();
     }
 
     /// <summary>The last registration for each pair, in the order the pairs were first registered.</summary>

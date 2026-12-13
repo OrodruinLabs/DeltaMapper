@@ -70,7 +70,7 @@ Configure each destination member in one `ForMember` call (`o => { o.Condition(.
 |---|---|
 | `BeforeMap((src, dst) => ...)` | Hook runs before property assignment |
 | `AfterMap((src, dst) => ...)` | Hook runs after property assignment |
-| `ReverseMap()` | Registers convention-matched reverse map (`TDst -> TSrc`) |
+| `ReverseMap()` | Registers convention-matched reverse map (`TDst -> TSrc`); an explicit `CreateMap<TDst, TSrc>()` wins over it |
 | `ConstructUsing(src => ...)` | Builds the destination with your factory (see [ConstructUsing](#constructusing)) |
 | `IncludeMembers(src => src.Body, ...)` | Lets an included member's properties fill destination members by name (see [IncludeMembers](#includemembers)) |
 

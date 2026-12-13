@@ -103,7 +103,7 @@ public sealed class MapperConfiguration
     internal bool TryGetMap(Type srcType, Type dstType, [NotNullWhen(true)] out CompiledMap? map)
         => _registry.TryGetValue((srcType, dstType), out map);
 
-    /// <summary>Returns the resolved member plan for the given pair (the last registration wins), or null.</summary>
+    /// <summary>The pair's member plan, or null (an explicit map beats a ReverseMap; the last explicit wins).</summary>
     internal TypeMapPlan? GetPlan(Type srcType, Type dstType)
     {
         _plans.TryGetValue((srcType, dstType), out var plan);

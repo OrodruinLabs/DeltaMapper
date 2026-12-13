@@ -101,4 +101,163 @@ public class ReverseMapTests
                 .ReverseMap();
         }
     }
+
+    private class Left
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+    }
+
+    private class Right
+    {
+        public int Id { get; set; }
+        public string Label { get; set; } = string.Empty;
+    }
+
+    private class ForwardWithReverseProfile : Profile
+    {
+        public ForwardWithReverseProfile() => CreateMap<Left, Right>()
+            .ForMember(r => r.Label, o => o.MapFrom(l => l.Name))
+            .ReverseMap();
+    }
+
+    private class ExplicitReverseProfile : Profile
+    {
+        public ExplicitReverseProfile() => CreateMap<Right, Left>()
+            .ForMember(l => l.Name, o => o.MapFrom(r => "explicit-" + r.Label));
+    }
+
+    private class ExplicitReverseBeforeForwardProfile : Profile
+    {
+        public ExplicitReverseBeforeForwardProfile()
+        {
+            CreateMap<Right, Left>().ForMember(l => l.Name, o => o.MapFrom(r => "explicit-" + r.Label));
+            CreateMap<Left, Right>().ForMember(r => r.Label, o => o.MapFrom(l => l.Name)).ReverseMap();
+        }
+    }
+
+    private class ExplicitReverseAfterForwardProfile : Profile
+    {
+        public ExplicitReverseAfterForwardProfile()
+        {
+            CreateMap<Left, Right>().ForMember(r => r.Label, o => o.MapFrom(l => l.Name)).ReverseMap();
+            CreateMap<Right, Left>().ForMember(l => l.Name, o => o.MapFrom(r => "explicit-" + r.Label));
+        }
+    }
+
+    // An explicit CreateMap<B,A> is the only way to customise the reverse, so it must beat the generated one
+    [Fact]
+    public void ReverseMap_ExplicitMapOfTheReversePairAfterItInTheSameProfileWins()
+    {
+        var mapper = MapperConfiguration.Create(cfg => cfg.AddProfile<ExplicitReverseAfterForwardProfile>()).CreateMapper();
+
+        mapper.Map<Right, Left>(new Right { Id = 1, Label = "x" }).Name.Should().Be("explicit-x");
+    }
+
+    [Fact]
+    public void ReverseMap_ExplicitMapOfTheReversePairBeforeItInTheSameProfileWins()
+    {
+        var mapper = MapperConfiguration.Create(cfg => cfg.AddProfile<ExplicitReverseBeforeForwardProfile>()).CreateMapper();
+
+        mapper.Map<Right, Left>(new Right { Id = 1, Label = "x" }).Name.Should().Be("explicit-x");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReverseMap_ExplicitMapOfTheReversePairInAnotherProfileWinsInEitherProfileOrder(bool reverseProfileFirst)
+    {
+        var config = MapperConfiguration.Create(cfg =>
+        {
+            if (reverseProfileFirst)
+            {
+                cfg.AddProfile<ExplicitReverseProfile>();
+                cfg.AddProfile<ForwardWithReverseProfile>();
+            }
+            else
+            {
+                cfg.AddProfile<ForwardWithReverseProfile>();
+                cfg.AddProfile<ExplicitReverseProfile>();
+            }
+        });
+
+        var left = config.CreateMapper().Map<Right, Left>(new Right { Id = 1, Label = "x" });
+
+        left.Name.Should().Be("explicit-x");
+    }
+
+    private class BothDirectionsExplicitProfile : Profile
+    {
+        public BothDirectionsExplicitProfile()
+        {
+            CreateMap<Left, Right>().ForMember(r => r.Label, o => o.MapFrom(l => "forward-" + l.Name)).ReverseMap();
+            CreateMap<Right, Left>().ForMember(l => l.Name, o => o.MapFrom(r => "backward-" + r.Label)).ReverseMap();
+        }
+    }
+
+    [Fact]
+    public void ReverseMap_BothDirectionsExplicitKeepsBothCustomisations()
+    {
+        var mapper = MapperConfiguration.Create(cfg => cfg.AddProfile<BothDirectionsExplicitProfile>()).CreateMapper();
+
+        mapper.Map<Left, Right>(new Left { Name = "x" }).Label.Should().Be("forward-x");
+        mapper.Map<Right, Left>(new Right { Label = "x" }).Name.Should().Be("backward-x");
+    }
+
+    private class SamePairProfile : Profile
+    {
+        public SamePairProfile() => CreateMap<Left, Left>().ForMember(l => l.Id, o => o.Ignore()).ReverseMap();
+    }
+
+    [Fact]
+    public void ReverseMap_OfASelfMapKeepsTheForwardCustomisation()
+    {
+        var mapper = MapperConfiguration.Create(cfg => cfg.AddProfile<SamePairProfile>()).CreateMapper();
+
+        var copy = mapper.Map<Left, Left>(new Left { Id = 5, Name = "x" });
+
+        copy.Id.Should().Be(0);
+        copy.Name.Should().Be("x");
+    }
+
+    private class Narrow
+    {
+        public int Id { get; set; }
+    }
+
+    private class Wide
+    {
+        public int Id { get; set; }
+        public string Extra { get; set; } = string.Empty;
+    }
+
+    private class ExplicitMemberListProfile : Profile
+    {
+        public ExplicitMemberListProfile()
+        {
+            CreateMap<Wide, Narrow>().ReverseMap();
+            CreateMap<Narrow, Wide>(MemberList.None);
+        }
+    }
+
+    [Fact]
+    public void ReverseMap_ExplicitMapMemberListDecidesValidation()
+    {
+        var config = MapperConfiguration.Create(cfg => cfg.AddProfile<ExplicitMemberListProfile>());
+
+        var act = () => config.AssertConfigurationIsValid();
+
+        act.Should().NotThrow();
+    }
+
+    [Fact]
+    public void ReverseMap_ExplicitMapOfTheReversePairShapesProjectTo()
+    {
+        var mapper = MapperConfiguration.Create(cfg => cfg.AddProfile<ExplicitReverseAfterForwardProfile>()).CreateMapper();
+        var source = new[] { new Right { Id = 1, Label = "x" } }.AsQueryable();
+
+        var projected = mapper.ProjectTo<Right, Left>(source).Single();
+
+        projected.Name.Should().Be("explicit-x");
+    }
 }

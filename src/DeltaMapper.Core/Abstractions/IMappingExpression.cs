@@ -19,7 +19,7 @@ public interface IMappingExpression<TSrc, TDst>
     /// <summary>Specifies a custom factory that constructs the destination.</summary>
     IMappingExpression<TSrc, TDst> ConstructUsing(Func<TSrc, TDst> factory);
 
-    /// <summary>Automatically register the reverse mapping (TDst to TSrc) using convention matching.</summary>
+    /// <summary>Registers the reverse map (TDst to TSrc) by convention, unless a CreateMap registers it.</summary>
     IMappingExpression<TSrc, TDst> ReverseMap();
 
     /// <summary>Lets the properties of the given source members fill destination members by name.</summary>
