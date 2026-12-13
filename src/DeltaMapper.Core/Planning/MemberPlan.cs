@@ -129,6 +129,9 @@ internal sealed class TypeMapPlan
     /// <summary>Null: parameterless construction, then property assignment.</summary>
     public ConstructorInfo? Constructor { get; init; }
 
+    /// <summary>True when Map builds a new destination even if one is passed, as the constructor path does.</summary>
+    public bool AlwaysCreatesNewInstance { get; init; }
+
     /// <summary>In parameter order; empty when Constructor is null or parameterless.</summary>
     public IReadOnlyList<MemberPlan> ConstructorParameters { get; init; } = [];
 

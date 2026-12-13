@@ -103,10 +103,13 @@ public class StructDestinationTests
     }
 
     [Fact]
-    public void Build_InitOnlyStructWithoutAConstructor_ThrowsDeltaMapperException()
+    public void Map_InitOnlyStructWithoutAConstructor_FillsTheStruct()
     {
-        var act = () => MapperFor(p => p.Add<PointView, InitOnlyPoint>());
+        var mapper = MapperFor(p => p.Add<PointView, InitOnlyPoint>());
 
-        act.Should().Throw<DeltaMapperException>().WithMessage("*InitOnlyPoint*constructor*");
+        var result = mapper.Map<PointView, InitOnlyPoint>(new PointView { X = 3, Y = 4 });
+
+        result.X.Should().Be(3);
+        result.Y.Should().Be(4);
     }
 }

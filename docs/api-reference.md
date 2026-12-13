@@ -419,7 +419,7 @@ A flattened path maps only when its leaf is directly assignable, the same enum w
 
 ### Constructor selection
 
-A destination is built through a constructor when it has an `init`-only property or no parameterless constructor (of any visibility), unless the map uses `ConstructUsing`. The largest public constructor whose parameters all resolve is used: a parameter resolves when it has any `ForMember`, a same-named source property, or another source the rules above can convert. A declared default value does not resolve a parameter by itself. When no constructor qualifies, `Create()` throws `DeltaMapperException` naming the unresolved parameters. Remaining settable and `init` properties are then assigned as usual.
+A destination is built through a constructor when it has an `init`-only property or no parameterless constructor (of any visibility), unless the map uses `ConstructUsing`. The largest public constructor whose parameters all resolve is used: a parameter resolves when it has any `ForMember`, a same-named source property, or another source the rules above can convert. A declared default value does not resolve a parameter by itself. When a public constructor exists but none qualifies, `Create()` throws `DeltaMapperException` naming the unresolved parameters. A non-abstract type with no public constructor but a parameterless one is built through it (a struct's implicit one, or a non-public one on a class) and `Map` always returns a new instance for it, even when a destination is passed. Remaining settable and `init` properties are then assigned as usual.
 
 ### Nullable Value Type Coercion
 

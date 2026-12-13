@@ -60,7 +60,7 @@ internal sealed class TypeMapExpressionBuilder(
             ? Expression.Convert(Expression.New(DestinationType), typeof(object))
             : Expression.Call(typeof(TypeMapExpressionBuilder), nameof(CreateWithFactory), null,
                 Expression.Constant(customFactory), _source, Expression.Constant(DestinationType, typeof(Type)));
-        return Expression.Coalesce(_existing, created);
+        return plan.AlwaysCreatesNewInstance ? created : Expression.Coalesce(_existing, created);
     }
 
     private static object CreateWithFactory(Func<object, object> factory, object source, Type destinationType)

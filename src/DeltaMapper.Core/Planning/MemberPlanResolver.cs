@@ -21,6 +21,7 @@ internal static class MemberPlanResolver
     {
         private readonly Type _srcType = typeMap.SourceType;
         private readonly Type _dstType = typeMap.DestinationType;
+        private readonly bool _hasParameterlessConstructor = HasParameterlessConstructor(typeMap.DestinationType);
         private readonly PropertyInfo[] _srcProperties = MatchableProperties(typeMap.SourceType);
 
         private readonly (PropertyInfo Member, PropertyInfo[] Properties)[] _included =
@@ -31,16 +32,28 @@ internal static class MemberPlanResolver
             var writable = WritableProperties(_dstType);
 
             if (typeMap.CustomFactory != null || !NeedsConstructor(writable))
-            {
-                return new TypeMapPlan
-                {
-                    Configuration = typeMap,
-                    Properties = writable.Select(ResolveProperty).ToArray(),
-                    IncludedMembers = typeMap.IncludedMembers.ToArray(),
-                };
-            }
+                return PropertyPlan(writable, alwaysNew: false);
 
-            var (constructor, parameters) = SelectConstructor();
+            return SelectConstructor() is { } selected
+                ? ConstructorPlan(writable, selected.Constructor, selected.Parameters)
+                : PropertyPlan(writable, alwaysNew: true);
+        }
+
+        private bool NeedsConstructor(PropertyInfo[] writable)
+            => writable.Any(IsInitOnly) || !_hasParameterlessConstructor;
+
+        private TypeMapPlan PropertyPlan(PropertyInfo[] writable, bool alwaysNew)
+            => new()
+            {
+                Configuration = typeMap,
+                Properties = writable.Select(ResolveProperty).ToArray(),
+                IncludedMembers = typeMap.IncludedMembers.ToArray(),
+                AlwaysCreatesNewInstance = alwaysNew,
+            };
+
+        private TypeMapPlan ConstructorPlan(
+            PropertyInfo[] writable, ConstructorInfo constructor, IReadOnlyList<MemberPlan> parameters)
+        {
             var covered = new HashSet<string>(parameters.Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
             return new TypeMapPlan
             {
@@ -52,12 +65,10 @@ internal static class MemberPlanResolver
             };
         }
 
-        private bool NeedsConstructor(PropertyInfo[] writable)
-            => writable.Any(IsInitOnly) || !HasParameterlessConstructor(_dstType);
-
         // ── Constructor selection ────────────────────────────────────────────
 
-        private (ConstructorInfo Constructor, IReadOnlyList<MemberPlan> Parameters) SelectConstructor()
+        /// <summary>The public constructor to use; null when the parameterless constructor builds the type.</summary>
+        private (ConstructorInfo Constructor, IReadOnlyList<MemberPlan> Parameters)? SelectConstructor()
         {
             var constructors = _dstType.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
                 .OrderByDescending(c => c.GetParameters().Length)
@@ -71,9 +82,14 @@ internal static class MemberPlanResolver
             }
 
             if (constructors.Length == 0)
+            {
+                if (_hasParameterlessConstructor && !_dstType.IsAbstract)
+                    return null;
+
                 throw new DeltaMapperException(
                     $"No constructor of '{_dstType.Name}' can be used for {_srcType.Name} → {_dstType.Name}: " +
                     "it has no public constructor. Add one or use ConstructUsing.");
+            }
 
             var largest = constructors[0];
             var unresolved = largest.GetParameters().Select(ResolveParameter).Where(p => !Resolves(p)).Select(p => p.Name);
