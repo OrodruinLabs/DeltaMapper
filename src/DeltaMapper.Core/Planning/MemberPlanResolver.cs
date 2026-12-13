@@ -77,34 +77,82 @@ internal static class MemberPlanResolver
 
         // ── Constructor selection ────────────────────────────────────────────
 
-        /// <summary>The public constructor to use; null when the parameterless constructor builds the type.</summary>
-        private (ConstructorInfo Constructor, IReadOnlyList<MemberPlan> Parameters)? SelectConstructor()
+        /// <summary>A public constructor with the plan of each of its parameters.</summary>
+        private sealed record ConstructorCandidate(ConstructorInfo Constructor, IReadOnlyList<MemberPlan> Parameters)
         {
-            var constructors = _dstType.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
-                .OrderByDescending(c => c.GetParameters().Length)
-                .ToArray();
+            /// <summary>How many parameters a source member or a ForMember feeds.</summary>
+            public int Fed { get; } = Parameters.Count(Resolves);
 
-            foreach (var constructor in constructors)
+            /// <summary>Higher is better: parameters fed, then all parameters, then no params array.</summary>
+            public (int Fed, int Total, bool WithoutParamsArray) Rank => (Fed, Parameters.Count, WithoutParamsArray);
+
+            private bool WithoutParamsArray { get; } = !Constructor.GetParameters().Any(IsParamsArray);
+
+            public bool AllResolve => Fed == Parameters.Count;
+
+            public bool AllResolveOrDefault => Parameters.All(ResolvesOrDefaults);
+        }
+
+        /// <summary>The public constructor to use; null when the type is built without one.</summary>
+        /// <remarks>One whose parameters all resolve wins, else one that takes defaults for the rest.</remarks>
+        private ConstructorCandidate? SelectConstructor()
+        {
+            List<ConstructorCandidate> rejected = [];
+            foreach (var constructor in _dstType.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
+                         .OrderByDescending(c => c.GetParameters().Length))
             {
-                var parameters = constructor.GetParameters().Select(ResolveParameter).ToArray();
-                if (parameters.All(Resolves))
-                    return (constructor, parameters);
+                var candidate = new ConstructorCandidate(constructor, constructor.GetParameters().Select(ResolveParameter).ToArray());
+                if (candidate.AllResolve)
+                    return candidate;
+                rejected.Add(candidate);
             }
 
-            if (constructors.Length == 0)
-            {
-                if (_hasParameterlessConstructor && !_dstType.IsAbstract)
-                    return null;
+            if (rejected.Count == 0)
+                return WithoutConstructor();
 
-                throw new DeltaMapperException(
-                    $"No constructor of '{_dstType.Name}' can be used for {_srcType.Name} → {_dstType.Name}: " +
-                    "it has no public constructor. Add one or use ConstructUsing.");
-            }
+            var byDefaults = _dstType.IsAbstract ? null : SelectByDefaults(rejected);
+            if (byDefaults != null)
+                return byDefaults;
 
-            var largest = constructors[0];
-            var unresolved = largest.GetParameters().Select(ResolveParameter).Where(p => !Resolves(p)).Select(p => p.Name);
-            var signature = $"{_dstType.Name}({string.Join(", ", largest.GetParameters().Select(p => $"{p.ParameterType.Name} {p.Name}"))})";
+            // `new S()` on a struct does not call a constructor that takes only defaults.
+            return _dstType.IsValueType && rejected.Any(c => c.AllResolveOrDefault)
+                ? null
+                : throw UnresolvedParameters(rejected[0]);
+        }
+
+        /// <summary>No constructor is called: the parameterless one builds the type, or it cannot be built.</summary>
+        private ConstructorCandidate? WithoutConstructor()
+        {
+            if (_hasParameterlessConstructor && !_dstType.IsAbstract)
+                return null;
+
             throw new DeltaMapperException(
+                $"No constructor of '{_dstType.Name}' can be used for {_srcType.Name} → {_dstType.Name}: " +
+                "it has no public constructor. Add one or use ConstructUsing.");
+        }
+
+        /// <summary>The constructor whose other parameters all take defaults and that a source feeds most.</summary>
+        /// <remarks>A struct takes one only when a source feeds it; otherwise it is default-initialised.</remarks>
+        /// <exception cref="DeltaMapperException">Several such constructors are equally good.</exception>
+        private ConstructorCandidate? SelectByDefaults(List<ConstructorCandidate> candidates)
+        {
+            var usable = candidates.Where(c => c.AllResolveOrDefault && (!_dstType.IsValueType || c.Fed > 0)).ToArray();
+            if (usable.Length == 0)
+                return null;
+
+            var bestRank = usable.Max(c => c.Rank);
+            var best = usable.Where(c => c.Rank == bestRank).ToArray();
+            return best.Length == 1 ? best[0] : throw new DeltaMapperException(
+                $"No constructor of '{_dstType.Name}' can be used for {_srcType.Name} → {_dstType.Name}: " +
+                "several constructors take only defaults for the parameters no source member matches, " +
+                "so the choice is ambiguous. Use ConstructUsing.");
+        }
+
+        private DeltaMapperException UnresolvedParameters(ConstructorCandidate largest)
+        {
+            var unresolved = largest.Parameters.Where(p => !Resolves(p)).Select(p => p.Name);
+            var signature = $"{_dstType.Name}({string.Join(", ", largest.Constructor.GetParameters().Select(p => $"{p.ParameterType.Name} {p.Name}"))})";
+            return new DeltaMapperException(
                 $"No constructor of '{_dstType.Name}' can be used for {_srcType.Name} → {_dstType.Name}. " +
                 $"Unresolved parameters of {signature}: {string.Join(", ", unresolved)}. " +
                 "Match them to source members by name, configure them with ForMember, or use ConstructUsing.");
@@ -115,6 +163,15 @@ internal static class MemberPlanResolver
             => parameter.Configuration != null
                || parameter.Kind == MemberMapKind.SourceMember
                || (parameter.Kind != MemberMapKind.Unmapped && parameter.Conversion != ConversionKind.Incompatible);
+
+        /// <summary>Resolves, or has a declared default or is a <c>params</c> array and takes it.</summary>
+        private static bool ResolvesOrDefaults(MemberPlan parameter)
+            => Resolves(parameter) || (parameter.Parameter is { } declared && TakesDefault(declared));
+
+        private static bool TakesDefault(ParameterInfo parameter)
+            => parameter.HasDefaultValue || IsParamsArray(parameter);
+
+        private static bool IsParamsArray(ParameterInfo parameter) => ParamsElementType(parameter) != null;
 
         private MemberPlan ResolveParameter(ParameterInfo parameter)
         {
@@ -137,6 +194,8 @@ internal static class MemberPlanResolver
             if (parameter.HasDefaultValue && parameter.DefaultValue != DBNull.Value
                 && (parameter.DefaultValue != null || !nonNullableValueType))
                 return parameter.DefaultValue;
+            if (ParamsElementType(parameter) is { } element)
+                return Array.CreateInstance(element, 0);
             return nonNullableValueType ? Activator.CreateInstance(type) : null;
         }
 
@@ -192,6 +251,9 @@ internal static class MemberPlanResolver
                     if (returnType != null && InterfaceNestedSource(returnType, type) is { } nestedSource)
                         return Make(MemberMapKind.Explicit, conversion: ConversionKind.NestedMap,
                             sourceValueType: returnType, projection: ConversionKind.Direct, nestedSource: nestedSource);
+                    if (returnType != null && !IsDirectlyAssignable(returnType, type)
+                        && IsUnbuildableCollectionPair(returnType, type))
+                        return Make(MemberMapKind.Explicit, conversion: ConversionKind.NestedMap, sourceValueType: returnType);
                     return Make(MemberMapKind.Explicit, sourceValueType: returnType);
                 }
 
@@ -201,10 +263,15 @@ internal static class MemberPlanResolver
 
             // 2-5. Own property, flattening, an included member's property, flattening through it
             if (FindSource(name, type) is { } source)
-                return Make(source.Kind, source.Path, source.Classified.Conversion,
+            {
+                var bound = Make(source.Kind, source.Path, source.Classified.Conversion,
                     sourceElement: source.Classified.SourceElement,
                     destinationElement: source.Classified.DestinationElement,
                     projection: source.Classified.Projection, nestedSource: source.Classified.NestedSource);
+                return parameter is { } declared && TakesDefault(declared) && !Resolves(bound)
+                    ? Make(MemberMapKind.Unmapped)
+                    : bound;
+            }
 
             // 6. Unflattening from the source's own members
             if (CanUnflatten(type) && Unflatten(name, type) is { Count: > 0 } parts)

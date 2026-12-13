@@ -263,7 +263,7 @@ public sealed class MemberMapInfo
     public LambdaExpression? SourceExpression { get; } // the MapFrom lambda, for Explicit
     public Type? SourceValueType { get; }        // type of the value read; null when Ignored or Unmapped
     public bool HasCondition { get; }
-    public bool HasDefaultValue { get; }            // a constructor parameter declared with a default value
+    public bool HasDefaultValue { get; }            // a constructor parameter with a default value or a params array
 }
 
 public enum MemberMapKind
@@ -299,7 +299,7 @@ Each listed path is the longest chain of member accesses in the lambda, so it ca
 
 `TypeMapInfo.RunsCustomCode` is true when `BeforeMap`, `AfterMap` or `ConstructUsing` is set. That code can write any member from any source member without showing in `SourcePaths`, so a member of such a map may be filled from a source member its entry does not list, whatever its `Kind`.
 
-`HasDefaultValue` is true for a constructor parameter declared with a default (`int x = 5`, or `Guid tag = default`, whose default value is null) and false for a parameter without one and for properties.
+`HasDefaultValue` is true for a constructor parameter declared with a default (`int x = 5`, or `Guid tag = default`, whose default value is null) or as a `params` array, and false for a parameter without one and for properties.
 
 ## Source Generator Attributes (DeltaMapper.SourceGen)
 
@@ -422,7 +422,7 @@ A flattened path maps only when its leaf is directly assignable, the same enum w
 
 ### Constructor selection
 
-A destination is built through a constructor when it has an `init`-only property or no parameterless constructor (of any visibility), unless the map uses `ConstructUsing`. The largest public constructor whose parameters all resolve is used: a parameter resolves when it has any `ForMember`, a same-named source property, or another source the rules above can convert. A declared default value does not resolve a parameter by itself. When a public constructor exists but none qualifies, `Create()` throws `DeltaMapperException` naming the unresolved parameters. A non-abstract type with no public constructor but a parameterless one is built through it (a struct's implicit one, or a non-public one on a class) and `Map` always returns a new instance for it, even when a destination is passed. Remaining settable and `init` properties are then assigned as usual.
+A destination is built through a constructor when it has an `init`-only property or no parameterless constructor (of any visibility), unless the map uses `ConstructUsing`. The largest public constructor whose parameters all resolve is used: a parameter resolves when it has any `ForMember`, a same-named source property, or another source the rules above can convert. When none qualifies, a constructor whose unresolved parameters each have a declared default value or are a `params` array is used, and it is given the defaults (an empty array for `params`). Among such constructors the one that uses the most source members wins, then the one with the most parameters, then one without a `params` array; a remaining tie fails `Build` as ambiguous. This does not apply to an abstract type. A struct takes such a constructor only when a source member feeds one of its parameters; otherwise it is built default-initialised, as `new S()` builds it. When no constructor qualifies either way, `Create()` throws `DeltaMapperException` naming the unresolved parameters. A non-abstract type with no public constructor but a parameterless one is built through it (a struct's implicit one, or a non-public one on a class) and `Map` always returns a new instance for it, even when a destination is passed. Remaining settable and `init` properties are then assigned as usual.
 
 ### Nullable Value Type Coercion
 

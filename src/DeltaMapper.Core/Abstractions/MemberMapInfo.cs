@@ -62,6 +62,6 @@ public sealed class MemberMapInfo
     /// <summary>True when the member has a Condition.</summary>
     public bool HasCondition { get; }
 
-    /// <summary>True for a constructor parameter declared with a default value.</summary>
+    /// <summary>True for a constructor parameter declared with a default value or as a params array.</summary>
     public bool HasDefaultValue { get; }
 }

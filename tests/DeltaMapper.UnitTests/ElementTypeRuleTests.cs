@@ -199,6 +199,42 @@ public class ElementTypeRuleTests
     private class DtoListHolder { public List<PersonDto> People { get; set; } = []; }
     private class DtoBagHolder { public DtoBag<PersonDto> People { get; set; } = []; }
 
+    private class CollectionSource
+    {
+        public HashSet<string> Names { get; set; } = [];
+        public HashSet<int> Ids { get; set; } = [];
+        public ImmutableArray<int> Scores { get; set; } = [];
+    }
+
+    private class CollectionTarget
+    {
+        public HashSet<string> Labels { get; set; } = [];
+        public ISet<int> Codes { get; set; } = new HashSet<int>();
+        public ImmutableArray<int> Points { get; set; } = [];
+    }
+
+    private static IMapper AssignableResolverMapper() => TestMappers.MapperFor(p => p.Add<CollectionSource, CollectionTarget>()
+        .ForMember(d => d.Labels, o => o.MapFrom(s => s.Names))
+        .ForMember(d => d.Codes, o => o.MapFrom(s => s.Ids))
+        .ForMember(d => d.Points, o => o.MapFrom(s => s.Scores)));
+
+    private static CollectionSource AssignableSource => new()
+    {
+        Names = ["ada"], Ids = [7], Scores = [1, 2],
+    };
+
+    private class ResolverProfile : Profile
+    {
+        public ResolverProfile()
+        {
+            CreateMap<Person, PersonDto>();
+            CreateMap<ListHolder, SetHolderDto>()
+                .ForMember(d => d.People, o => o.MapFrom(s => (IReadOnlyList<Person>)s.People));
+            CreateMap<ListHolder, ListHolderDto>()
+                .ForMember(d => d.People, o => o.MapFrom(s => (IReadOnlyList<Person>)s.People));
+        }
+    }
+
     private class DowncastProfile : Profile
     {
         public DowncastProfile()
@@ -506,5 +542,56 @@ public class ElementTypeRuleTests
         var project = () => mapper.ProjectTo<DtoListHolder, DtoBagHolder>(source);
 
         project.Should().Throw<DeltaMapperException>().WithMessage("*List`1*DtoBag`1*");
+    }
+
+    [Fact]
+    public void Map_a_resolver_returning_an_interface_to_a_hash_set_member_has_no_registered_map_for_the_set()
+    {
+        var mapper = Mapper<ResolverProfile>();
+
+        var map = () => mapper.Map<SetHolderDto>(new ListHolder { People = [.. Ada] });
+
+        map.Should().Throw<DeltaMapperException>().WithMessage("*No mapping registered*");
+    }
+
+    [Fact]
+    public void ProjectTo_a_resolver_returning_an_interface_to_a_hash_set_member_is_refused_as_an_unmapped_nested_pair()
+    {
+        var mapper = Mapper<ResolverProfile>();
+        var source = new[] { new ListHolder { People = [.. Ada] } }.AsQueryable();
+
+        var project = () => mapper.ProjectTo<ListHolder, SetHolderDto>(source);
+
+        project.Should().Throw<DeltaMapperException>().WithMessage("*IReadOnlyList`1*HashSet`1*");
+    }
+
+    [Fact]
+    public void Guard_a_resolver_returning_an_interface_to_a_list_member_still_maps_each_element()
+    {
+        var result = Mapper<ResolverProfile>().Map<ListHolderDto>(new ListHolder { People = [.. Ada] });
+
+        result.People.Should().ContainSingle().Which.Name.Should().Be("Ada");
+    }
+
+    [Fact]
+    public void Map_a_resolver_returning_a_type_the_member_accepts_keeps_the_value_as_it_is()
+    {
+        var result = AssignableResolverMapper().Map<CollectionSource, CollectionTarget>(AssignableSource);
+
+        result.Labels.Should().BeEquivalentTo("ada");
+        result.Codes.Should().BeEquivalentTo([7]);
+        result.Points.Should().Equal(1, 2);
+    }
+
+    [Fact]
+    public void ProjectTo_a_resolver_returning_a_type_the_member_accepts_keeps_the_value_as_it_is()
+    {
+        var source = new[] { AssignableSource }.AsQueryable();
+
+        var result = AssignableResolverMapper().ProjectTo<CollectionSource, CollectionTarget>(source).Single();
+
+        result.Labels.Should().BeEquivalentTo("ada");
+        result.Codes.Should().BeEquivalentTo([7]);
+        result.Points.Should().Equal(1, 2);
     }
 }

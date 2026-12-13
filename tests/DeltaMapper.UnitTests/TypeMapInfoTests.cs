@@ -444,4 +444,14 @@ public class TypeMapInfoTests
         Member(map, "y").HasDefaultValue.Should().BeTrue();
         Member(map, "Prop").HasDefaultValue.Should().BeFalse("a property has no declared default");
     }
+
+    public class ParamsTarget(params int[] values) { public int[] Values { get; } = values; }
+
+    [Fact]
+    public void HasDefaultValue_IsTrue_ForAParamsParameterThatTakesAnEmptyArray()
+    {
+        var map = Config(p => p.Add<DefaultsSource, ParamsTarget>()).GetTypeMaps().Single();
+
+        Member(map, "values").HasDefaultValue.Should().BeTrue();
+    }
 }

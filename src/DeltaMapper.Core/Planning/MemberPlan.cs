@@ -86,7 +86,7 @@ internal sealed class MemberPlan
     /// <summary>The first ForMember configured for this member.</summary>
     public MemberConfiguration? Configuration { get; init; }
 
-    /// <summary>Constructor parameters: the declared default, else default(T).</summary>
+    /// <summary>Constructor parameters: the declared default, an empty array for params, else default(T).</summary>
     public object? Fallback { get; init; }
 
     /// <summary>Every by-name source candidate, in rule order. Filled only for maps with included members.</summary>
@@ -94,8 +94,8 @@ internal sealed class MemberPlan
 
     public bool IsConstructorParameter => Parameter != null;
 
-    /// <summary>True for a constructor parameter declared with a default value; false for properties.</summary>
-    public bool HasDefaultValue => Parameter?.HasDefaultValue ?? false;
+    /// <summary>True for a constructor parameter with a default or a params array; false for properties.</summary>
+    public bool HasDefaultValue => Parameter is { } declared && (declared.HasDefaultValue || TypeInspection.ParamsElementType(declared) != null);
 
     /// <summary>True when the MapFrom lambda or Condition uses the source object itself.</summary>
     public bool ReadsWholeSource =>

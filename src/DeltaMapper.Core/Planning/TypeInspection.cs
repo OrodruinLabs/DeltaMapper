@@ -106,6 +106,10 @@ internal static class TypeInspection
     internal static bool IsNonNullableValueType(Type type)
         => type.IsValueType && Nullable.GetUnderlyingType(type) == null;
 
+    /// <summary>The element type of a <c>params</c> array parameter; null for any other parameter.</summary>
+    internal static Type? ParamsElementType(ParameterInfo parameter)
+        => parameter.IsDefined(typeof(ParamArrayAttribute), inherit: false) ? parameter.ParameterType.GetElementType() : null;
+
     internal static bool IsInitOnly(PropertyInfo property)
     {
         var setter = property.GetSetMethod(true);
