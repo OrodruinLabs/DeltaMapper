@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
 namespace DeltaMapper.Runtime;
@@ -16,11 +17,15 @@ public sealed class MapperContext
 
     /// <summary>Retrieves a previously mapped destination, keyed by source identity and destination type.</summary>
     /// <remarks>The destination type is in the key so one source can map to several destination types.</remarks>
-    internal bool TryGetMapped(object source, Type destType, out object? mapped)
+    internal bool TryGetMapped(object source, Type destType, [NotNullWhen(true)] out object? mapped)
     {
         if (_visited is null) { mapped = null; return false; }
         return _visited.TryGetValue((source, destType), out mapped);
     }
+
+    /// <summary>The destination already mapped for the source, else what <paramref name="map"/> returns.</summary>
+    internal object MapOrReuse(object source, Type destType, object? existingDest, CompiledMap map)
+        => TryGetMapped(source, destType, out var mapped) ? mapped : map.Execute(source, existingDest, this);
 
     /// <summary>Registers a source-to-destination mapping for circular reference detection.</summary>
     internal void Register(object source, Type destType, object dest)

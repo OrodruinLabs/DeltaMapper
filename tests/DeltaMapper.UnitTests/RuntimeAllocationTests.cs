@@ -1,0 +1,102 @@
+using DeltaMapper.Runtime;
+using FluentAssertions;
+using Xunit;
+using static DeltaMapper.UnitTests.TestMappers;
+
+namespace DeltaMapper.UnitTests;
+
+public class RuntimeAllocationTests
+{
+    [Fact]
+    public void Map_IntMembers_AllocateNoMoreOverAHandWrittenMapThanStringMembers()
+    {
+        var intOverhead = OverheadOverHandWritten(
+            new IntSource { First = 1, Second = 2, Third = 3 },
+            s => new IntDestination { First = s.First, Second = s.Second, Third = s.Third });
+        var stringOverhead = OverheadOverHandWritten(
+            new StringSource { First = "a", Second = "b", Third = "c" },
+            s => new StringDestination { First = s.First, Second = s.Second, Third = s.Third });
+
+        intOverhead.Should().Be(stringOverhead, "a Direct member copies its value without boxing it");
+    }
+
+    [Fact]
+    public void Map_NestedMemberWithValueMembers_BoxesNoValue()
+    {
+        var mapper = MapperFor(p => { p.Add<Line, LineDto>(); p.Add<NestedOrder, NestedOrderDto>(); });
+        var order = new NestedOrder { Main = new Line { Id = 1, Label = "a" } };
+        object[] nestedChildren = [order.Main];
+
+        var mapped = AllocationMeter.BytesPerCall(() => mapper.Map<NestedOrder, NestedOrderDto>(order));
+        var expected = AllocationMeter.BytesPerCall(() => new NestedOrderDto { Main = new LineDto { Id = order.Main.Id, Label = order.Main.Label } })
+            + AllocationMeter.BytesPerCall(() => ContextWithRegistrations(order, nestedChildren));
+
+        mapped.Should().BeLessThanOrEqualTo(expected, "the child map copies its int member without boxing it");
+    }
+
+    [Fact]
+    public void Map_CollectionMember_AllocatesOnlyTheDestinationsTheListAndTheContext()
+    {
+        var mapper = MapperFor(p => { p.Add<Line, LineDto>(); p.Add<ListedOrder, ListedOrderDto>(); });
+        var order = new ListedOrder { Lines = [new Line { Id = 1, Label = "a" }, new Line { Id = 2, Label = "b" }] };
+        object[] listedChildren = [.. order.Lines];
+
+        var mapped = AllocationMeter.BytesPerCall(() => mapper.Map<ListedOrder, ListedOrderDto>(order));
+        var expected = AllocationMeter.BytesPerCall(() => HandWritten(order))
+            + AllocationMeter.BytesPerCall(() => ContextWithRegistrations(order, listedChildren));
+
+        mapped.Should().BeLessThanOrEqualTo(expected, "a collection member loops over typed elements, with no buffer or enumerator");
+    }
+
+    private static readonly MapperConfiguration EmptyConfiguration = new();
+
+    private static ListedOrderDto HandWritten(ListedOrder order)
+    {
+        var lines = new List<LineDto>(order.Lines.Count);
+        foreach (var line in order.Lines)
+            lines.Add(new LineDto { Id = line.Id, Label = line.Label });
+        return new ListedOrderDto { Lines = lines };
+    }
+
+    private static MapperContext ContextWithRegistrations(object parent, object[] children)
+    {
+        var ctx = new MapperContext(EmptyConfiguration);
+        ctx.Register(parent, parent.GetType(), parent);
+        foreach (var child in children)
+            ctx.Register(child, child.GetType(), child);
+        return ctx;
+    }
+
+    private sealed class Line { public int Id { get; set; } public string Label { get; set; } = ""; }
+
+    private sealed class LineDto { public int Id { get; set; } public string Label { get; set; } = ""; }
+
+    private sealed class NestedOrder { public Line Main { get; set; } = new(); }
+
+    private sealed class NestedOrderDto { public LineDto? Main { get; set; } }
+
+    private sealed class ListedOrder { public List<Line> Lines { get; set; } = []; }
+
+    private sealed class ListedOrderDto { public List<LineDto>? Lines { get; set; } }
+
+    /// <summary>The bytes one runtime Map allocates beyond a hand-written map of the same pair.</summary>
+    private static long OverheadOverHandWritten<TSource, TDestination>(TSource source, Func<TSource, TDestination> handWritten)
+        where TSource : class
+        where TDestination : class
+    {
+        var mapper = MapperFor(p => p.Add<TSource, TDestination>());
+
+        var mapped = AllocationMeter.BytesPerCall(() => mapper.Map<TSource, TDestination>(source));
+        var written = AllocationMeter.BytesPerCall(() => handWritten(source));
+
+        return mapped - written;
+    }
+
+    private sealed class IntSource { public int First { get; set; } public int Second { get; set; } public int Third { get; set; } }
+
+    private sealed class IntDestination { public int First { get; set; } public int Second { get; set; } public int Third { get; set; } }
+
+    private sealed class StringSource { public string First { get; set; } = ""; public string Second { get; set; } = ""; public string Third { get; set; } = ""; }
+
+    private sealed class StringDestination { public string First { get; set; } = ""; public string Second { get; set; } = ""; public string Third { get; set; } = ""; }
+}

@@ -76,13 +76,12 @@ public sealed class MapperConfiguration
 
     private object ExecuteCore(object source, Type srcType, Type dstType, MapperContext ctx, object? existingDest)
     {
-        // Check circular reference
-        if (ctx.TryGetMapped(source, dstType, out var cached))
-            return cached!;
-
         // Compiled maps take precedence over source-generated delegates, so BeforeMap and AfterMap apply.
         if (_registry.TryGetValue((srcType, dstType), out var compiledMap))
-            return compiledMap.Execute(source, existingDest, ctx);
+            return ctx.MapOrReuse(source, dstType, existingDest, compiledMap);
+
+        if (ctx.TryGetMapped(source, dstType, out var cached))
+            return cached;
 
         // Fall back to source-generated delegates registered via GeneratedMapRegistry
         if (GeneratedMapRegistry.TryGet(srcType, dstType, out var generatedDelegate))

@@ -141,18 +141,10 @@ public sealed class MapperConfigurationBuilder
                 "MapperConfiguration has no type maps registered. " +
                 "Add at least one Profile with CreateMap<TSource, TDest>().");
 
-        // Resolve each type map into a member plan once, then compile the runtime delegate from it
-        var compiled = new Dictionary<(Type, Type), CompiledMap>();
-        List<TypeMapPlan> plans = [];
-        foreach (var tm in allTypeMaps)
-        {
-            var plan = MemberPlanResolver.Resolve(tm, _typeConverters);
-            compiled[(tm.SourceType, tm.DestinationType)] = TypeMapCompiler.Compile(plan, _typeConverters);
-            plans.Add(plan);
-        }
+        // Resolve every type map into a member plan once; only the last registration for a pair is ever used.
+        var latestPlans = LatestPerPair(allTypeMaps.Select(tm => MemberPlanResolver.Resolve(tm, _typeConverters)));
+        var compiled = TypeMapCompiler.CompileAll(latestPlans, _typeConverters, _middlewares.Count > 0);
 
-        // Only the last registration for a pair is ever used, so only those are checked.
-        var latestPlans = LatestPerPair(plans);
         var buildErrors = ConfigurationValidator.BuildErrors(latestPlans.Values);
         if (buildErrors.Count > 0)
             throw new DeltaMapperException(ConfigurationValidator.FormatErrors(buildErrors));
