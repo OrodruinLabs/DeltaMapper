@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 
@@ -7,6 +8,8 @@ namespace DeltaMapper.SourceGen
     internal static class TypeShapes
     {
         private const int SingleDimension = 1;
+
+        private const string ReadOnlyCollectionName = "System.Collections.Generic.IReadOnlyCollection<T>";
 
         /// <summary>True for <c>List&lt;T&gt;</c> and the collection interfaces mapped element by element.</summary>
         public static bool IsListType(INamedTypeSymbol type)
@@ -20,6 +23,15 @@ namespace DeltaMapper.SourceGen
                    fullName == "System.Collections.Generic.IReadOnlyList<T>";
         }
 
+        /// <summary>True when a member of the source type is built into this destination element by element.</summary>
+        /// <remarks>An IReadOnlyCollection is built only from a different type; the same type is shared.</remarks>
+        public static bool IsBuiltFrom(INamedTypeSymbol destination, ITypeSymbol source)
+            => IsListType(destination) ||
+               (IsReadOnlyCollection(destination) && !SymbolEqualityComparer.Default.Equals(source, destination));
+
+        private static bool IsReadOnlyCollection(INamedTypeSymbol type)
+            => type.IsGenericType && type.ConstructedFrom.ToDisplayString() == ReadOnlyCollectionName;
+
         /// <summary>The element type of a 1-D array or an <c>IEnumerable&lt;T&gt;</c>; none for a string.</summary>
         /// <remarks>A generic enumerating its one argument gives it; else the sole IEnumerable{T}.</remarks>
         public static ITypeSymbol? GetEnumerableElementType(ITypeSymbol type)
@@ -30,7 +42,7 @@ namespace DeltaMapper.SourceGen
             if (GetDeclaredElementType(type) is { } declared)
                 return declared;
 
-            var enumerables = type.AllInterfaces.Where(IsEnumerable).ToList();
+            var enumerables = EnumerableInterfaces(type);
             return enumerables.Count == 1 ? enumerables[0].TypeArguments[0] : null;
         }
 
@@ -45,6 +57,13 @@ namespace DeltaMapper.SourceGen
                 ? argument
                 : null;
         }
+
+        /// <summary>True when the type implements <c>IEnumerable&lt;T&gt;</c> for several T.</summary>
+        public static bool EnumeratesSeveralTypes(ITypeSymbol type)
+            => EnumerableInterfaces(type).Count > 1;
+
+        private static IReadOnlyList<INamedTypeSymbol> EnumerableInterfaces(ITypeSymbol type)
+            => type.AllInterfaces.Where(IsEnumerable).ToList();
 
         /// <summary>The element type of a single-dimension array; none for any other type.</summary>
         public static ITypeSymbol? GetSingleDimensionArrayElementType(ITypeSymbol type)

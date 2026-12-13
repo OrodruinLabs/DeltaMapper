@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 
 namespace DeltaMapper.SourceGen
@@ -51,7 +52,7 @@ namespace DeltaMapper.SourceGen
             if (TypeShapes.GetSingleDimensionArrayElementType(dstType) is { } dstArrayElement)
                 return BuildCollectionValue(srcProp, dstProp, dstArrayElement, "ToArray", knownPairs);
 
-            if (dstType is INamedTypeSymbol dstList && TypeShapes.IsListType(dstList))
+            if (dstType is INamedTypeSymbol dstList && TypeShapes.IsBuiltFrom(dstList, srcProp.Type))
                 return BuildCollectionValue(srcProp, dstProp, dstList.TypeArguments[0], "ToList", knownPairs);
 
             // ── nested complex type ──────────────────────────────────────────
@@ -94,22 +95,32 @@ namespace DeltaMapper.SourceGen
             if (srcElement is null)
                 return null;
 
+            var ambiguous = TypeShapes.EnumeratesSeveralTypes(srcProp.Type);
+
             if (SymbolEqualityComparer.Default.Equals(srcElement, dstElement))
             {
                 var elementsDiffer = !SymbolEqualityComparer.IncludeNullability.Equals(srcElement, dstElement);
-                return new MemberCopy(NullSafeChain(srcProp, dstProp, $".{materialize}()", elementsDiffer));
+                var call = ambiguous ? materialize + TypeArguments(srcElement) : materialize;
+                var chain = $".{call}()";
+                return new MemberCopy(NullSafeChain(srcProp, dstProp, chain, elementsDiffer));
             }
 
             if (dstElement is INamedTypeSymbol dstNamed &&
                 srcElement is INamedTypeSymbol srcNamed &&
                 HasPair(knownPairs, srcNamed, dstNamed))
             {
-                var select = $".Select({BuildElementMapper(srcNamed, dstNamed, knownPairs)}).{materialize}()";
-                return new MemberCopy(NullSafeChain(srcProp, dstProp, select, elementsDiffer: false));
+                var mapper = BuildElementMapper(srcNamed, dstNamed, knownPairs);
+                var select = ambiguous ? "Select" + TypeArguments(srcNamed, dstNamed) : "Select";
+                var chain = $".{select}({mapper}).{materialize}()";
+                return new MemberCopy(NullSafeChain(srcProp, dstProp, chain, elementsDiffer: false));
             }
 
             return null;
         }
+
+        /// <summary>The type arguments of a LINQ call, for a source the compiler cannot infer them from.</summary>
+        private static string TypeArguments(params ITypeSymbol[] types)
+            => $"<{string.Join(", ", types.Select(type => type.ToDisplayString()))}>";
 
         /// <summary>The null-safe call chain on a source collection; null in gives null out, as Map does.</summary>
         /// <remarks>Reads the source once; elementsDiffer is true when the elements differ in nullability.</remarks>

@@ -186,7 +186,7 @@ The non-generic and semi-generic map-into-existing overloads both infer types at
 - `Map(object source, object destination)` — both source and destination types resolved at runtime; useful in generic or dynamic dispatch scenarios.
 - `Map<TDestination>(object source, TDestination destination)` — destination type known at compile time, source type inferred at runtime.
 
-The single-generic overload also supports collections. When `TDestination` is `IEnumerable<X>`, `List<X>`, `X[]`, or `IReadOnlyList<X>` and the source implements `IEnumerable<Y>` with a registered `Y → X` map, elements are mapped automatically:
+The single-generic overload also supports collections. When `TDestination` is `IEnumerable<X>`, `ICollection<X>`, `IList<X>`, `IReadOnlyCollection<X>`, `IReadOnlyList<X>`, `List<X>`, or `X[]` and the source implements `IEnumerable<Y>` with a registered `Y → X` map, elements are mapped automatically:
 
 ```csharp
 var dtos = mapper.Map<IEnumerable<StudentDto>>(students);  // works!
