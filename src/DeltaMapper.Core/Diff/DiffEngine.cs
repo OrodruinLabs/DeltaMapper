@@ -20,35 +20,49 @@ internal static class DiffEngine
             || t == typeof(Guid);
     }
 
-    /// <summary>Compares two snapshots and emits a <see cref="PropertyChange"/> for each differing property.</summary>
+    /// <summary>Compares two root snapshots and emits a <see cref="PropertyChange"/> for each difference.</summary>
+    /// <param name="before">The snapshot of the root before the patch.</param>
+    /// <param name="after">The snapshot of the root after the patch.</param>
+    /// <param name="beforeRoot">The root object before the patch; a back-reference to it is not compared again.</param>
+    /// <param name="afterRoot">The root object after the patch; a back-reference to it is not compared again.</param>
     /// <remarks>Properties that are null in both are skipped; complex values are compared recursively.</remarks>
     internal static List<PropertyChange> Compare(
         Dictionary<string, object?> before,
         Dictionary<string, object?> after,
-        string prefix = "")
+        object beforeRoot,
+        object afterRoot)
     {
-        var changes = new List<PropertyChange>();
+        var run = new DiffRun();
+        run.Enter(beforeRoot, afterRoot);
+        CompareMembers(before, after, string.Empty, run);
+        return run.Changes;
+    }
 
+    /// <summary>Compares the members of two snapshots by name, prefixing each path.</summary>
+    private static void CompareMembers(
+        Dictionary<string, object?> before,
+        Dictionary<string, object?> after,
+        string prefix,
+        DiffRun run)
+    {
         foreach (var key in before.Keys)
         {
             after.TryGetValue(key, out var afterValue);
-            CompareValue(prefix.Length > 0 ? prefix + key : key, before[key], afterValue, changes, collectionsByProperties: false);
+            CompareValue(prefix + key, before[key], afterValue, run, collectionsByProperties: false);
         }
-
-        return changes;
     }
 
     /// <summary>Compares one value present on both sides and adds its changes, recursing by its kind.</summary>
     /// <param name="path">The path of the value in the diff.</param>
     /// <param name="before">The value before the patch.</param>
     /// <param name="after">The value after the patch.</param>
-    /// <param name="changes">The list the changes are added to.</param>
+    /// <param name="run">The changes found so far and the object pairs being compared above this value.</param>
     /// <param name="collectionsByProperties">True for a list element: compared by its properties, as in 1.3.1.</param>
     private static void CompareValue(
         string path,
         object? before,
         object? after,
-        List<PropertyChange> changes,
+        DiffRun run,
         bool collectionsByProperties)
     {
         if (before is null && after is null)
@@ -56,48 +70,61 @@ internal static class DiffEngine
 
         if (before is null || after is null)
         {
-            changes.Add(new PropertyChange(path, before, after, ChangeKind.Modified));
+            run.Changes.Add(new PropertyChange(path, before, after, ChangeKind.Modified));
             return;
         }
 
         if (IsSimpleType(before.GetType()))
         {
             if (!Equals(before, after))
-                changes.Add(new PropertyChange(path, before, after, ChangeKind.Modified));
+                run.Changes.Add(new PropertyChange(path, before, after, ChangeKind.Modified));
+            return;
         }
-        else if (!collectionsByProperties && before is IList beforeList && after is IList afterList)
-        {
-            CompareCollection(beforeList, afterList, path, changes);
-        }
-        else if (!collectionsByProperties && before is IDictionary beforeDictionary && after is IDictionary afterDictionary)
-        {
-            CompareDictionary(beforeDictionary, afterDictionary, path, changes);
-        }
+
+        if (!run.Enter(before, after))
+            return;
+
+        CompareComplexValue(path, before, after, run, collectionsByProperties);
+        run.Leave();
+    }
+
+    /// <summary>Compares a non-null, non-simple pair as a list, a dictionary or an object, by its kind.</summary>
+    private static void CompareComplexValue(
+        string path,
+        object before,
+        object after,
+        DiffRun run,
+        bool collectionsByProperties)
+    {
+        if (!collectionsByProperties && before is IList beforeList && after is IList afterList)
+            CompareCollection(beforeList, afterList, path, run);
+        else if (!collectionsByProperties
+            && before is IDictionary beforeDictionary
+            && after is IDictionary afterDictionary)
+            CompareDictionary(beforeDictionary, afterDictionary, path, run);
         else
-        {
-            changes.AddRange(Compare(Snapshot(before), Snapshot(after), path + "."));
-        }
+            CompareMembers(Snapshot(before), Snapshot(after), path + ".", run);
     }
 
     /// <summary>Compares two lists element by element by index; extra items are Added or Removed.</summary>
-    private static void CompareCollection(IList before, IList after, string path, List<PropertyChange> changes)
+    private static void CompareCollection(IList before, IList after, string path, DiffRun run)
     {
         var shared = Math.Min(before.Count, after.Count);
 
         for (var i = 0; i < shared; i++)
-            CompareValue(EntryPath(path, i), before[i], after[i], changes, collectionsByProperties: true);
+            CompareValue(EntryPath(path, i), before[i], after[i], run, collectionsByProperties: true);
 
         // Items added (after is longer)
         for (var i = shared; i < after.Count; i++)
-            changes.Add(new PropertyChange(EntryPath(path, i), null, after[i], ChangeKind.Added));
+            run.Changes.Add(new PropertyChange(EntryPath(path, i), null, after[i], ChangeKind.Added));
 
         // Items removed (before was longer)
         for (var i = shared; i < before.Count; i++)
-            changes.Add(new PropertyChange(EntryPath(path, i), before[i], null, ChangeKind.Removed));
+            run.Changes.Add(new PropertyChange(EntryPath(path, i), before[i], null, ChangeKind.Removed));
     }
 
     /// <summary>Compares two dictionaries by key, paired by <c>Equals</c>; the rest are Added or Removed.</summary>
-    private static void CompareDictionary(IDictionary before, IDictionary after, string path, List<PropertyChange> changes)
+    private static void CompareDictionary(IDictionary before, IDictionary after, string path, DiffRun run)
     {
         var beforeKeys = new HashSet<object>(before.Keys.Cast<object>());
         var afterEntries = new Dictionary<object, object?>();
@@ -108,15 +135,15 @@ internal static class DiffEngine
         {
             var entryPath = EntryPath(path, entry.Key);
             if (afterEntries.TryGetValue(entry.Key, out var afterValue))
-                CompareValue(entryPath, entry.Value, afterValue, changes, collectionsByProperties: false);
+                CompareValue(entryPath, entry.Value, afterValue, run, collectionsByProperties: false);
             else
-                changes.Add(new PropertyChange(entryPath, entry.Value, null, ChangeKind.Removed));
+                run.Changes.Add(new PropertyChange(entryPath, entry.Value, null, ChangeKind.Removed));
         }
 
         foreach (DictionaryEntry entry in after)
         {
             if (!beforeKeys.Contains(entry.Key))
-                changes.Add(new PropertyChange(EntryPath(path, entry.Key), null, entry.Value, ChangeKind.Added));
+                run.Changes.Add(new PropertyChange(EntryPath(path, entry.Key), null, entry.Value, ChangeKind.Added));
         }
     }
 
@@ -134,5 +161,40 @@ internal static class DiffEngine
             snapshot[prop.Name] = prop.GetValue(target);
 
         return snapshot;
+    }
+
+    /// <summary>The changes of one comparison and the object pairs being compared above the current value.</summary>
+    private sealed class DiffRun
+    {
+        private readonly List<ObjectPair> _path = new();
+
+        /// <summary>Gets the changes found so far.</summary>
+        internal List<PropertyChange> Changes { get; } = new();
+
+        /// <summary>Adds the pair to the path, unless the same instances are already being compared above it.</summary>
+        /// <returns>True when the pair was added; false when it is already on the path.</returns>
+        internal bool Enter(object before, object after)
+        {
+            var pair = new ObjectPair(before, after);
+            if (_path.Contains(pair))
+                return false;
+
+            _path.Add(pair);
+            return true;
+        }
+
+        /// <summary>Removes the innermost pair from the path.</summary>
+        internal void Leave() => _path.RemoveAt(_path.Count - 1);
+    }
+
+    /// <summary>Two values compared as a pair; equal when both sides are the same instances.</summary>
+    private readonly struct ObjectPair(object before, object after) : IEquatable<ObjectPair>
+    {
+        private readonly object _before = before;
+        private readonly object _after = after;
+
+        /// <inheritdoc/>
+        public bool Equals(ObjectPair other)
+            => ReferenceEquals(_before, other._before) && ReferenceEquals(_after, other._after);
     }
 }

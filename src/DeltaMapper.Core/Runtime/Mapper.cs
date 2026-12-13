@@ -152,12 +152,13 @@ public sealed class Mapper : IMapper
 
         // Constructor-built types come back as a new instance; the diff compares the destination with it.
         var result = Map<TSource, TDestination>(source, destination);
+        ArgumentNullException.ThrowIfNull(result);
 
         var after = new Dictionary<string, object?>(props.Length);
         foreach (var prop in props)
             after[prop.Name] = prop.GetValue(result);
 
-        var changes = DiffEngine.Compare(before, after);
+        var changes = DiffEngine.Compare(before, after, destination, result);
         return new MappingDiff<TDestination> { Result = result, Changes = changes };
     }
 
