@@ -32,12 +32,12 @@ public class SourceExpressionTests
     }
 
     [Fact]
-    public void MapperConfiguration_GetTypeMap_returns_config_for_registered_pair()
+    public void MapperConfiguration_GetPlan_returns_config_for_registered_pair()
     {
         var config = MapperConfiguration.Create(cfg =>
             cfg.AddProfile(new TestProfile()));
 
-        var typeMap = config.GetTypeMap(typeof(Source), typeof(Dest));
+        var typeMap = config.GetPlan(typeof(Source), typeof(Dest))?.Configuration;
 
         typeMap.Should().NotBeNull();
         typeMap!.SourceType.Should().Be(typeof(Source));
@@ -45,12 +45,12 @@ public class SourceExpressionTests
     }
 
     [Fact]
-    public void MapperConfiguration_GetTypeMap_returns_null_for_unregistered_pair()
+    public void MapperConfiguration_GetPlan_returns_null_for_unregistered_pair()
     {
         var config = MapperConfiguration.Create(cfg =>
             cfg.AddProfile(new TestProfile()));
 
-        var typeMap = config.GetTypeMap(typeof(Dest), typeof(Source));
+        var typeMap = config.GetPlan(typeof(Dest), typeof(Source))?.Configuration;
 
         typeMap.Should().BeNull();
     }

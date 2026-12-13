@@ -24,15 +24,13 @@ public class FlatDest
 [GenerateMap(typeof(FlatSource), typeof(FlatDest))]
 public partial class FlatGenProfile { }
 
+// The generator links a nested or element pair only to pairs declared on the same class,
+// so each benchmark's pairs share one class; otherwise the generated map skips Address / Items.
 [GenerateMap(typeof(AddressSource), typeof(AddressDest))]
-public partial class AddressGenProfile { }
-
 [GenerateMap(typeof(NestedSource), typeof(NestedDest))]
 public partial class NestedGenProfile { }
 
 [GenerateMap(typeof(ItemSource), typeof(ItemDest))]
-public partial class ItemGenProfile { }
-
 [GenerateMap(typeof(CollectionSource), typeof(CollectionDest))]
 public partial class CollectionGenProfile { }
 
@@ -90,4 +88,16 @@ public class CollectionDest
 {
     public int Id { get; set; }
     public List<ItemDest> Items { get; set; } = [];
+}
+
+// ── Source-gen host configuration ──
+// MapperConfiguration requires at least one runtime map. The source-gen benchmarks use a
+// configuration holding only this unrelated pair, so every benchmarked pair is served by
+// the generated code registered in GeneratedMapRegistry.
+public class SourceGenHostSource { public int Id { get; set; } }
+public class SourceGenHostDest { public int Id { get; set; } }
+
+public class SourceGenHostProfile : DeltaMapper.Profile
+{
+    public SourceGenHostProfile() => CreateMap<SourceGenHostSource, SourceGenHostDest>();
 }

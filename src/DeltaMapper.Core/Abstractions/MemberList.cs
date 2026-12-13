@@ -12,5 +12,11 @@ public enum MemberList
     Source,
 
     /// <summary>Skip validation for this map entirely.</summary>
-    None
+    None,
+
+    /// <summary>
+    /// All destination members must be mapped and all source members consumed: the checks of
+    /// <see cref="Destination"/> and <see cref="Source"/> together.
+    /// </summary>
+    Both
 }

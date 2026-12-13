@@ -37,7 +37,10 @@ internal sealed class MappingExpression<TSrc, TDst> : IMappingExpression<TSrc, T
             NullSubstituteValue = memberOptions.NullSubstituteValue,
             HasNullSubstitute = memberOptions.HasNullSubstitute,
             ConditionPredicate = memberOptions.ConditionPredicate,
-            ReferencedSourceMembers = memberOptions.ReferencedSourceMembers,
+            ReferencedSourcePaths = memberOptions.ReferencedSourcePaths,
+            ReadsWholeSource = memberOptions.ReadsWholeSource,
+            ConditionSourcePaths = memberOptions.ConditionSourcePaths,
+            ConditionReadsWholeSource = memberOptions.ConditionReadsWholeSource,
             SourceExpression = memberOptions.SourceExpression
         });
 
@@ -69,6 +72,55 @@ internal sealed class MappingExpression<TSrc, TDst> : IMappingExpression<TSrc, T
     {
         TypeMapConfig.HasReverseMap = true;
         return this;
+    }
+
+    public IMappingExpression<TSrc, TDst> IncludeMembers(params Expression<Func<TSrc, object?>>[] members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        foreach (var member in members)
+        {
+            ArgumentNullException.ThrowIfNull(member, nameof(members));
+            var property = GetIncludedMember(member);
+            if (!TypeMapConfig.IncludedMembers.Contains(property))
+                TypeMapConfig.IncludedMembers.Add(property);
+        }
+
+        return this;
+    }
+
+    private const string IncludeMembersParameter = "members";
+
+    private const string IncludeMembersRule =
+        "IncludeMembers accepts direct members of the source only (for example s => s.Body).";
+
+    private static System.Reflection.PropertyInfo GetIncludedMember(Expression<Func<TSrc, object?>> expression)
+    {
+        var body = expression.Body;
+        if (body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary)
+            body = unary.Operand;
+
+        if (body is not MemberExpression { Member: System.Reflection.PropertyInfo property } access
+            || access.Expression != expression.Parameters[0])
+            throw new ArgumentException($"{IncludeMembersRule} '{expression}' is not one.", IncludeMembersParameter);
+
+        if (!IsIncludableType(property.PropertyType))
+            throw new ArgumentException(
+                $"{IncludeMembersRule} '{property.Name}' is a {property.PropertyType.Name}; " +
+                "an included member must be an object whose properties feed the destination, " +
+                "not a string, primitive, enum or collection.", IncludeMembersParameter);
+
+        return property;
+    }
+
+    private static bool IsIncludableType(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type == typeof(string) || type.IsPrimitive || type.IsEnum || type == typeof(decimal))
+            return false;
+        if (typeof(System.Collections.IEnumerable).IsAssignableFrom(type))
+            return false;
+        // Built-in scalar structs: DateTime, DateTimeOffset, TimeSpan, Guid, DateOnly, TimeOnly, Int128, ...
+        return !(type.IsValueType && type.Namespace == "System");
     }
 
     private static string GetMemberName<TMember>(Expression<Func<TDst, TMember>> expression)

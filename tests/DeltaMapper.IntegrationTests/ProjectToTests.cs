@@ -601,7 +601,7 @@ public class ProjectToTests
     }
 
     [Fact]
-    public void ProjectTo_skips_collection_with_no_element_type_map()
+    public void ProjectTo_throws_for_collection_with_no_element_type_map()
     {
         var config = MapperConfiguration.Create(cfg => cfg.AddProfile<DepartmentOnlyProfile>());
         var departments = new List<DepartmentEntity>
@@ -614,11 +614,9 @@ public class ProjectToTests
             }
         }.AsQueryable();
 
-        var result = departments.ProjectTo<DepartmentEntity, DepartmentDto>(config).ToList();
+        // 1.3.0: a matched member the projection cannot build is refused instead of silently skipped.
+        var act = () => departments.ProjectTo<DepartmentEntity, DepartmentDto>(config).ToList();
 
-        result[0].Id.Should().Be(1);
-        result[0].Name.Should().Be("Engineering");
-        // Employees should be default (empty list from initializer) — no type map registered
-        result[0].Employees.Should().BeEmpty();
+        act.Should().Throw<DeltaMapperException>().WithMessage("*Employees*");
     }
 }

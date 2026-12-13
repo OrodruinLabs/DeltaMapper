@@ -30,7 +30,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
             Location attributeLocation,
             AttributeConfig config)
         {
-            var srcReadableProps = GetReadableProperties(src);
+            var srcReadableProps = SourceProperties.GetReadable(src);
 
             // Build suppressed set: properties covered by [IgnoreMember] or [MapMember]
             var suppressedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -150,7 +150,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
             INamedTypeSymbol dst,
             AttributeConfig config)
         {
-            var srcProps = GetReadableProperties(src);
+            var srcProps = SourceProperties.GetReadable(src);
             var dstProps = GetWritableProperties(dst);
 
             foreach (var mapMember in config.MapMembers)
@@ -263,14 +263,6 @@ namespace DeltaMapper.SourceGen.Diagnostics
             return type.GetMembers()
                 .OfType<IPropertySymbol>()
                 .Where(p => !p.IsStatic && !p.IsIndexer && p.SetMethod is not null)
-                .ToList();
-        }
-
-        private static List<IPropertySymbol> GetReadableProperties(INamedTypeSymbol type)
-        {
-            return type.GetMembers()
-                .OfType<IPropertySymbol>()
-                .Where(p => !p.IsStatic && !p.IsIndexer && p.GetMethod is not null)
                 .ToList();
         }
 

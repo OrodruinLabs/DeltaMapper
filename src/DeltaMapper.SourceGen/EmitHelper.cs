@@ -100,7 +100,7 @@ using System.Linq;
 {indent}    }};
 
 {indent}    /// <summary>
-{indent}    /// Maps <see cref=""{srcFullName}""/> to <see cref=""{dstFullName}""/> with zero overhead.
+{indent}    /// Maps <see cref=""{srcFullName}""/> to <see cref=""{dstFullName}""/> by direct property assignment, without <c>IMapper</c> dispatch.
 {indent}    /// Call directly for maximum performance (bypasses IMapper pipeline).
 {indent}    /// </summary>
 {indent}    public static {dstFullName} {publicName}({srcFullName} src)
@@ -127,7 +127,7 @@ using System.Linq;
 {indent}    }}
 
 {indent}    /// <summary>
-{indent}    /// Maps <see cref=""{srcFullName}""/> to <see cref=""{dstFullName}""/> with zero overhead.
+{indent}    /// Maps <see cref=""{srcFullName}""/> to <see cref=""{dstFullName}""/> by direct property assignment, without <c>IMapper</c> dispatch.
 {indent}    /// Call directly for maximum performance (bypasses IMapper pipeline).
 {indent}    /// </summary>
 {indent}    public static {dstFullName} {publicName}({srcFullName} src)
@@ -676,9 +676,7 @@ using System.Linq;
         private static List<(string Name, ITypeSymbol Type, IPropertySymbol Symbol)>
             GetReadablePropertiesWithSymbol(INamedTypeSymbol type)
         {
-            return type.GetMembers()
-                .OfType<IPropertySymbol>()
-                .Where(p => !p.IsStatic && !p.IsIndexer && p.GetMethod is not null)
+            return SourceProperties.GetReadable(type)
                 .Select(p => (p.Name, (ITypeSymbol)p.Type, p))
                 .ToList();
         }
@@ -696,9 +694,7 @@ using System.Linq;
         private static List<(string Name, ITypeSymbol Type)>
             GetReadablePropertiesSimple(INamedTypeSymbol type)
         {
-            return type.GetMembers()
-                .OfType<IPropertySymbol>()
-                .Where(p => !p.IsStatic && !p.IsIndexer && p.GetMethod is not null)
+            return SourceProperties.GetReadable(type)
                 .Select(p => (p.Name, (ITypeSymbol)p.Type))
                 .ToList();
         }

@@ -252,4 +252,45 @@ public class MapperGeneratorFlatTests
         sourceText.Should().Contain("ArgumentNullException.ThrowIfNull(src)",
             "public method should validate input");
     }
+
+    [Fact]
+    public void Generator_InterfaceSource_MapsPropertiesInheritedFromBaseInterface()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public interface IEntity
+                {
+                    int Id { get; }
+                }
+
+                public interface IPerson : IEntity
+                {
+                    string Name { get; }
+                }
+
+                public class PersonDto
+                {
+                    public int Id { get; set; }
+                    public string Name { get; set; } = "";
+                }
+
+                [GenerateMap(typeof(IPerson), typeof(PersonDto))]
+                public partial class PersonProfile { }
+            }
+            """;
+
+        var (result, outputCompilation) = GeneratorTestHelper.RunGeneratorWithCompilation(source);
+
+        var mapTree = result.GeneratedTrees
+            .Single(t => t.FilePath.EndsWith("PersonProfile.IPerson_To_PersonDto.g.cs"));
+        var sourceText = mapTree.ToString();
+        sourceText.Should().Contain("src.Id", "Id is declared on the base interface IEntity, an own member of IPerson");
+        sourceText.Should().Contain("src.Name");
+        outputCompilation.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty();
+    }
 }

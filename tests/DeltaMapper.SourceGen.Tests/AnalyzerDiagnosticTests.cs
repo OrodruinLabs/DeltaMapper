@@ -370,6 +370,63 @@ public class AnalyzerDiagnosticTests
     }
 
     [Fact]
+    public void DM001_IsNotReported_ForPropertyInheritedFromBaseInterfaceOfSource()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public interface IEntity { int Id { get; } }
+                public interface IPerson : IEntity { string Name { get; } }
+
+                public class PersonDto
+                {
+                    public int Id { get; set; }
+                    public string Name { get; set; } = "";
+                }
+
+                [GenerateMap(typeof(IPerson), typeof(PersonDto))]
+                public partial class PersonProfile { }
+            }
+            """;
+
+        var result = GeneratorTestHelper.RunGenerator(source);
+
+        result.Diagnostics.Should().NotContain(d => d.Id == "DM001",
+            "the generator maps Id from the base interface IEntity, so PersonDto.Id is not unmapped");
+    }
+
+    [Fact]
+    public void DM003_IsNotReported_WhenMapMemberNamesPropertyInheritedFromBaseInterface()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public interface IEntity { int Key { get; } }
+                public interface IPerson : IEntity { string Name { get; } }
+
+                public class PersonDto
+                {
+                    public int Id { get; set; }
+                    public string Name { get; set; } = "";
+                }
+
+                [GenerateMap(typeof(IPerson), typeof(PersonDto))]
+                [MapMember(typeof(IPerson), typeof(PersonDto), "Id", "Key")]
+                public partial class PersonProfile { }
+            }
+            """;
+
+        var result = GeneratorTestHelper.RunGenerator(source);
+
+        result.Diagnostics.Should().NotContain(d => d.Id == "DM001" || d.Id == "DM003" || d.Id == "DM004",
+            "IPerson.Key is inherited from IEntity and is a readable source property");
+    }
+
+    [Fact]
     public void DM003_IsReported_WhenNullSubstituteReferencesNonExistentProperty()
     {
         const string source = """

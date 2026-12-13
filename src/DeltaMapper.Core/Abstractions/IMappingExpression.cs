@@ -34,4 +34,17 @@ public interface IMappingExpression<TSrc, TDst>
     /// Automatically register the reverse mapping (TDst to TSrc) using convention matching.
     /// </summary>
     IMappingExpression<TSrc, TDst> ReverseMap();
+
+    /// <summary>
+    /// Lets the members of the given source members fill destination members by name, as if they were
+    /// the source's own (for example a command built from an envelope's <c>Body</c>).
+    /// A destination member that both an included member and another source (the source's own property,
+    /// flattening or unflattening, or another included member) could fill makes the configuration fail to
+    /// build until ForMember states which one is meant; so does a member configured by more than one
+    /// ForMember call on this map. Unflattening reads the source's own members only.
+    /// Each argument must be a member read straight off the source (<c>s =&gt; s.Body</c>) whose type
+    /// is an object, not a string, primitive, enum or collection. Including a member twice has no effect.
+    /// </summary>
+    IMappingExpression<TSrc, TDst> IncludeMembers(params Expression<Func<TSrc, object?>>[] members)
+        => throw new NotSupportedException("This IMappingExpression implementation does not support IncludeMembers.");
 }

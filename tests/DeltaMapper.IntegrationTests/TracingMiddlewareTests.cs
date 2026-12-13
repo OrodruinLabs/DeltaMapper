@@ -19,6 +19,16 @@ public class TracingDest
     public string Name { get; set; } = string.Empty;
 }
 
+public class FailingTracingSource
+{
+    public string Code { get; set; } = string.Empty;
+}
+
+public class FailingTracingDest
+{
+    public int Code { get; set; }
+}
+
 // ─── Mapping profile ───────────────────────────────────────────────────────────
 
 public class TracingProfile : Profile
@@ -27,6 +37,28 @@ public class TracingProfile : Profile
     {
         CreateMap<TracingSource, TracingDest>();
     }
+}
+
+public class ParseFailureProfile : Profile
+{
+    public ParseFailureProfile()
+    {
+        CreateMap<FailingTracingSource, FailingTracingDest>()
+            .ForMember(d => d.Code, o => o.MapFrom(s => int.Parse(s.Code)));
+    }
+}
+
+public class DeltaMapperFailureProfile : Profile
+{
+    public const string Message = "Cannot map a value of member 'Code'.";
+
+    public DeltaMapperFailureProfile()
+    {
+        CreateMap<FailingTracingSource, FailingTracingDest>()
+            .ForMember(d => d.Code, o => o.MapFrom(s => Fail()));
+    }
+
+    private static int Fail() => throw new DeltaMapperException(Message);
 }
 
 // ─── Tests ─────────────────────────────────────────────────────────────────────
@@ -168,4 +200,61 @@ public class TracingMiddlewareTests
         // The activity must be in the Stopped state (not running)
         activity.Status.Should().NotBe(ActivityStatusCode.Error);
     }
+
+    private const string SecretValue = "sentinel-secret-4f9a";
+
+    [Fact]
+    public void Tracing06_ForeignExceptionMessage_IsNotExportedOnTheSpan()
+    {
+        // int.Parse puts the offending value in its message: it must not reach the span.
+        var activity = MapFailingSource<ParseFailureProfile>(out var thrown);
+
+        thrown.Should().BeOfType<FormatException>()
+            .Which.Message.Should().Contain(SecretValue, "the sentinel must be in the message for this test to prove anything");
+        ExportedText(activity).Should().NotContain(SecretValue);
+        activity.StatusDescription.Should().Be(typeof(FormatException).FullName);
+        ExceptionEventTags(activity)["exception.type"].Should().Be(typeof(FormatException).FullName);
+        ExceptionEventTags(activity).Should().NotContainKey("exception.message");
+    }
+
+    [Fact]
+    public void Tracing07_DeltaMapperExceptionMessage_IsExportedOnTheSpan()
+    {
+        var activity = MapFailingSource<DeltaMapperFailureProfile>(out _);
+
+        ExceptionEventTags(activity)["exception.message"].Should().Be(DeltaMapperFailureProfile.Message);
+    }
+
+    private static Activity MapFailingSource<TProfile>(out Exception? thrown) where TProfile : Profile, new()
+    {
+        var activities = new List<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "DeltaMapper",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = activities.Add
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        var mapper = MapperConfiguration.Create(cfg =>
+        {
+            cfg.AddMapperTracing();
+            cfg.AddProfile<TProfile>();
+        }).CreateMapper();
+
+        thrown = Record.Exception(() =>
+            mapper.Map<FailingTracingSource, FailingTracingDest>(new FailingTracingSource { Code = SecretValue }));
+
+        return activities.Single(a => a.OperationName == "Map FailingTracingSource -> FailingTracingDest");
+    }
+
+    private static IReadOnlyDictionary<string, object?> ExceptionEventTags(Activity activity) =>
+        activity.Events.Single(e => e.Name == "exception").Tags.ToDictionary(t => t.Key, t => t.Value);
+
+    private static string ExportedText(Activity activity) =>
+        string.Join('|', activity.Tags.Select(t => t.Value)
+            .Concat(activity.TagObjects.Select(t => t.Value?.ToString()))
+            .Concat(activity.Events.SelectMany(e => e.Tags.Select(t => t.Value?.ToString())))
+            .Append(activity.StatusDescription)
+            .Append(activity.DisplayName));
 }

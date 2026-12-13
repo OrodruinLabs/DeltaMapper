@@ -4,7 +4,7 @@ namespace DeltaMapper.Middleware;
 
 /// <summary>
 /// Chains registered middleware components around the core mapping delegate.
-/// When no middleware is registered, the core delegate is invoked directly (zero overhead).
+/// When no middleware is registered, the core delegate is invoked directly.
 /// </summary>
 internal sealed class MappingPipeline(IReadOnlyList<IMappingMiddleware> middlewares)
 {

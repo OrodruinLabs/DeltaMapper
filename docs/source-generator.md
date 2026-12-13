@@ -22,15 +22,17 @@ public partial class UserProfile { }
 The generator emits:
 - A private `Map_User_To_UserDto(src, dst)` method with direct assignments
 - A private `Create_User_To_UserDto(src)` factory (object initializer for flat types, two-step for nested/collections)
-- A public `MapUserToUserDto(src)` method for zero-overhead direct calls
+- A public `MapUserToUserDto(src)` method you can call directly, skipping `IMapper` dispatch
 - A `[ModuleInitializer]` that registers delegates in `GeneratedMapRegistry`
 
 ## Two Performance Tiers
 
 | Call Pattern | Mean (flat) | Use When |
 |---|---:|---|
-| `UserProfile.MapUserToUserDto(src)` | **7.2 ns** | Hot path, no middleware needed |
-| `mapper.Map<User, UserDto>(src)` | **24 ns** | DI, middleware, hooks, Patch |
+| `UserProfile.MapUserToUserDto(src)` | **8.6 ns** | Hot path, no middleware needed |
+| `mapper.Map<User, UserDto>(src)` | **24 ns** | DI and one `IMapper` API |
+
+5-property object, .NET 10, Apple M1 Max; hand-written code took 7.0 ns in the same run. See [BENCHMARKS.md](../BENCHMARKS.md).
 
 The IMapper path automatically detects and uses source-gen delegates when available, unless an explicit runtime profile is registered for the same type pair (compiled maps take precedence).
 
@@ -135,4 +137,4 @@ public partial class AppMappingProfile { }
 3. It applies `[IgnoreMember]`, `[MapMember]`, and `[NullSubstitute]` overrides from sibling attributes on the same class
 4. It emits assignment code handling simple types, nested objects, and collections
 5. A `[ModuleInitializer]` static method registers all delegates in `GeneratedMapRegistry` before `Main()` runs
-6. `Mapper.Map<>()` checks the registry and uses the generated factory on the fast path
+6. `Mapper.Map<>()` calls the generated factory directly when no middleware is registered and no runtime `CreateMap` exists for the same pair (a runtime map takes precedence, for example one with `BeforeMap` or `AfterMap`)

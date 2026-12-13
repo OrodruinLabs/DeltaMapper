@@ -7,7 +7,61 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [Unreleased]
+## [1.3.0] — Unreleased
+
+One resolution of every destination member, done once when the configuration is built, now drives `Map`, `ProjectTo`, `AssertConfigurationIsValid()` and the new `GetTypeMaps()`.
+
+`ProjectTo` keeps 1.2.0's numeric and enum casts for pairs `Map` does not convert, and projects a member covered by `CreateTypeConverter` without the converter (see the EF Core guide).
+
+### Added
+
+- **Records and constructor-only types in `ProjectTo`.** Positional records, records with extra `init` properties, init-only classes and classes with get-only properties set by a constructor all project. Types with a public parameterless constructor project as `new Dto { ... }`, as in 1.2.0; the others carry member information, so EF Core can compose `Where` and `OrderBy` after them (see the EF Core guide for the limits).
+- **`MapperConfiguration.GetProjection<TSource, TDestination>()`** and **`GetProjection(Type, Type)`** — the projection expression for a map, built once per pair and cached. Use it with `Queryable.Select`, or compile it.
+- **`IMapper.ProjectTo`** — `ProjectTo<TSource, TDestination>(IQueryable<TSource>)`, `ProjectTo<TDestination>(IQueryable)` and `ProjectTo(IQueryable, Type)`. They are default interface members, so an `IMapper` implementation written against 1.2.0 still compiles; calling them on it throws `NotSupportedException`.
+- **`IMappingExpression.IncludeMembers(s => s.Body, ...)`** — an included member's properties fill destination members by name, for example a command built from an envelope's `Body`. A member that more than one source could fill (the source's own property, flattening or unflattening, or another included member) stops the configuration from building until `ForMember` states which one is meant, in every `MemberList` mode, so a body can never silently replace an envelope value. A member configured by more than one `ForMember` call on such a map stops the build too. A null included member does not throw: reference and nullable members it would fill become null, and non-nullable value-type properties keep their value.
+- **`MemberList.Both`** — checks the destination side and the source side of a map together.
+- **Build-time errors for `IncludeMembers` maps.** `Ambiguous source for member ...` and `... is configured by N ForMember calls` are thrown by `MapperConfiguration.Create` (all errors in one `DeltaMapperException`), so a host that never calls `AssertConfigurationIsValid()` still cannot run such a map. Only the last registration of a pair is checked. A configuration held in a static field surfaces the error as a `TypeInitializationException`; the message is in `InnerException`.
+- **`MapperConfiguration.GetTypeMaps()`** — a read-only list of every map (`TypeMapInfo`) and how each destination member is bound (`MemberMapInfo`: kind, source path, `MapFrom` lambda, types, whether it has a condition). The kinds are the new public enum `MemberMapKind`.
+- **`MemberMapInfo.SourcePaths` and `ReadsWholeSource`** — the source paths a member reads: the bound path, the paths of a `MapFrom` lambda, the flat properties behind an unflattened member and the paths its `Condition` reads, except for an unflattened member, whose `Condition` is not applied. An `Unmapped` member that has a matched source member lists it, because `ProjectTo` reads it (`SourcePath` is unchanged). Each path is the longest chain of member accesses in the lambda, so it can sit above or below the member actually read; the API reference gives the matching rule. `ReadsWholeSource` is true when a `MapFrom` lambda or a `Condition` uses the source object itself, as in `s => Describe(s)`, so a partial `SourcePaths` is not read as "reads only these".
+- **`TypeMapInfo.RunsCustomCode`** — true when `BeforeMap`, `AfterMap` or `ConstructUsing` is set. That code can write any member from any source member without showing in `SourcePaths`.
+- **`MemberMapInfo.HasDefaultValue`** — true for a constructor parameter declared with a default value, including `= default`.
+- **`IMapper.GetProjection<TSource, TDestination>()`** and **`GetProjection(Type, Type)`** — the projection expression, reachable from an `IMapper`. Default interface members, so an `IMapper` implementation written against 1.2.0 still compiles; calling them on it throws `NotSupportedException`.
+- **Arrays in projections** — array destination members project with `.Select(...).ToArray()`.
+
+### Changed
+
+| Change | Before (1.2.0) | After (1.3.0) |
+|---|---|---|
+| `ProjectTo`, enum to a different enum type | numeric conversion (wrong when the two enums number their members differently) | maps by name, as `Map` does. A row holding a source name the destination enum lacks gives null (nullable destination) or a value that is not a member of the destination enum, for that row only. A `[Flags]` pair whose members differ keeps the numeric conversion |
+| `ProjectTo`, a nested member or collection element whose types have no registered map | elements left out (null); nested members failed with a raw `InvalidOperationException` | the projection build throws `DeltaMapperException` naming the map, the member and the reason |
+| `ProjectTo`, a dictionary member that needs conversion | left out silently | the projection build throws `DeltaMapperException` naming the member |
+| `ProjectTo`, a member covered by `CreateTypeConverter` | the converter was not used; a pair with no other conversion failed with a raw "No coercion operator" error | the converter is still not used: the member projects as the pair would without it (nested map, collection, numeric or enum cast). A pair with no such conversion throws `DeltaMapperException` naming the converter. `Map` runs the converter |
+| `ProjectTo`, a nested class DTO whose source navigation is null | `new Dto(...)` over a null navigation | null-checked: a null navigation gives a null DTO, as `Map` does |
+| `ProjectTo`, `Nullable<T>` into `T` | conversion that fails on null | `value ?? default(T)`, as `Map` does (SQL `COALESCE`) |
+| `ProjectTo`, unflattened members (`CustomerName` into `Customer.Name`) | silently left out | projected |
+| `ProjectTo`, a stored enum value that is not a member of the source enum | numeric conversion | null for a nullable destination enum; otherwise a value that is not a member of the destination enum (-1 when signed and unused, else the highest unused value), so `Enum.IsDefined` and exhaustive `switch`es catch it |
+| Constructor choice for `Map` | a constructor was usable only when every parameter had a same-named source property or a `ForMember` | the largest public constructor whose parameters all resolve, counting flattening, nested maps and conversions; a larger constructor may now be chosen |
+| Type converter ranking | on settable properties, a converter for a collection or class pair was unreachable | an exact-pair `CreateTypeConverter` now ranks above dictionary, collection and nested-map handling for every destination style, as constructor parameters already did |
+| `Condition` on a flattened member | silently ignored | honoured, as it already was for name-matched members |
+| A `CreateTypeConverter` for a pair that can be assigned as is (`T` onto `T`) or widened numerically (`int` onto `long`), on a constructor parameter | the converter ran | the value is assigned or widened, as on settable properties: such a pair never uses a converter |
+| An `init` member of a class type with no registered map | validation reported it unmapped and `Map` left it null | treated like a settable member: validation does not report it, and `Map` now throws `No mapping registered` |
+| Source types that are interfaces | properties inherited from a base interface were not seen, so the members they match were unmapped | they are the source's own members, for matching, flattening, `IncludeMembers` precedence and validation. `AssertConfigurationIsValid()` with `MemberList.Source` or `Both` can newly report them, and `Map` can throw `No mapping registered` for a class-typed member they now match. The source generator and its DM001, DM003 and DM004 analyzer read base-interface properties the same way |
+| `MemberList.Source` tracking of `MapFrom` | the root of each member chain, from simple expression shapes only | the longest chain of member accesses in the expression, through any expression shape: `s => s.Body.PersonId` consumes `Body.PersonId`, and a source member counts as consumed when a path equals it, starts with it, or is a prefix of it |
+| `MemberList.Source`, a property read only by a `Condition` | reported as unconsumed | counted as consumed |
+| `MemberList.Source`, unflattening into a nested member of an incompatible type (`CustomerAge` as `string` into `Customer.Age` as `int`) | counted as consumed | reported as an unconsumed source property |
+| Mapping errors for a dictionary entry or an enum value that cannot be mapped | the message included the dictionary key or the enum value | the message names the member and the types and leaves the data out (`Cannot map a value of member 'Status'. No matching name found from 'A' to 'B'.`) |
+| `IMapper.ProjectTo` and `IMapper.GetProjection` | not members of `IMapper` | instance members. An extension method on `IMapper` with the same signature is no longer called after you recompile, because the instance member takes precedence |
+| Telemetry on a failed map (`DeltaMapper.OpenTelemetry`) | the span status description and the `exception.message` of the exception event carried the message of any exception | the status description is the exception's type name, and `exception.message` is exported only for a `DeltaMapperException`, because the message of another exception can carry the value being mapped |
+| `DeltaMapper.EFCore` | carried its own projection builder | `ProjectTo` keeps its signatures and forwards to the core projection |
+
+### Fixed
+
+- **`Map` into constructor types.** Constructor parameters and `init`-only properties now get flattening, nested maps, dictionaries, numeric widening and type converters, as settable properties do. Classes with get-only properties set by a constructor now map; 1.2.0 threw.
+- **Benchmarks.** The benchmark suite runs again, and the source-generated nested and collection scenarios now map every member. Numbers in `BENCHMARKS.md` are re-measured.
+- `PackageReleaseNotes` in the package metadata still described v1.0.0.
+- **`Patch` on records and other types built through a constructor.** 1.2.0 reported no changes and returned the destination unchanged. `Patch` now compares the destination passed in with the new instance and returns the new instance in `Result`.
+- **A cycle into types built through a constructor** (records that reference each other) threw an `ArgumentException` about a type conversion; it now throws `DeltaMapperException` explaining the cycle and how to break it.
+- **Documentation.** The OpenTelemetry guide has performance notes, and the migration guide's AutoMapper API references are updated.
 
 ---
 

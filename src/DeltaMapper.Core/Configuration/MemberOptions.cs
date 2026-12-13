@@ -12,10 +12,22 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
     public Func<object, bool>? ConditionPredicate { get; private set; }
 
     /// <summary>
-    /// Source member names referenced in the MapFrom expression (best-effort extraction).
-    /// Used for MemberList.Source validation tracking.
+    /// Source paths the MapFrom expression reads, such as "Body.PersonId": every longest member-access
+    /// chain rooted at the lambda's parameter. Used for MemberList.Source validation tracking.
     /// </summary>
-    public List<string> ReferencedSourceMembers { get; } = [];
+    public List<string> ReferencedSourcePaths { get; } = [];
+
+    /// <summary>
+    /// True when the MapFrom expression uses its parameter outside a member-access chain, such as
+    /// <c>s =&gt; Describe(s)</c> or <c>s.GetTitle()</c>: it can read any member of the source.
+    /// </summary>
+    public bool ReadsWholeSource { get; private set; }
+
+    /// <summary>Source paths the Condition predicate reads, collected the same way as <see cref="ReferencedSourcePaths"/>.</summary>
+    public List<string> ConditionSourcePaths { get; } = [];
+
+    /// <summary>True when the Condition predicate uses its parameter outside a member-access chain.</summary>
+    public bool ConditionReadsWholeSource { get; private set; }
 
     /// <summary>
     /// The original lambda expression from MapFrom(), preserved for ProjectTo expression tree rewriting.
@@ -29,38 +41,54 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
         Resolver = src => compiled((TSrc)src);
         ResolverReturnType = typeof(TResult);
         SourceExpression = resolver;
-        // Extract source member names from simple expression patterns (s => s.Prop, s => s.Prop.Sub)
-        ExtractSourceMembers(resolver.Body);
+        var collector = CollectReads(resolver);
+        ReferencedSourcePaths.AddRange(collector.Paths);
+        ReadsWholeSource = collector.ReadsWholeSource;
     }
 
-    private void ExtractSourceMembers(Expression expr)
+    private static SourcePathCollector CollectReads(LambdaExpression lambda)
     {
-        switch (expr)
+        var collector = new SourcePathCollector(lambda.Parameters[0]);
+        collector.Visit(lambda.Body);
+        return collector;
+    }
+
+    /// <summary>
+    /// Collects every longest chain of member accesses that starts at the given lambda parameter.
+    /// Members of other parameters (for example the element of a nested Select) are not the source's.
+    /// </summary>
+    private sealed class SourcePathCollector(ParameterExpression root) : ExpressionVisitor
+    {
+        public List<string> Paths { get; } = [];
+
+        /// <summary>True when the root parameter appears outside a member-access chain.</summary>
+        public bool ReadsWholeSource { get; private set; }
+
+        protected override Expression VisitParameter(ParameterExpression node)
         {
-            case UnaryExpression unary:
-                ExtractSourceMembers(unary.Operand);
-                break;
-            case BinaryExpression binary:
-                ExtractSourceMembers(binary.Left);
-                ExtractSourceMembers(binary.Right);
-                break;
-            case MethodCallExpression call:
-                if (call.Object != null) ExtractSourceMembers(call.Object);
-                foreach (var arg in call.Arguments) ExtractSourceMembers(arg);
-                break;
-            case MemberExpression member:
-                // Walk chain to find root parameter member (e.g., s.Customer.Name → "Customer")
-                var current = (Expression)member;
-                while (current is MemberExpression m)
-                {
-                    if (m.Expression is ParameterExpression)
-                    {
-                        ReferencedSourceMembers.Add(m.Member.Name);
-                        return;
-                    }
-                    current = m.Expression!;
-                }
-                break;
+            if (node == root)
+                ReadsWholeSource = true;
+            return node;
+        }
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            var names = new List<string>();
+            Expression? current = node;
+            while (current is MemberExpression member)
+            {
+                names.Add(member.Member.Name);
+                current = member.Expression;
+            }
+
+            if (current != root)
+                return base.VisitMember(node);
+
+            names.Reverse();
+            var path = string.Join(".", names);
+            if (!Paths.Contains(path))
+                Paths.Add(path);
+            return node;
         }
     }
 
@@ -88,5 +116,8 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
                 "Use Condition() alone to conditionally skip mapping.");
         var compiled = predicate.Compile();
         ConditionPredicate = src => compiled((TSrc)src);
+        var collector = CollectReads(predicate);
+        ConditionSourcePaths.AddRange(collector.Paths);
+        ConditionReadsWholeSource = collector.ReadsWholeSource;
     }
 }

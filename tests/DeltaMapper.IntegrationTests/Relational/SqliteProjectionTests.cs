@@ -1,0 +1,128 @@
+using DeltaMapper.EFCore;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace DeltaMapper.IntegrationTests.Relational;
+
+/// <summary>
+/// Projections executed as real SQL on SQLite, checking results rather than SQL text.
+/// </summary>
+public class SqliteProjectionTests : IDisposable
+{
+    private readonly SqliteContext _db = SqliteContext.CreateSeeded();
+    private static MapperConfiguration Config => RelationalConfig.Instance;
+
+    public void Dispose() => _db.Dispose();
+
+    [Fact]
+    public void PositionalRecord_Results()
+    {
+        var result = _db.Orders.ProjectTo<ROrder, PosRec>(Config).OrderBy(d => d.Id).ToList();
+
+        result.Should().Equal(new PosRec(1, "first"), new PosRec(2, null));
+    }
+
+    [Fact]
+    public void NestedRecord_NullNavigation_GivesNullDto()
+    {
+        var result = _db.Orders.ProjectTo<ROrder, NestedRec>(Config).OrderBy(d => d.Id).ToList();
+
+        result[0].Customer.Should().Be(new CustomerRec("Ann"));
+        result[1].Customer.Should().BeNull();
+    }
+
+    [Fact]
+    public void Collections_Results()
+    {
+        var lists = _db.Orders.ProjectTo<ROrder, ListRec>(Config).OrderBy(d => d.Id).ToList();
+        var arrays = _db.Orders.ProjectTo<ROrder, ArrayRec>(Config).OrderBy(d => d.Id).ToList();
+
+        lists[0].Items.Select(i => i.Sku).Should().BeEquivalentTo("a", "b");
+        lists[1].Items.Should().BeEmpty();
+        arrays[0].Items.Select(i => i.Sku).Should().BeEquivalentTo("a", "b");
+    }
+
+    [Fact]
+    public void Enum_ByName_Results()
+    {
+        var kinds = _db.Orders.ProjectTo<ROrder, KindRec>(Config).OrderBy(d => d.Id).Select(d => d.Kind).ToList();
+        var nullableKinds = _db.Orders.ProjectTo<ROrder, KindNRec>(Config).OrderBy(d => d.Id).Select(d => d.KindN).ToList();
+
+        kinds.Should().Equal(EB.X, EB.Y);
+        nullableKinds.Should().Equal(null, EB.Y);
+    }
+
+    [Fact]
+    public void Enum_UndefinedStoredValue_IsNeverARealMember()
+    {
+        _db.Database.ExecuteSqlRaw("UPDATE Orders SET Kind = 7 WHERE Id = 2");
+
+        var kind = _db.Orders.ProjectTo<ROrder, KindRec>(Config).Single(d => d.Id == 2).Kind;
+
+        Enum.IsDefined(kind).Should().BeFalse();
+    }
+
+    [Fact]
+    public void NullableToValue_Results()
+    {
+        var ranks = _db.Orders.ProjectTo<ROrder, RankRec>(Config).OrderBy(d => d.Id).Select(d => d.Rank).ToList();
+
+        ranks.Should().Equal(0, 5);
+    }
+
+    [Fact]
+    public void Flattened_NullIntermediate_NullableDestination_IsNull()
+    {
+        var result = _db.Orders.ProjectTo<ROrder, FlatRec>(Config).OrderBy(d => d.Id).ToList();
+
+        result.Should().Equal(new FlatRec(1, "Ann"), new FlatRec(2, null));
+    }
+
+    [Fact]
+    public void Flattened_NullIntermediate_NonNullableValueType_Throws()
+    {
+        // The stated exception to parity (spec 5.4): Map leaves 0, a relational projection fails loudly.
+        var act = () => _db.Orders.ProjectTo<ROrder, FlatAgeRec>(Config).ToList();
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void InitOnlyWithParameterlessConstructor_ComposesWhereOnEveryMember()
+    {
+        var result = _db.Orders.ProjectTo<ROrder, InitBoth>(Config)
+            .Where(d => d.Id > 1 && d.Rank == 5)
+            .ToList();
+
+        result.Should().ContainSingle().Which.Id.Should().Be(2);
+    }
+
+    [Fact]
+    public void EnumToInt_AndNarrowingNumeric_GiveTheStoredValues()
+    {
+        var kinds = _db.Orders.ProjectTo<ROrder, KindCodeRec>(Config).OrderBy(d => d.Id).Select(d => d.Kind).ToList();
+        var ids = _db.Orders.ProjectTo<ROrder, IdShortRec>(Config).OrderBy(d => d.Id).Select(d => d.Id).ToList();
+
+        kinds.Should().Equal(1, 2);
+        ids.Should().Equal((short)1, (short)2);
+    }
+
+    [Fact]
+    public void Enum_MissingName_GivesNull_ForThatRowOnly()
+    {
+        var kinds = _db.Orders.ProjectTo<ROrder, KindOnlyXRec>(Config).OrderBy(d => d.Id).Select(d => d.Kind).ToList();
+
+        kinds.Should().Equal(EOnlyX.X, null);
+    }
+
+    [Fact]
+    public void CollectionWithATypeConverter_ProjectsTheElementsInTheQuery_NotTheConverter()
+    {
+        var lists = _db.Orders.ProjectTo<ROrder, ListRec>(RelationalConfig.WithItemListConverter)
+            .OrderBy(d => d.Id).ToList();
+
+        lists[0].Items.Select(i => i.Sku).Should().BeEquivalentTo("a", "b");
+        lists[1].Items.Should().BeEmpty();
+    }
+}

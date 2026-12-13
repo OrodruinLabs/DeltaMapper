@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/OrodruinLabs/DeltaMapper/main/assets/banner.png" alt="DeltaMapper — map only what changed; fast, diff-aware .NET object mapping" width="100%" />
+  <img src="https://raw.githubusercontent.com/OrodruinLabs/DeltaMapper/main/assets/banner.png" alt="DeltaMapper — map only what changed; diff-aware .NET object mapping" width="100%" />
 </p>
 
 <h1 align="center">DeltaMapper</h1>
 
-<p align="center"><em>Fast, diff-aware .NET object mapper. MIT licensed. Minimal dependencies.</em></p>
+<p align="center"><em>Diff-aware .NET object mapper with an optional source generator. MIT licensed. Minimal dependencies.</em></p>
 
 <p align="center">
   <a href="https://www.nuget.org/packages/DeltaMapper"><img src="https://img.shields.io/nuget/v/DeltaMapper.svg" alt="NuGet" /></a>
@@ -18,23 +18,24 @@
 
 ## Benchmarks at a Glance
 
-| Scenario | DeltaMapper | Mapperly | AutoMapper | Hand-written |
-|----------|------------:|---------:|-----------:|-------------:|
-| **Flat object** (5 props) | **7 ns** / 48 B | 7 ns / 48 B | 47 ns / 48 B | 7 ns / 48 B |
-| **Nested object** (2 levels) | **24 ns** / 80 B | 21 ns / 120 B | 55 ns / 120 B | 19 ns / 120 B |
-| **Collection** (10 items) | **22 ns** / 64 B | 101 ns / 520 B | 183 ns / 712 B | 121 ns / 592 B |
+| Scenario | DeltaMapper (source-generated) | Mapperly | AutoMapper | Hand-written |
+|----------|-------------------------------:|---------:|-----------:|-------------:|
+| **Flat object** (5 props) | 9 ns direct · 24 ns via `IMapper` / 48 B | 8 ns / 48 B | 54 ns / 48 B | 7 ns / 48 B |
+| **Nested object** (2 levels) | 42 ns / 120 B | 40 ns / 120 B | 75 ns / 120 B | 34 ns / 120 B |
+| **Collection** (10 items) | 143 ns / 592 B | 113 ns / 520 B | 237 ns / 712 B | 136 ns / 592 B |
 
-> Source-generated `[GenerateMap]` benchmarks: flat scenario uses direct calls; nested/collection use the `IMapper` source-gen path. Numbers are rounded from [BENCHMARKS.md](BENCHMARKS.md). Apple M1 Max, .NET 10.
+> `[GenerateMap]` maps; nested and collection rows go through `IMapper`. Apple M1 Max, .NET 10. Full results, including the runtime `Profile` path, are in [BENCHMARKS.md](BENCHMARKS.md).
 
 ---
 
 ## Why DeltaMapper?
 
-- **Near-zero overhead** — source-generated direct calls run at 7 ns, comparable to hand-written code
+- **Close to hand-written with the source generator** — a direct call to a generated map takes 8.6 ns against 7.0 ns hand-written on a 5-property object
 - **`MappingDiff<T>`** — map _and_ get a structured change set in one call
 - **Source generator** — `[GenerateMap]` emits assignment code at build time, zero reflection; `[IgnoreMember]`, `[MapMember]`, and `[NullSubstitute]` attributes customize maps without runtime Profiles
 - **Full IMapper pipeline** — DI, middleware, hooks, EF Core proxy detection, OpenTelemetry tracing
-- **`ProjectTo<T>()`** — translate profile maps into EF Core-compatible SQL projections via `IQueryable`
+- **`ProjectTo`** — translate profile maps into EF Core SQL projections, records and constructor types included
+- **`IncludeMembers` and two-way validation** — build commands from envelopes, with ambiguous members rejected when the configuration is built; `AssertConfigurationIsValid()` with `MemberList.Both`
 
 ## Get Started
 
@@ -66,7 +67,7 @@ var dto = mapper.Map<User, UserDto>(user);
 
 ```bash
 dotnet add package DeltaMapper.SourceGen          # compile-time codegen
-dotnet add package DeltaMapper.EFCore             # EF Core proxy awareness + ProjectTo
+dotnet add package DeltaMapper.EFCore             # EF Core proxy awareness + ProjectTo extensions
 dotnet add package DeltaMapper.OpenTelemetry      # Activity spans
 ```
 
@@ -87,22 +88,28 @@ if (diff.HasChanges)
 
 ## EF Core ProjectTo
 
-Project directly from an `IQueryable` to a DTO using your existing profile — no separate projection configuration needed. The mapping expression is translated to SQL by EF Core.
-
-```bash
-dotnet add package DeltaMapper.EFCore
-```
+Project directly from an `IQueryable` to a DTO using your existing profile — no separate projection configuration needed. The projection is built from the same member bindings as `Map`, and EF Core translates it to SQL.
 
 ```csharp
-var config = MapperConfiguration.Create(cfg => cfg.AddProfile<OrderProfile>());
-
-var dtos = await dbContext.Orders
-    .Where(o => o.IsActive)
-    .ProjectTo<Order, OrderDto>(config)
+var dtos = await mapper.ProjectTo<Order, OrderDto>(dbContext.Orders.Where(o => o.IsActive))
     .ToListAsync();
+
+// Positional records and constructor-only DTOs project too (1.3.0)
+public record OrderSummary(int Id, string? CustomerName, OrderStatusDto Status);
 ```
 
-`ProjectTo` supports convention matching, `ForMember`/`MapFrom`, `Ignore`, `NullSubstitute`, flattening, nested objects, and collection navigations. `BeforeMap`, `AfterMap`, `ConstructUsing`, and `Condition` are not supported in projection context.
+`ProjectTo` supports convention matching, `ForMember`/`MapFrom`, `Ignore`, `NullSubstitute`, flattening, unflattening, `IncludeMembers`, nested objects, collections and arrays, records and constructor-only types, and enum-to-enum by name. `BeforeMap`, `AfterMap`, `ConstructUsing`, `Condition` and a member it cannot translate make it throw a `DeltaMapperException` that names the map, and the member where there is one. A self-referential navigation is left out of the projection. The `DeltaMapper.EFCore` package keeps its `query.ProjectTo<Order, OrderDto>(config)` extension methods. See the [EF Core guide](docs/efcore-integration.md) for details.
+
+## Envelopes with IncludeMembers
+
+Build a command from a request envelope's body. A member that both the envelope and the body could fill has to be stated, so a body can never silently replace an envelope value:
+
+```csharp
+CreateMap<Authenticated<CreatePerson>, CreatePersonCommand>()
+    .IncludeMembers(s => s.Body);   // First, Last from Body; ActorId from the envelope's Actor.Id
+```
+
+If the envelope and the body could both fill a member, or a member is configured by two `ForMember` calls, the configuration does not build until one `ForMember` says which source is meant. `AssertConfigurationIsValid()` with `MemberList.Both` also checks that every destination member is filled and every source member is read.
 
 ## Flattening and Unflattening
 
@@ -133,7 +140,7 @@ var restored = mapper.Map<OrderFlatDto, Order>(flat);
 // restored.Customer.Name == flat.CustomerName
 ```
 
-Null intermediate objects in the flattened chain return null without throwing. Multi-level chains (`Customer.Address.Zip` → `CustomerAddressZip`) are also resolved automatically.
+A null intermediate object in the flattened chain does not throw: reference and nullable destination members receive null, and non-nullable value-type members keep their value. Multi-level chains (`Customer.Address.Zip` → `CustomerAddressZip`) are also resolved automatically.
 
 ## Assembly Scanning
 
@@ -221,18 +228,21 @@ New diagnostics added alongside these attributes:
 
 ## Performance
 
-DeltaMapper's source generator produces code comparable to hand-written — and on collections, faster than every competitor tested.
+DeltaMapper gives you three ways to call a map:
 
-| What's being mapped | DeltaMapper | vs Mapperly | vs AutoMapper |
-|---|---:|---|---|
-| Simple object (5 properties) | **7 ns** | Comparable (7 ns vs 7 ns) | 7x faster |
-| Nested object (parent + child) | **24 ns** | Within 15%, 33% less memory | 2x faster |
-| Collection (10 items) | **22 ns** | 5x faster, 8x less memory | 8x faster |
+- **Direct call to generated code** (`MyProfile.MapUserToUserDto(src)`) — closest to hand-written code, for hot paths.
+- **Generated code through `IMapper`** — the generated map behind the injectable `IMapper` API; see the [source generator guide](docs/source-generator.md) for when it applies.
+- **Runtime `Profile`** — the full feature set (`ForMember`, `IncludeMembers`, `ProjectTo`, hooks), compiled once at startup. For hot paths, add `[GenerateMap]`.
 
-> .NET 10. Times are per single mapping operation.
-> DeltaMapper allocates only the destination object — no framework overhead.
+| Scenario | DeltaMapper (source-generated) | Mapperly | AutoMapper | Hand-written |
+|----------|-------------------------------:|---------:|-----------:|-------------:|
+| **Flat object** (5 props) | 9 ns direct · 24 ns via `IMapper` / 48 B | 8 ns / 48 B | 54 ns / 48 B | 7 ns / 48 B |
+| **Nested object** (2 levels) | 42 ns / 120 B | 40 ns / 120 B | 75 ns / 120 B | 34 ns / 120 B |
+| **Collection** (10 items) | 143 ns / 592 B | 113 ns / 520 B | 237 ns / 712 B | 136 ns / 592 B |
 
-[Full benchmark results and methodology](BENCHMARKS.md)
+Per single mapping operation, .NET 10, Apple M1 Max.
+
+[Full benchmark results, including the runtime `Profile` path, and methodology](BENCHMARKS.md)
 
 ## Documentation
 
@@ -241,7 +251,7 @@ DeltaMapper's source generator produces code comparable to hand-written — and 
 | [API Reference](docs/api-reference.md) | MapperConfiguration, Profile, IMapper, conventions, flattening, assembly scanning, type converters, middleware, DI |
 | [Source Generator](docs/source-generator.md) | `[GenerateMap]`, source gen attributes, direct calls, analyzer diagnostics |
 | [EF Core Integration](docs/efcore-integration.md) | Proxy detection, lazy loading safety, `ProjectTo` |
-| [OpenTelemetry Tracing](docs/opentelemetry.md) | Activity spans, zero-overhead fast path |
+| [OpenTelemetry Tracing](docs/opentelemetry.md) | Activity spans and performance notes |
 | [Migration from AutoMapper](docs/migration-from-automapper.md) | Concept mapping table, rename scripts |
 
 ## Getting Help

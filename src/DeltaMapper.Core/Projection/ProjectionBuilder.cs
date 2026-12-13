@@ -1,0 +1,409 @@
+using System.Linq.Expressions;
+using System.Reflection;
+using DeltaMapper.Planning;
+using static DeltaMapper.Planning.TypeInspection;
+
+namespace DeltaMapper.Projection;
+
+/// <summary>
+/// Builds the <c>Expression&lt;Func&lt;TSource, TDestination&gt;&gt;</c> projection for a type pair from its
+/// member plan. The result is a pure expression tree that LINQ providers translate (EF Core to SQL).
+/// A destination member with a source the projection cannot express makes the build throw. The one
+/// matched member left out is a self-referential navigation.
+/// </summary>
+internal static class ProjectionBuilder
+{
+    private static readonly MethodInfo SelectMethod = typeof(Enumerable).GetMethods()
+        .First(m => m.Name == nameof(Enumerable.Select)
+                    && m.GetParameters().Length == 2
+                    && m.GetParameters()[1].ParameterType.GetGenericTypeDefinition() == typeof(Func<,>));
+
+    private static readonly MethodInfo ToListMethod = typeof(Enumerable).GetMethod(nameof(Enumerable.ToList))!;
+    private static readonly MethodInfo ToArrayMethod = typeof(Enumerable).GetMethod(nameof(Enumerable.ToArray))!;
+
+    internal static LambdaExpression Build(Type sourceType, Type destinationType, MapperConfiguration config)
+    {
+        var plan = config.GetPlan(sourceType, destinationType)
+            ?? throw new DeltaMapperException(
+                $"No mapping configuration found for {sourceType.Name} → {destinationType.Name}. " +
+                $"Register a map with CreateMap<{sourceType.Name}, {destinationType.Name}>() in a Profile.");
+
+        var parameter = Expression.Parameter(sourceType, "src");
+        var builder = new Builder(config, (sourceType, destinationType));
+        var body = builder.Construct(plan, parameter, nested: false);
+        return Expression.Lambda(typeof(Func<,>).MakeGenericType(sourceType, destinationType), body, parameter);
+    }
+
+    private sealed class Builder(MapperConfiguration config, (Type, Type) root)
+    {
+        // Pairs being built on the current path, to stop self-referential recursion.
+        private readonly HashSet<(Type, Type)> _visited = [root];
+
+        // ── Construction ────────────────────────────────────────────────────
+
+        public Expression Construct(TypeMapPlan plan, Expression source, bool nested)
+        {
+            RefuseUnsupported(plan, nested);
+
+            NewExpression construction;
+            var bindings = new List<MemberBinding>();
+            if (plan.Constructor == null)
+            {
+                construction = Expression.New(plan.DestinationType);
+            }
+            else if (CanUseInitializer(plan))
+            {
+                // A type with a public parameterless constructor whose constructor-bound members all have
+                // public setters (init included) projects as new T { ... }: LINQ providers compose on every member.
+                construction = Expression.New(plan.DestinationType);
+                foreach (var parameter in plan.ConstructorParameters)
+                {
+                    var value = Value(plan, parameter, source);
+                    if (value != null)
+                        bindings.Add(Expression.Bind(parameter.Property!, ConvertIfNeeded(value, parameter.Type)));
+                }
+            }
+            else
+            {
+                var args = plan.ConstructorParameters
+                    .Select(p => ConvertIfNeeded(Value(plan, p, source) ?? Expression.Constant(p.Fallback, p.Type), p.Type))
+                    .ToArray();
+
+                // Member info lets LINQ providers compose operators after the projection (EF Core needs it).
+                var withMembers = plan.ConstructorParameters.All(p => p.Property != null && p.Property.PropertyType == p.Type);
+                construction = withMembers && args.Length > 0
+                    ? Expression.New(plan.Constructor, args, plan.ConstructorParameters.Select(p => (MemberInfo)p.Property!))
+                    : Expression.New(plan.Constructor, args);
+            }
+
+            foreach (var member in plan.Properties)
+            {
+                var value = Value(plan, member, source);
+                if (value != null)
+                    bindings.Add(Expression.Bind(member.Property!, ConvertIfNeeded(value, member.Type)));
+            }
+
+            return bindings.Count == 0 ? construction : Expression.MemberInit(construction, bindings);
+        }
+
+        private static void RefuseUnsupported(TypeMapPlan plan, bool nested)
+        {
+            if (plan.ProjectionBlocker is not { } blocker)
+                return;
+
+            throw new DeltaMapperException(
+                $"ProjectTo does not support {blocker} in {(nested ? "nested map " : "")}{plan.SourceType.Name} → {plan.DestinationType.Name}. " +
+                "Remove it from the map configuration or use Map() instead.");
+        }
+
+        // ── One value per member ────────────────────────────────────────────
+
+        /// <summary>The member's value, or null when it gets none (ignored, unmapped, self-referential).</summary>
+        private Expression? Value(TypeMapPlan plan, MemberPlan member, Expression source)
+        {
+            switch (member.Kind)
+            {
+                case MemberMapKind.Ignored:
+                case MemberMapKind.Unmapped:
+                    return null;
+
+                case MemberMapKind.Explicit:
+                {
+                    var lambda = member.Configuration!.SourceExpression!;
+                    var body = new ParameterRewriter(lambda.Parameters[0], source).Visit(lambda.Body);
+                    return member.Conversion switch
+                    {
+                        ConversionKind.Collection => Collection(plan, member, body),
+                        ConversionKind.NestedMap => Nested(plan, member, body, member.SourceValueType!),
+                        _ => body,
+                    };
+                }
+
+                case MemberMapKind.NullSubstitute:
+                    return NullSubstitute(member, source);
+
+                case MemberMapKind.Unflattened:
+                {
+                    var bindings = member.UnflattenParts.Select(p => (MemberBinding)Expression.Bind(
+                        p.NestedDestination,
+                        ConvertIfNeeded(Expression.Property(source, p.Source), p.NestedDestination.PropertyType)));
+                    return Expression.MemberInit(Expression.New(member.Type), bindings);
+                }
+
+                default:
+                    return Convert(plan, member, Access(source, member.Source!));
+            }
+        }
+
+        private Expression? Convert(TypeMapPlan plan, MemberPlan member, Expression access)
+        {
+            switch (member.ProjectionConversion)
+            {
+                case ConversionKind.Direct:
+                case ConversionKind.NumericWidening:
+                case ConversionKind.SameEnumNullability:
+                    return ConvertIfNeeded(access, member.Type);
+
+                case ConversionKind.NullableToValue:
+                    return Expression.Coalesce(access, Expression.Default(member.Type));
+
+                case ConversionKind.EnumByName:
+                    return EnumByName(member, access);
+
+                case ConversionKind.Collection:
+                    return Collection(plan, member, access);
+
+                case ConversionKind.NestedMap:
+                    return Nested(plan, member, access, member.SourceValueType!);
+
+                case ConversionKind.Dictionary:
+                    throw Refusal(plan, member, "is a dictionary that needs conversion, which is not supported in projections.");
+
+                default:
+                    return CastOrNestStruct(plan, member, access);
+            }
+        }
+
+        /// <summary>
+        /// A member Map has no conversion for (or only a type converter, which a query cannot run), as 1.2.0 projected it:
+        /// a numeric or enum pair is cast, and a struct source with a registered map to a struct or class destination is
+        /// built as a nested object. Any other pair is refused.
+        /// </summary>
+        private Expression? CastOrNestStruct(TypeMapPlan plan, MemberPlan member, Expression access)
+        {
+            var sourceType = member.SourceValueType!;
+            if (IsNumericOrEnumPair(sourceType, member.Type))
+                return Expression.Convert(access, member.Type);
+
+            if (IsComplexStruct(sourceType) && (IsComplexStruct(member.Type) || IsComplexType(member.Type))
+                && config.GetPlan(sourceType, member.Type) != null)
+                return Nested(plan, member, access, sourceType);
+
+            if (member.ProjectionConversion == ConversionKind.TypeConverter)
+                throw Refusal(plan, member,
+                    $"is converted by a type converter ({Name(sourceType)} to {Name(member.Type)}), " +
+                    "which cannot run inside a query. Use MapFrom with an expression, or map in memory.");
+
+            throw Refusal(plan, member, $"has no conversion from {Name(sourceType)} to {Name(member.Type)}.");
+        }
+
+        private static Expression NullSubstitute(MemberPlan member, Expression source)
+        {
+            var substituteValue = member.Configuration!.NullSubstituteValue;
+            if (member.Source == null)
+                return Expression.Constant(substituteValue, member.Type);
+
+            var access = Access(source, member.Source);
+            // Coalesce only makes sense when the source can actually be null.
+            if (IsNonNullableValueType(access.Type))
+                return access;
+
+            var substitute = Expression.Constant(substituteValue, access.Type);
+            return Expression.Coalesce(access, substitute);
+        }
+
+        // ── Nested objects and collections ──────────────────────────────────
+
+        private Expression? Nested(TypeMapPlan plan, MemberPlan member, Expression access, Type sourceType)
+        {
+            var pair = (sourceType, member.Type);
+            if (_visited.Contains(pair))
+                return null; // Self-referential: skipped, as in 1.2.0
+
+            var construction = ConstructPair(plan, member, pair, ConvertIfNeeded(access, sourceType));
+            var typed = ConvertIfNeeded(construction, member.Type);
+
+            // A null source object gives a null destination object, as Map does. Neither a destination
+            // nor a source that cannot hold null needs the guard.
+            if (IsNonNullableValueType(member.Type) || IsNonNullableValueType(access.Type))
+                return typed;
+            return Expression.Condition(
+                Expression.Equal(access, Expression.Constant(null, access.Type)),
+                Expression.Constant(null, member.Type),
+                typed,
+                member.Type);
+        }
+
+        private Expression? Collection(TypeMapPlan plan, MemberPlan member, Expression access)
+        {
+            var sourceElement = member.SourceElementType!;
+            var destinationElement = member.DestinationElementType!;
+            var listType = typeof(List<>).MakeGenericType(destinationElement);
+
+            MethodInfo finish;
+            if (member.Type.IsArray)
+                finish = ToArrayMethod.MakeGenericMethod(destinationElement);
+            else if (member.Type.IsAssignableFrom(listType))
+                finish = ToListMethod.MakeGenericMethod(destinationElement);
+            else
+                throw Refusal(plan, member, $"has collection type {Name(member.Type)}, which a projection cannot build.");
+
+            Expression elements;
+            if (sourceElement == destinationElement)
+            {
+                elements = access;
+            }
+            else if (IsDirectlyAssignable(sourceElement, destinationElement))
+            {
+                var e = Expression.Parameter(sourceElement, "e");
+                elements = Expression.Call(SelectMethod.MakeGenericMethod(sourceElement, destinationElement), access,
+                    Expression.Lambda(Expression.Convert(e, destinationElement), e));
+            }
+            else
+            {
+                var pair = (sourceElement, destinationElement);
+                if (_visited.Contains(pair))
+                    return null; // Self-referential collection (e.g. Node.Children): skipped, as in 1.2.0
+
+                var e = Expression.Parameter(sourceElement, "e");
+                var construction = ConvertIfNeeded(ConstructPair(plan, member, pair, e), destinationElement);
+                elements = Expression.Call(SelectMethod.MakeGenericMethod(sourceElement, destinationElement), access,
+                    Expression.Lambda(construction, e));
+            }
+
+            return Expression.Call(finish, elements);
+        }
+
+        private Expression ConstructPair(TypeMapPlan plan, MemberPlan member, (Type Source, Type Destination) pair, Expression source)
+        {
+            var nestedPlan = config.GetPlan(pair.Source, pair.Destination)
+                ?? throw Refusal(plan, member,
+                    $"needs a map from {pair.Source.Name} to {pair.Destination.Name}, which is not registered.");
+
+            _visited.Add(pair);
+            try
+            {
+                return Construct(nestedPlan, source, nested: true);
+            }
+            finally
+            {
+                _visited.Remove(pair);
+            }
+        }
+
+        private static bool CanUseInitializer(TypeMapPlan plan)
+            => plan.ConstructorParameters.Count > 0
+               && plan.DestinationType.GetConstructor(Type.EmptyTypes) != null
+               && plan.ConstructorParameters.All(p => p.Property is { SetMethod.IsPublic: true } property
+                                                      && property.PropertyType == p.Type);
+
+        // ── Enums ───────────────────────────────────────────────────────────
+
+        private static Expression EnumByName(MemberPlan member, Expression access)
+        {
+            var sourceEnum = Nullable.GetUnderlyingType(access.Type) ?? access.Type;
+            var destinationEnum = Nullable.GetUnderlyingType(member.Type) ?? member.Type;
+            var destinationNullable = Nullable.GetUnderlyingType(member.Type) != null;
+
+            var sourceNames = Enum.GetNames(sourceEnum);
+            var destinationNames = Enum.GetNames(destinationEnum).ToHashSet(StringComparer.Ordinal);
+
+            var sameValues = sourceNames.All(n => destinationNames.Contains(n)
+                                                  && NumericValue(sourceEnum, n) == NumericValue(destinationEnum, n));
+
+            // Identical name and value sets: the numeric conversion gives the same result.
+            if (sameValues && sourceNames.Length == destinationNames.Count)
+                return ConvertIfNeeded(access, member.Type);
+
+            // [Flags]: combined values have no single name, so a by-name chain cannot express them. ProjectTo
+            // falls back to the numeric conversion, as 1.2.0 did.
+            if (sourceEnum.IsDefined(typeof(FlagsAttribute), false) || destinationEnum.IsDefined(typeof(FlagsAttribute), false))
+                return ConvertIfNeeded(access, member.Type);
+
+            // A conditional chain over each distinct source value, mapped by the name Map would use. A source
+            // name the destination lacks stays on the default: null, or the undefined marker.
+            var resultType = destinationNullable ? member.Type : destinationEnum;
+            var value = access.Type == sourceEnum ? access : Expression.Property(access, "Value");
+            Expression chain = destinationNullable
+                ? Expression.Constant(null, resultType)
+                : Expression.Constant(UndefinedMarker(destinationEnum), resultType);
+
+            var distinctValues = Enum.GetValues(sourceEnum).Cast<object>()
+                .GroupBy(NumericValue)
+                .Select(g => g.First())
+                .Reverse();
+            foreach (var sourceValue in distinctValues)
+            {
+                var name = Enum.GetName(sourceEnum, sourceValue)!;
+                if (!destinationNames.Contains(name))
+                    continue;
+
+                chain = Expression.Condition(
+                    Expression.Equal(value, Expression.Constant(sourceValue, sourceEnum)),
+                    Expression.Constant(Enum.Parse(destinationEnum, name), resultType),
+                    chain);
+            }
+
+            if (access.Type != sourceEnum)
+            {
+                var nullableDestination = typeof(Nullable<>).MakeGenericType(destinationEnum);
+                chain = Expression.Condition(
+                    Expression.Equal(access, Expression.Constant(null, access.Type)),
+                    Expression.Constant(null, nullableDestination),
+                    ConvertIfNeeded(chain, nullableDestination));
+            }
+
+            return ConvertIfNeeded(chain, member.Type);
+        }
+
+        private static decimal NumericValue(Type enumType, string name) => NumericValue(Enum.Parse(enumType, name));
+
+        private static decimal NumericValue(object value) => System.Convert.ToDecimal(value);
+
+        /// <summary>
+        /// A value that is not a member of <paramref name="enumType"/>: -1 when the underlying type is signed
+        /// and -1 is unused, else the highest unused value of the underlying type.
+        /// </summary>
+        private static object UndefinedMarker(Type enumType)
+        {
+            var defined = Enum.GetValues(enumType).Cast<object>().Select(v => System.Convert.ToDecimal(v)).ToHashSet();
+            var underlying = Enum.GetUnderlyingType(enumType);
+            var signed = underlying == typeof(sbyte) || underlying == typeof(short) || underlying == typeof(int) || underlying == typeof(long);
+            if (signed && !defined.Contains(-1m))
+                return Enum.ToObject(enumType, -1L);
+
+            decimal candidate = Type.GetTypeCode(underlying) switch
+            {
+                TypeCode.SByte => sbyte.MaxValue,
+                TypeCode.Byte => byte.MaxValue,
+                TypeCode.Int16 => short.MaxValue,
+                TypeCode.UInt16 => ushort.MaxValue,
+                TypeCode.Int32 => int.MaxValue,
+                TypeCode.UInt32 => uint.MaxValue,
+                TypeCode.Int64 => long.MaxValue,
+                _ => ulong.MaxValue,
+            };
+            while (defined.Contains(candidate))
+                candidate--;
+            return signed ? Enum.ToObject(enumType, (long)candidate) : Enum.ToObject(enumType, (ulong)candidate);
+        }
+
+        // ── Helpers ─────────────────────────────────────────────────────────
+
+        private static Expression Access(Expression source, SourcePath path)
+        {
+            var access = source;
+            foreach (var property in path.Properties)
+                access = Expression.Property(access, property);
+            return access;
+        }
+
+        private static Expression ConvertIfNeeded(Expression expression, Type type)
+            => expression.Type == type ? expression : Expression.Convert(expression, type);
+
+        private static DeltaMapperException Refusal(TypeMapPlan plan, MemberPlan member, string reason)
+            => new($"Cannot project {plan.SourceType.Name} → {plan.DestinationType.Name}: member '{member.Name}' {reason}");
+
+        private static string Name(Type? type) => type == null ? "?" : Nullable.GetUnderlyingType(type) is { } u ? u.Name + "?" : type.Name;
+    }
+
+    /// <summary>
+    /// Rewrites all references to one parameter to use a different expression.
+    /// Used to rebind MapFrom lambda parameters to the projection's source.
+    /// </summary>
+    private sealed class ParameterRewriter(ParameterExpression oldParam, Expression newExpr) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node)
+            => node == oldParam ? newExpr : base.VisitParameter(node);
+    }
+}

@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using System.Linq.Expressions;
 using System.Reflection;
 using DeltaMapper.Diff;
+using DeltaMapper.Projection;
 
 namespace DeltaMapper.Runtime;
 
@@ -141,14 +143,16 @@ public sealed class Mapper : IMapper
         foreach (var prop in props)
             before[prop.Name] = prop.GetValue(destination);
 
-        Map<TSource, TDestination>(source, destination);
+        // Constructor-built types (records, init-only types, classes without a parameterless constructor)
+        // come back as a new instance; the diff compares the destination passed in with what Map returned.
+        var result = Map<TSource, TDestination>(source, destination);
 
         var after = new Dictionary<string, object?>(props.Length);
         foreach (var prop in props)
-            after[prop.Name] = prop.GetValue(destination);
+            after[prop.Name] = prop.GetValue(result);
 
         var changes = DiffEngine.Compare(before, after);
-        return new MappingDiff<TDestination> { Result = destination, Changes = changes };
+        return new MappingDiff<TDestination> { Result = result, Changes = changes };
     }
 
     private bool TryMapCollection<TDestination>(object source, out TDestination result)
@@ -236,4 +240,34 @@ public sealed class Mapper : IMapper
 
         return list;
     }
+
+    /// <inheritdoc />
+    public IQueryable<TDestination> ProjectTo<TSource, TDestination>(IQueryable<TSource> source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return source.Select(_config.GetProjection<TSource, TDestination>());
+    }
+
+    /// <inheritdoc />
+    public IQueryable<TDestination> ProjectTo<TDestination>(IQueryable source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return (IQueryable<TDestination>)ProjectTo(source, typeof(TDestination));
+    }
+
+    /// <inheritdoc />
+    public IQueryable ProjectTo(IQueryable source, Type destinationType)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(destinationType);
+        return QueryableProjection.Select(source, _config.GetProjection(source.ElementType, destinationType));
+    }
+
+    /// <inheritdoc />
+    public Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>()
+        => _config.GetProjection<TSource, TDestination>();
+
+    /// <inheritdoc />
+    public LambdaExpression GetProjection(Type sourceType, Type destinationType)
+        => _config.GetProjection(sourceType, destinationType);
 }

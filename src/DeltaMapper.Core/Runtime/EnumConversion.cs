@@ -1,0 +1,105 @@
+using System.Collections.Concurrent;
+using System.Collections.Frozen;
+
+namespace DeltaMapper.Runtime;
+
+/// <summary>Maps an enum value to a destination enum by member name, including composite [Flags] values.</summary>
+internal static class EnumConversion
+{
+    private static readonly ConcurrentDictionary<Type, FrozenSet<string>> _enumNameCache = new();
+    private static readonly ConcurrentDictionary<Type, (string Name, ulong Value)[]> _enumMembersCache = new();
+
+    internal static FrozenSet<string> GetOrCreateEnumNameMap(Type enumType)
+    {
+        return _enumNameCache.GetOrAdd(enumType, t => Enum.GetNames(t).ToFrozenSet());
+    }
+
+    private static (string Name, ulong Value)[] GetOrCreateEnumMembers(Type enumType)
+    {
+        return _enumMembersCache.GetOrAdd(enumType, t =>
+            Enum.GetNames(t)
+                .Select(n => (Name: n, Value: ToUInt64(Enum.Parse(t, n))))
+                .Where(m => m.Value != 0)
+                .OrderByDescending(m => m.Value)
+                .ToArray());
+    }
+
+    internal static object? ResolveEnumValue(
+        object? value, FrozenSet<string> dstNames, Type dstEnumType, bool dstIsNullable, string propertyName)
+    {
+        if (value == null)
+        {
+            if (!dstIsNullable)
+                throw new DeltaMapperException(
+                    $"Cannot map null enum value to non-nullable member '{propertyName}' of type '{dstEnumType.Name}'.");
+            return null;
+        }
+
+        var srcEnumType = value.GetType();
+        var name = Enum.GetName(srcEnumType, value);
+        if (name != null)
+        {
+            if (dstNames.Contains(name))
+                return Enum.Parse(dstEnumType, name);
+
+            if (!srcEnumType.IsDefined(typeof(FlagsAttribute), false))
+                throw UnmatchedEnumName(propertyName, srcEnumType, dstEnumType);
+
+            return DecomposeFlagsAndMap(value, srcEnumType, dstNames, dstEnumType, propertyName);
+        }
+
+        var composite = value.ToString();
+        if (string.IsNullOrWhiteSpace(composite) || long.TryParse(composite, out _))
+            throw UnmatchedEnumName(propertyName, srcEnumType, dstEnumType);
+
+        foreach (var part in composite.Split(',', StringSplitOptions.TrimEntries))
+        {
+            if (!dstNames.Contains(part))
+                throw UnmatchedEnumName(propertyName, srcEnumType, dstEnumType);
+        }
+
+        return Enum.Parse(dstEnumType, composite);
+    }
+
+    private static DeltaMapperException UnmatchedEnumName(string member, Type srcEnumType, Type dstEnumType)
+        => MappingFailure.ValueNotMappable(member, $"No matching name found from '{srcEnumType.Name}' to '{dstEnumType.Name}'.");
+
+    private static object DecomposeFlagsAndMap(
+        object value, Type srcEnumType, FrozenSet<string> dstNames, Type dstEnumType, string propertyName)
+    {
+        var remaining = ToUInt64(value);
+        List<string> parts = [];
+
+        var members = GetOrCreateEnumMembers(srcEnumType);
+
+        foreach (var (name, memberValue) in members)
+        {
+            if ((remaining & memberValue) != memberValue) continue;
+            if (!dstNames.Contains(name)) continue;
+            parts.Add(name);
+            remaining &= ~memberValue;
+        }
+
+        if (remaining != 0 || parts.Count == 0)
+            throw UnmatchedEnumName(propertyName, srcEnumType, dstEnumType);
+
+        return Enum.Parse(dstEnumType, string.Join(", ", parts));
+    }
+
+    private static ulong ToUInt64(object enumValue)
+    {
+        var underlyingType = Enum.GetUnderlyingType(enumValue.GetType());
+        return Type.GetTypeCode(underlyingType) switch
+        {
+            TypeCode.SByte => unchecked((ulong)System.Convert.ToSByte(enumValue)),
+            TypeCode.Int16 => unchecked((ulong)System.Convert.ToInt16(enumValue)),
+            TypeCode.Int32 => unchecked((ulong)System.Convert.ToInt32(enumValue)),
+            TypeCode.Int64 => unchecked((ulong)System.Convert.ToInt64(enumValue)),
+            TypeCode.Byte => System.Convert.ToByte(enumValue),
+            TypeCode.UInt16 => System.Convert.ToUInt16(enumValue),
+            TypeCode.UInt32 => System.Convert.ToUInt32(enumValue),
+            TypeCode.UInt64 => System.Convert.ToUInt64(enumValue),
+            _ => unchecked((ulong)System.Convert.ToInt64(enumValue)),
+        };
+    }
+}

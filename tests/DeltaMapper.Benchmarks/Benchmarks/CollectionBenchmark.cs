@@ -34,7 +34,7 @@ public class CollectionBenchmark
 
         // Source-gen path: [ModuleInitializer] has already populated GeneratedMapRegistry
         _deltaMapperSourceGen = DmConfig
-            .Create(_ => { })
+            .Create(cfg => cfg.AddProfile<SourceGenHostProfile>())
             .CreateMapper();
 
         _autoMapper = AutoMapperSetup.CreateMapper();

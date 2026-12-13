@@ -1,21 +1,22 @@
 # DeltaMapper
 
-Fast, diff-aware .NET object mapper. MIT licensed. Minimal dependencies.
+Diff-aware .NET object mapper with an optional source generator. MIT licensed. Minimal dependencies.
 
 ## Why DeltaMapper?
 
-- **Near-zero overhead** — source-generated direct calls run at 7 ns, same as hand-written code
+- **Close to hand-written with the source generator** — a direct call to a generated map takes 8.6 ns against 7.0 ns hand-written on a 5-property object
 - **`MappingDiff<T>`** — map and get a structured change set in one call
 - **Source generator** — `[GenerateMap]` emits assignment code at build time, zero reflection; `[IgnoreMember]`, `[MapMember]`, and `[NullSubstitute]` attributes customize maps without runtime Profiles
 - **Full IMapper pipeline** — DI, middleware, hooks, EF Core proxy detection, OpenTelemetry tracing
-- **`ProjectTo<T>()`** — translate profile maps into EF Core-compatible SQL projections via `IQueryable`
+- **`ProjectTo`** — translate profile maps into EF Core SQL projections, records and constructor types included
+- **`IncludeMembers` and two-way validation** — build commands from envelopes, with ambiguous members rejected when the configuration is built; `AssertConfigurationIsValid()` with `MemberList.Both`
 
 ## Install
 
 ```bash
 dotnet add package DeltaMapper                    # core runtime
 dotnet add package DeltaMapper.SourceGen          # optional: compile-time codegen
-dotnet add package DeltaMapper.EFCore             # optional: EF Core proxy awareness + ProjectTo
+dotnet add package DeltaMapper.EFCore             # optional: EF Core proxy awareness + ProjectTo extensions
 dotnet add package DeltaMapper.OpenTelemetry      # optional: Activity spans
 ```
 
@@ -51,15 +52,20 @@ if (diff.HasChanges)
 
 ## EF Core ProjectTo
 
-Project directly from an `IQueryable` to a DTO — EF Core translates the mapping expression to SQL.
+Project directly from an `IQueryable` to a DTO, records included — EF Core translates the projection to SQL. `BeforeMap`, `AfterMap`, `ConstructUsing`, `Condition` and a member the projection cannot translate make it throw a `DeltaMapperException` that names the map, and the member where there is one. A self-referential navigation is left out of the projection.
 
 ```csharp
-var config = MapperConfiguration.Create(cfg => cfg.AddProfile<OrderProfile>());
-
-var dtos = await dbContext.Orders
-    .Where(o => o.IsActive)
-    .ProjectTo<Order, OrderDto>(config)
+var dtos = await mapper.ProjectTo<Order, OrderDto>(dbContext.Orders.Where(o => o.IsActive))
     .ToListAsync();
+```
+
+## IncludeMembers
+
+```csharp
+// Command from an envelope's Body; a member both could fill must be stated with ForMember,
+// or the configuration does not build
+CreateMap<Authenticated<CreatePerson>, CreatePersonCommand>()
+    .IncludeMembers(s => s.Body);
 ```
 
 ## Flattening and Unflattening
@@ -118,11 +124,15 @@ Requires `DeltaMapper.SourceGen`.
 
 ## Performance
 
-| What's being mapped | DeltaMapper | vs Mapperly | vs AutoMapper |
-|---|---:|---|---|
-| Simple object (5 properties) | **7 ns** | Same speed | 7x faster |
-| Nested object (parent + child) | **24 ns** | Same speed, 33% less memory | 2x faster |
-| Collection (10 items) | **22 ns** | 5x faster, 8x less memory | 8x faster |
+Source-generated maps run close to hand-written code. For hot paths, add `[GenerateMap]`; runtime profiles give you the full feature set.
+
+| Scenario | DeltaMapper (source-generated) | Mapperly | AutoMapper | Hand-written |
+|----------|-------------------------------:|---------:|-----------:|-------------:|
+| **Flat object** (5 props) | 9 ns direct · 24 ns via `IMapper` / 48 B | 8 ns / 48 B | 54 ns / 48 B | 7 ns / 48 B |
+| **Nested object** (2 levels) | 42 ns / 120 B | 40 ns / 120 B | 75 ns / 120 B | 34 ns / 120 B |
+| **Collection** (10 items) | 143 ns / 592 B | 113 ns / 520 B | 237 ns / 712 B | 136 ns / 592 B |
+
+Per single mapping operation, .NET 10, Apple M1 Max. Full results, including the runtime `Profile` path: [BENCHMARKS.md](https://github.com/OrodruinLabs/DeltaMapper/blob/main/BENCHMARKS.md).
 
 ## Getting Help
 

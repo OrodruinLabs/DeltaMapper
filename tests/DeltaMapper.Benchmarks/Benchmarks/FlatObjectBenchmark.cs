@@ -36,7 +36,7 @@ public class FlatObjectBenchmark
 
         // DeltaMapper source-gen — GeneratedMapRegistry populated by [ModuleInitializer]; same runtime mapper
         _deltaMapperSourceGen = DmConfig
-            .Create(_ => { })
+            .Create(cfg => cfg.AddProfile<SourceGenHostProfile>())
             .CreateMapper();
 
         _autoMapper = AutoMapperSetup.CreateMapper();

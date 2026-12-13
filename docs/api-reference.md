@@ -19,7 +19,7 @@ IMapper mapper = config.CreateMapper();
 config.AssertConfigurationIsValid();
 ```
 
-All compilation happens inside `Create()`. The internal registry is a `FrozenDictionary` — read access after construction has no locking overhead.
+`Create()` resolves every map once into a member plan and compiles the `Map` delegates from it; the registry is a `FrozenDictionary`, so lookups after construction take no locks. Projections for `ProjectTo` are built from the same plans on first use and cached.
 
 ### `AssertConfigurationIsValid()`
 
@@ -27,9 +27,16 @@ All compilation happens inside `Create()`. The internal registry is a `FrozenDic
 void AssertConfigurationIsValid()
 ```
 
-Validates that every destination member across all registered maps — including both writable properties and constructor parameters (for record/init-only destinations) — is either mapped by convention, covered by a `ForMember` rule, or explicitly ignored. Throws `DeltaMapperException` with a detailed list of unmapped members if validation fails.
+Checks every registered map according to its `MemberList` mode (see [`MemberList`](#memberlist-enum)) and throws one `DeltaMapperException` listing every error:
 
-Call this once at startup (after `Create()`, before serving requests) to surface misconfiguration early. Compile-time equivalents DM001 and DM002 are available via the `DeltaMapper.SourceGen` source generator.
+- **Destination side** (`Destination`, the default, and `Both`): each settable property and each constructor parameter must be mapped by convention, covered by `ForMember`, or ignored. Errors read `Unmapped property '...'` or `Unmapped constructor parameter '...'`.
+- **Source side** (`Source` and `Both`): each public readable source property must be read by some member. An included member counts by its own properties (`Body.First`, `Body.Last`), and a `MapFrom` consumes exactly the paths it reads (`s => s.Body.PersonId` consumes `Body.PersonId`; `s => s.Body` consumes all of `Body`). Errors read `Unconsumed source property '...'`.
+
+Maps that use [`IncludeMembers`](#includemembers) get two more checks when the configuration is built, not here: an ambiguous member and a member configured by more than one `ForMember` call stop `MapperConfiguration.Create` from returning.
+
+Validation reads the same member plans as `Map` and `ProjectTo`. It does not build projections, so a map used only with `Map` never fails validation because of a projection rule (see [Projections](#projections-projectto-getprojection)).
+
+Call it once at startup, or in a test. Compile-time equivalents DM001 and DM002 are available for `[GenerateMap]` pairs via the `DeltaMapper.SourceGen` source generator.
 
 ## `Profile`
 
@@ -56,26 +63,35 @@ public class OrderProfile : Profile
 | `ForMember(dst => dst.Prop, o => o.MapFrom(src => ...))` | Custom value resolver |
 | `ForMember(dst => dst.Prop, o => o.Ignore())` | Skip this destination member |
 | `ForMember(dst => dst.Prop, o => o.NullSubstitute(value))` | Use `value` when source is null |
+
+Configure each destination member in one `ForMember` call (`o => { o.Condition(...); o.MapFrom(...); }`). When a member is configured more than once, the first configuration is used and later ones are ignored; on a map that uses [`IncludeMembers`](#includemembers), it is an error when the configuration is built.
+
+| Fluent method | Effect |
+|---|---|
 | `BeforeMap((src, dst) => ...)` | Hook runs before property assignment |
 | `AfterMap((src, dst) => ...)` | Hook runs after property assignment |
 | `ReverseMap()` | Registers convention-matched reverse map (`TDst -> TSrc`) |
+| `ConstructUsing(src => ...)` | Builds the destination with your factory (see [ConstructUsing](#constructusing)) |
+| `IncludeMembers(src => src.Body, ...)` | Lets an included member's properties fill destination members by name (see [IncludeMembers](#includemembers)) |
 
 ### `MemberList` Enum
 
 ```csharp
-public enum MemberList { Destination, Source, None }
+public enum MemberList { Destination, Source, None, Both }
 ```
 
 Controls which members `AssertConfigurationIsValid()` checks for a given type map:
 - `Destination` (default) — all destination members must be mapped
 - `Source` — all source members must be consumed
 - `None` — skip validation for this map
+- `Both` (1.3.0) — the `Destination` and `Source` checks together
 
 ### `CreateMap<TSrc, TDst>(MemberList)`
 
 ```csharp
 CreateMap<Order, OrderDto>(MemberList.None);       // skip validation
 CreateMap<Order, OrderDto>(MemberList.Source);      // validate source consumption
+CreateMap<Order, OrderDto>(MemberList.Both);        // validate both sides
 ```
 
 ### Nested Type Resolution in MapFrom
@@ -100,7 +116,46 @@ CreateMap<OrderSource, Money>()
     .ConstructUsing(src => Money.Create(src.Total, src.Currency));
 ```
 
-The factory runs first, then convention matching and `ForMember` overrides apply on top. Read-only properties set by the factory are preserved.
+The factory runs first, then convention matching and `ForMember` overrides apply on top. Read-only properties set by the factory are preserved. A map with `ConstructUsing` cannot be used with `ProjectTo`.
+
+## IncludeMembers
+
+`IncludeMembers` lets the properties of a source member fill destination members by name, as if they were the source's own. A typical use is a command built from a request envelope:
+
+```csharp
+public record Authenticated<TBody>(TBody Body, Guid RouteId, Actor Actor);
+public class CreatePerson { public string First { get; set; } = ""; public string Last { get; set; } = ""; }
+public record CreatePersonCommand(string First, string Last, Guid ActorId);
+
+CreateMap<Authenticated<CreatePerson>, CreatePersonCommand>()
+    .IncludeMembers(s => s.Body);
+// First and Last come from Body; ActorId is flattened from the envelope's own Actor.Id
+```
+
+A destination member is filled from the first of these that matches it:
+
+1. `ForMember` on the destination member
+2. The source's own property of the same name
+3. Flattening from the source's own members
+4. Each included member's property of the same name, in the order passed to `IncludeMembers`
+5. Flattening through each included member, in the same order
+6. Unflattening, which reads the source's own members only
+
+**A member more than one of these could fill does not build.** If an included member and anything else (the source's own property, flattening or unflattening, or another included member) could fill the same destination member, `MapperConfiguration.Create` throws `DeltaMapperException` with `Ambiguous source for member '...'`, listing the candidates, until a `ForMember` (or `Ignore`) states which one is meant. This holds in every `MemberList` mode, so a body can never silently replace an envelope value, even in a host that never validates. Members inherited from a base interface count as the envelope's own when the source type is an interface.
+
+**A member configured twice does not build either.** On a map that uses `IncludeMembers`, two `ForMember` calls for the same destination member throw `... is configured by 2 ForMember calls`. Put every option in one call: `o => { o.Condition(...); o.MapFrom(...); }`.
+
+All such errors in a configuration are reported together, and only the last registration of a source and destination pair is checked.
+
+Rules:
+
+- Each argument must read a member straight off the source (`s => s.Body`). Deeper paths, method calls, and members typed `string`, a primitive, an enum, a collection or another built-in value type such as `DateTime` or `Guid` throw `ArgumentException`.
+- Including the same member twice has no effect.
+- Convention matching uses public properties, on the envelope and on included members; a property's getter or setter itself may be non-public. Fields are not read. Expose an envelope's identity as a property so that it wins over a body's property of the same name.
+- A null included member does not throw. Reference and nullable members it would fill are set to null, also when mapping onto an existing instance; non-nullable value-type properties keep their current value; constructor parameters it would fill directly get their declared default, else `default(T)`.
+- A member read from an included member gets every conversion a same-named own member would (enum by name, numeric widening, nested maps, collections, type converters).
+- `ReverseMap()` creates the reverse map without included members.
+- `ProjectTo` supports included members (plain member access in SQL).
 
 ## `IMapper`
 
@@ -113,7 +168,18 @@ object Map(object source, Type sourceType, Type destinationType);
 object Map(object source, object destination);
 TDestination Map<TDestination>(object source, TDestination destination);
 MappingDiff<TDestination> Patch<TSource, TDestination>(TSource source, TDestination destination);
+
+// 1.3.0: query projections (see Projections below)
+IQueryable<TDestination> ProjectTo<TSource, TDestination>(IQueryable<TSource> source);
+IQueryable<TDestination> ProjectTo<TDestination>(IQueryable source);
+IQueryable ProjectTo(IQueryable source, Type destinationType);
+
+// 1.3.0: the projection expression ProjectTo applies
+Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>();
+LambdaExpression GetProjection(Type sourceType, Type destinationType);
 ```
+
+The `ProjectTo` and `GetProjection` members are default interface members, so an `IMapper` implementation written against 1.2.0 still compiles; calling them on it throws `NotSupportedException`. `GetProjection` on the mapper returns the same cached expression as `MapperConfiguration.GetProjection`, so code that holds only an `IMapper` (a service from dependency injection, for example) can reach it.
 
 The non-generic and semi-generic map-into-existing overloads both infer types at runtime from the concrete types of the provided instances:
 
@@ -128,30 +194,104 @@ var list = mapper.Map<List<StudentDto>>(students);          // works!
 var array = mapper.Map<StudentDto[]>(students);             // works!
 ```
 
-## `QueryableExtensions` (DeltaMapper.EFCore)
+## Projections (`ProjectTo`, `GetProjection`)
 
-`ProjectTo<TDst>()` translates profile mapping configuration into an expression tree that EF Core converts to SQL. Requires the `DeltaMapper.EFCore` package.
+A projection turns a map into an `Expression<Func<TSrc, TDst>>` that a LINQ provider such as EF Core translates to SQL, so only the columns the destination needs are read. It is built from the same member plan as `Map`.
 
 ```csharp
-public static IQueryable<TDst> ProjectTo<TSrc, TDst>(
-    this IQueryable<TSrc> source, MapperConfiguration config);
+// MapperConfiguration (core): the expression, built once per pair and cached
+Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>();
+LambdaExpression GetProjection(Type sourceType, Type destinationType);
 
-public static IQueryable<TDst> ProjectTo<TDst>(
-    this IQueryable source, MapperConfiguration config);
+// IMapper (core): ProjectTo, and the same two GetProjection forms
+IQueryable<TDestination> ProjectTo<TSource, TDestination>(IQueryable<TSource> source);
+
+// DeltaMapper.EFCore extension methods (unchanged since 1.0)
+public static IQueryable<TDst> ProjectTo<TSrc, TDst>(this IQueryable<TSrc> source, MapperConfiguration config);
+public static IQueryable<TDst> ProjectTo<TDst>(this IQueryable source, MapperConfiguration config);
 ```
 
 ```csharp
-var config = MapperConfiguration.Create(cfg => cfg.AddProfile<OrderProfile>());
-
-var dtos = await dbContext.Orders
-    .Where(o => o.IsActive)
-    .ProjectTo<Order, OrderDto>(config)
-    .ToListAsync();
+var dtos = await mapper.ProjectTo<Order, OrderDto>(dbContext.Orders.Where(o => o.IsActive)).ToListAsync();
 ```
 
-Supported in `ProjectTo`: convention matching, `ForMember`/`MapFrom`, `Ignore`, `NullSubstitute`, flattening, nested objects, collection navigations. Not supported (throws `DeltaMapperException`): `BeforeMap`, `AfterMap`, `ConstructUsing`, `Condition`.
+Supported: convention matching, `ForMember`/`MapFrom`, `Ignore`, `NullSubstitute`, flattening, unflattening, `IncludeMembers`, nested objects (null-checked, struct sources included), collections and arrays, `Nullable<T>` into `T`, numeric widening, numeric and enum casts for pairs `Map` does not convert, enum to a different enum by name, positional records, init-only types and constructor-only classes.
 
-See [EF Core Integration](efcore-integration.md) for full details.
+Refused when the projection is built (throws `DeltaMapperException` naming the map, the member and the reason): `BeforeMap`, `AfterMap`, `ConstructUsing`, `Condition`, a nested or element type with no registered map, a member covered by `CreateTypeConverter` whose pair has no other conversion a query can run, a pair that is not numeric, enum or a struct with a registered map and has no conversion, and a dictionary needing conversion. A failed build is not cached.
+
+`ProjectTo` and `Map` differ on purpose in null intermediates, undefined stored enum values, recursive navigations (which a projection leaves null), numeric and enum casts, and members covered by a type converter (which a projection projects without the converter). See [EF Core Integration](efcore-integration.md) for those, for which operators compose after a projection, and for how to check that every map projects.
+
+## `GetTypeMaps()`
+
+```csharp
+IReadOnlyList<TypeMapInfo> GetTypeMaps()
+```
+
+A read-only list of every registered map (one per source and destination pair, reverse maps included) and how each destination member is bound. It is built once, on first call; later calls return the same list. Use it to audit configuration, for example to list every ignored member or every member fed from an included member, without walking expression trees.
+
+```csharp
+public sealed class TypeMapInfo
+{
+    public Type SourceType { get; }
+    public Type DestinationType { get; }
+    public MemberList MemberValidation { get; }
+    public bool UsesConstructor { get; }            // built through a constructor with parameters
+    public bool IsProjectable { get; }              // false with BeforeMap, AfterMap, ConstructUsing or a Condition;
+                                                    // true does not guarantee the projection builds
+    public bool RunsCustomCode { get; }             // BeforeMap, AfterMap or ConstructUsing is set
+    public IReadOnlyList<string> IncludedMembers { get; }
+    public IReadOnlyList<MemberMapInfo> Members { get; } // constructor parameters, then properties
+}
+
+public sealed class MemberMapInfo
+{
+    public string DestinationMember { get; }
+    public Type DestinationType { get; }
+    public bool IsConstructorParameter { get; }
+    public MemberMapKind Kind { get; }
+    public string? SourcePath { get; }              // "Id", "Customer.Name", "Body.First"
+    public IReadOnlyList<string> SourcePaths { get; } // the paths the member and its Condition read; empty when Ignored or nothing matched
+    public bool ReadsWholeSource { get; }           // the MapFrom lambda or Condition uses the source object itself
+    public LambdaExpression? SourceExpression { get; } // the MapFrom lambda, for Explicit
+    public Type? SourceValueType { get; }        // type of the value read; null when Ignored or Unmapped
+    public bool HasCondition { get; }
+    public bool HasDefaultValue { get; }            // a constructor parameter declared with a default value
+}
+
+public enum MemberMapKind
+{
+    Explicit,        // ForMember with MapFrom
+    NullSubstitute,  // ForMember with NullSubstitute
+    Ignored,         // ForMember with Ignore
+    SourceMember,    // the source's own property of the same name
+    IncludedMember,  // a property of an included member, by name or by flattening through it
+    Flattened,       // a path through the source's own members (Customer.Name for CustomerName)
+    Unflattened,     // several source properties into a new nested object
+    Unmapped         // nothing feeds it
+}
+```
+
+`SourcePath` is null for `Explicit`, `Ignored`, `Unmapped` and `Unflattened`.
+
+`SourcePaths` lists the source paths the member reads, so it also covers the kinds `SourcePath` leaves null:
+
+| Kind | `SourcePaths` |
+|---|---|
+| `Explicit` | each path the `MapFrom` lambda reads by member access: `s => s.Code + s.Customer.Name` gives `Code`, `Customer.Name` |
+| `Unflattened` | the flat source properties that fill the nested object |
+| `SourceMember`, `Flattened`, `IncludedMember`, `NullSubstitute` | the one bound path, the same as `SourcePath` |
+| `Ignored`, `Unmapped` with no matching source member | empty |
+| `Unmapped` with a matching source member of a type `Map` does not convert | the matched source member: `Map` leaves the member unassigned, and `ProjectTo` casts a numeric or enum pair |
+
+A member's `Condition` is listed too, except for `Unflattened` members, whose `Condition` `Map` does not apply: `ForMember(d => d.Id, o => o.Condition(s => s.Secret != null))` gives `Id` and `Secret`.
+
+Each listed path is the longest chain of member accesses in the lambda, so it can sit above or below the member actually read. `MapFrom(s => Helper(s.Body))` lists `Body` although the helper may read `Body.Secret`, and `MapFrom(s => s.Secret.Length)` lists `Secret.Length` although it reads `Secret`. To ask whether a member reads `X`, match a listed path that equals `X`, starts with `X.`, or is a prefix of `X` followed by a dot (`MemberList.Source` validation applies the same rule).
+
+`ReadsWholeSource` is true when a `MapFrom` lambda or a `Condition` uses the source object itself rather than members reached through it, as in `s => Describe(s)` or `s => s.GetTitle()`. Such code can read any member, so `SourcePaths` holds only the paths read by member access.
+
+`TypeMapInfo.RunsCustomCode` is true when `BeforeMap`, `AfterMap` or `ConstructUsing` is set. That code can write any member from any source member without showing in `SourcePaths`, so a member of such a map may be filled from a source member its entry does not list, whatever its `Kind`.
+
+`HasDefaultValue` is true for a constructor parameter declared with a default (`int x = 5`, or `Guid tag = default`, whose default value is null) and false for a parameter without one and for properties.
 
 ## Source Generator Attributes (DeltaMapper.SourceGen)
 
@@ -243,15 +383,37 @@ public partial class AppMappingProfile { }
 | DM003 | Warning | Attribute references a property name that does not exist on the declared source or destination type |
 | DM004 | Warning | `[MapMember]` source and destination property types are incompatible |
 
-## Convention Matching
+## How Destination Members Are Resolved
 
-Properties are matched by name (case-insensitive) without any configuration:
+Each destination member gets its value from the first rule that applies. Names match case-insensitively.
 
-1. Same name + same type (or assignable) — direct assign
-2. Same name + safe numeric widening (e.g., `int` to `long`) — `Convert.ChangeType`
-3. Same name + `IEnumerable<T>` on both sides — map each element, produce `List<T>` or `T[]`
-4. Same name + complex object type — recursive map lookup
-5. No direct match — attempt flattening (source) or unflattening (destination), then skip
+1. `ForMember`: `Ignore`, `MapFrom` or `NullSubstitute`
+2. The source's own property of the same name
+3. Flattening from the source's own members (`Customer.Name` for `CustomerName`)
+4. An [included member](#includemembers)'s property of the same name, in `IncludeMembers` order
+5. Flattening through an included member
+6. Unflattening from the source's own members (`CustomerName` into `Customer.Name`)
+7. Otherwise the member is unmapped and keeps its default
+
+### Conversions
+
+When a source is found, its value is converted by the first of these that applies:
+
+1. Directly assignable
+2. Safe numeric widening (`int` to `long`)
+3. The same enum with different nullability (null into a non-nullable enum throws)
+4. `Nullable<T>` into `T` (null gives `default(T)`)
+5. Enum to a different enum, by member name
+6. A type converter registered with `CreateTypeConverter` for that exact pair
+7. Dictionary to dictionary
+8. Collection to collection, element by element (`List<T>`, `T[]` and the common collection interfaces)
+9. A nested object, through its registered map
+
+A flattened path maps only when its leaf is directly assignable, the same enum with different nullability, or `Nullable<T>` against `T`. A same-named member with none of these conversions is left unmapped (and reported by validation).
+
+### Constructor selection
+
+A destination is built through a constructor when it has an `init`-only property or no parameterless constructor (of any visibility), unless the map uses `ConstructUsing`. The largest public constructor whose parameters all resolve is used: a parameter resolves when it has any `ForMember`, a same-named source property, or another source the rules above can convert. A declared default value does not resolve a parameter by itself. When no constructor qualifies, `Create()` throws `DeltaMapperException` naming the unresolved parameters. Remaining settable and `init` properties are then assigned as usual.
 
 ### Nullable Value Type Coercion
 
@@ -284,7 +446,7 @@ public class OrderDto
 CreateMap<Order, OrderDto>();
 ```
 
-Multi-level chains are resolved recursively (`Order.Customer.Address.Zip` → `CustomerAddressZip`). If any intermediate object in the chain is null, the destination property receives null and no exception is thrown. The flattened getter is compiled into an expression delegate at build time — there is no reflection overhead during mapping.
+Multi-level chains are resolved recursively (`Order.Customer.Address.Zip` → `CustomerAddressZip`). If any intermediate object in the chain is null, `Map` does not throw: the destination member is left at its default (null for reference and nullable types). The flattened getter is compiled into a delegate at build time, so mapping does not use reflection. (`ProjectTo` treats null intermediates differently; see [EF Core Integration](efcore-integration.md).)
 
 ## Unflattening
 
@@ -340,7 +502,7 @@ cfg.AddProfilesFromAssemblyContaining<Startup>(includeReferencedAssemblies: true
 
 ## Type Converters
 
-Register a global type converter once and it applies to every property pair of those types across all maps:
+Register a global type converter once and it applies, across all maps, to every member (property, `init` member or constructor parameter) whose source and destination types are exactly that pair and whose value cannot be assigned as is. Flattened members do not use type converters.
 
 ```csharp
 MapperConfiguration.Create(cfg =>
@@ -361,7 +523,7 @@ A converter is only invoked when the source and destination property types diffe
 
 ## Records and Init-Only Properties
 
-DeltaMapper detects `init`-only setters via `IsExternalInit` modreq and routes those types through constructor injection automatically.
+Records, `init`-only types and classes whose properties are set only by a constructor map without configuration. See [Constructor selection](#constructor-selection) for how the constructor is chosen. Constructor parameters and `init` properties get the same conversions as settable properties: flattening, nested maps, collections, numeric widening and type converters. Types built through a constructor (records, `init`-only types and classes without a parameterless constructor) are always constructed new, including when mapping onto an existing instance: use the returned object. `Patch` compares the instance passed in with the new one and returns the new one in `Result`. A cycle that reaches the same source object while its constructor arguments are being mapped throws `DeltaMapperException`; ignore the member that closes the cycle.
 
 ```csharp
 public record UserDto(int Id, string Email, string FullName);
@@ -389,7 +551,7 @@ public sealed class LoggingMiddleware : IMappingMiddleware
 cfg.Use<LoggingMiddleware>();
 ```
 
-When no middleware is registered the core delegate is invoked directly with zero overhead.
+When no middleware is registered, the core delegate is invoked directly, without the pipeline. Registering any middleware routes every `Map` call through the pipeline, which allocates a small closure per call and turns off the direct path to source-generated maps.
 
 ## DI Integration (ASP.NET Core / Generic Host)
 

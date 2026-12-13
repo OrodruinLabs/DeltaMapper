@@ -1,6 +1,6 @@
 # Migrating from AutoMapper to DeltaMapper
 
-This guide covers the mechanical steps for replacing AutoMapper with DeltaMapper in an existing project. DeltaMapper intentionally mirrors the most-used AutoMapper patterns so that the majority of migrations are search-and-replace operations.
+This guide covers the mechanical steps for replacing AutoMapper with DeltaMapper in an existing project. DeltaMapper mirrors many common AutoMapper patterns (profiles, `CreateMap`, `ForMember`, `ReverseMap`, `IMapper`), so many maps move over with small edits. The two libraries are not identical: read the differences below and run `AssertConfigurationIsValid()` and your tests after migrating.
 
 ---
 
@@ -8,7 +8,7 @@ This guide covers the mechanical steps for replacing AutoMapper with DeltaMapper
 
 ```
 dotnet remove package AutoMapper
-dotnet remove package AutoMapper.Extensions.Microsoft.DependencyInjection
+dotnet remove package AutoMapper.Extensions.Microsoft.DependencyInjection   # only if referenced; AutoMapper 13+ includes DI in the main package
 dotnet add package DeltaMapper
 ```
 
@@ -29,13 +29,14 @@ dotnet add package DeltaMapper
 | `MapperConfiguration` (ctor) | `MapperConfiguration.Create(cfg => ...)` | Static factory replaces `new MapperConfiguration(cfg => ...)` |
 | `cfg.AddProfile<P>()` | `cfg.AddProfile<P>()` | Same signature |
 | `cfg.AddMaps(assembly)` | `cfg.AddProfilesFromAssembly(assembly)` | See [Assembly Scanning](#assembly-scanning) below |
-| `cfg.AssertConfigurationIsValid()` | `config.AssertConfigurationIsValid()` — runtime validation at startup | Throws `DeltaMapperException` with details if any destination property or constructor parameter (including record positional parameters) is unmapped. DM001/DM002 compile-time diagnostics are also available via source generator. |
+| `config.AssertConfigurationIsValid()` | `config.AssertConfigurationIsValid()` — runtime validation at startup | Throws `DeltaMapperException` with details if any destination property or constructor parameter (including record positional parameters) is unmapped. DM001/DM002 compile-time diagnostics are also available via source generator. |
 | `mapper.Map<T>(src)` | `mapper.Map<T>(src)` | Same signature |
 | `mapper.Map<Src, Dst>(src)` | `mapper.Map<Src, Dst>(src)` | Same signature |
 | `mapper.Map(src, dst)` | `mapper.Map(src, dst)` | Source and destination types inferred at runtime. Semi-generic `mapper.Map<TDest>(src, dst)` also available when source type inference is desired. |
 | `mapper.Map(src, srcType, dstType)` | `mapper.Map(src, srcType, dstType)` | Same signature |
-| `CreateMap<S,D>(MemberList.None)` | `CreateMap<S,D>(MemberList.None)` | Same — `Destination` (default), `Source`, and `None` modes supported |
-| `IMapper.ProjectTo<T>(query)` | `query.ProjectTo<TSrc, T>(config)` via `DeltaMapper.EFCore` | See [EF Core ProjectTo](#ef-core-projectto) below |
+| `CreateMap<S,D>(MemberList.None)` | `CreateMap<S,D>(MemberList.None)` | `Destination` (default), `Source` and `None` as in AutoMapper, plus `Both` (checks both sides) |
+| `IncludeMembers(s => s.Inner)` | `IncludeMembers(s => s.Inner)` | AutoMapper takes the first match; DeltaMapper refuses to build a map where the source and an included member could both fill a member, until `ForMember` states which; see the [API reference](api-reference.md#includemembers) |
+| `mapper.ProjectTo<T>(query)` | `mapper.ProjectTo<T>(query)` (1.3.0) | No parameters or member expansion arguments; see [EF Core ProjectTo](#ef-core-projectto) below |
 
 ---
 
@@ -80,34 +81,33 @@ Both methods skip abstract profiles and profiles without a parameterless constru
 
 ## Flattening and Unflattening
 
-AutoMapper flattens and unflattens nested objects automatically by convention. DeltaMapper v1.0.0-rc.2 matches this behaviour — no `CreateMap` options are needed.
+AutoMapper flattens by convention, and unflattens only on a map created with `ReverseMap()`. DeltaMapper flattens and unflattens by convention on any map.
 
 ```csharp
-// AutoMapper — works automatically
+// AutoMapper
+CreateMap<Order, OrderFlatDto>().ReverseMap();   // Order.Customer.Name → CustomerName, and back through ReverseMap
+
+// DeltaMapper — both directions work by convention, with or without ReverseMap
 CreateMap<Order, OrderFlatDto>();   // Order.Customer.Name → CustomerName
 CreateMap<OrderFlatDto, Order>();   // CustomerName → Customer.Name
-
-// DeltaMapper — identical syntax, same automatic behaviour
-CreateMap<Order, OrderFlatDto>();
-CreateMap<OrderFlatDto, Order>();
 ```
 
 ---
 
 ## Type Converters
 
-AutoMapper supports `TypeConverter<Src, Dst>` classes. DeltaMapper uses a lighter inline syntax with `CreateTypeConverter`:
+AutoMapper converts between two types with `ConvertUsing`, given a lambda or an `ITypeConverter<TSource, TDestination>` class. DeltaMapper registers a lambda with `CreateTypeConverter`:
 
 **AutoMapper:**
 
 ```csharp
 cfg.CreateMap<string, DateTime>().ConvertUsing(s => DateTime.Parse(s));
 // or
-public class StringToDateTimeConverter : TypeConverter<string, DateTime>
+public class StringToDateTimeConverter : ITypeConverter<string, DateTime>
 {
-    protected override DateTime ConvertCore(string source) => DateTime.Parse(source);
+    public DateTime Convert(string source, DateTime destination, ResolutionContext context) => DateTime.Parse(source);
 }
-cfg.AddConverter<StringToDateTimeConverter>();
+cfg.CreateMap<string, DateTime>().ConvertUsing<StringToDateTimeConverter>();
 ```
 
 **DeltaMapper:**
@@ -116,17 +116,13 @@ cfg.AddConverter<StringToDateTimeConverter>();
 cfg.CreateTypeConverter<string, DateTime>(s => DateTime.Parse(s));
 ```
 
-The converter is registered globally and applies to every map that has a property pair of those types.
+The converter is registered globally and applies to every map that has a member pair of exactly those types. A null source value is not passed to it; the destination gets `default`. Type converters run in `Map` only: `ProjectTo` projects such a member as the pair would be without the converter (nested map, collection, numeric or enum cast), and throws `DeltaMapperException` when the pair has no such conversion.
 
 ---
 
 ## EF Core ProjectTo
 
-AutoMapper's `IMapper.ProjectTo<T>(query)` is supported in DeltaMapper via `DeltaMapper.EFCore`:
-
-```bash
-dotnet add package DeltaMapper.EFCore
-```
+Since 1.3.0, `IMapper` has `ProjectTo`, so the AutoMapper call shape works:
 
 **AutoMapper:**
 
@@ -137,27 +133,20 @@ var dtos = await mapper.ProjectTo<OrderDto>(dbContext.Orders).ToListAsync();
 **DeltaMapper:**
 
 ```csharp
-var config = MapperConfiguration.Create(cfg => cfg.AddProfile<OrderProfile>());
-
-var dtos = await dbContext.Orders
-    .ProjectTo<Order, OrderDto>(config)
-    .ToListAsync();
+var dtos = await mapper.ProjectTo<OrderDto>(dbContext.Orders).ToListAsync();
+// or, with the source type stated
+var same = await mapper.ProjectTo<Order, OrderDto>(dbContext.Orders).ToListAsync();
 ```
 
-The DeltaMapper overload takes `MapperConfiguration` directly rather than going through `IMapper`. A non-generic source overload is also available for untyped `IQueryable`:
+The `DeltaMapper.EFCore` extension methods that take a `MapperConfiguration` (`query.ProjectTo<Order, OrderDto>(config)`) still work. DeltaMapper's `ProjectTo` takes no parameters object and no member-expansion arguments.
 
-```csharp
-IQueryable query = dbContext.Orders;
-var dtos = await query.ProjectTo<OrderDto>(config).ToListAsync();
-```
-
-Supported features: convention matching, `ForMember`/`MapFrom`, `Ignore`, `NullSubstitute`, flattening, nested objects, collection navigations. `BeforeMap`, `AfterMap`, `ConstructUsing`, and `Condition` throw `DeltaMapperException` in projection context.
+Supported: convention matching, `ForMember`/`MapFrom`, `Ignore`, `NullSubstitute`, flattening, unflattening, `IncludeMembers`, nested objects, collections, records and constructor-only types, and enums mapped by name. `BeforeMap`, `AfterMap`, `ConstructUsing` and `Condition` throw `DeltaMapperException` when the projection is built, as does a type converter on a pair with no other conversion a query can run. See [EF Core Integration](efcore-integration.md) for the full list.
 
 ---
 
 ## Rename script
 
-Since DeltaMapper now uses the same `Profile` base class name as AutoMapper, the only mechanical changes are the `using` directives and the `MapperConfiguration` construction pattern. The following shell commands handle both in a typical project.
+Because DeltaMapper uses the same `Profile` base class name as AutoMapper, the first mechanical changes are the `using` directives and the `MapperConfiguration` construction pattern. The following shell commands handle those two; anything else your maps use needs checking against the tables in this guide.
 
 > **Note:** The `sed -i` syntax differs between macOS (BSD) and Linux (GNU). The commands below show both variants. Use the one matching your platform, or use `dotnet format` / your IDE's find-and-replace for a portable alternative.
 
@@ -189,25 +178,33 @@ Review the diff after running these scripts — edge cases (inline `Profile` sub
 
 ---
 
-## Feature status as of v1.1.0
+## Feature status as of v1.3.0
 
-The following table summarises AutoMapper features relative to DeltaMapper v1.1.0.
-
-| AutoMapper feature | DeltaMapper v1.1.0 status |
+| AutoMapper feature | DeltaMapper v1.3.0 status |
 |---|---|
-| `AssertConfigurationIsValid()` | `config.AssertConfigurationIsValid()` — runtime validation at startup; DM001/DM002 compile-time diagnostics also available via source generator |
-| `MappingDiff<T>` / change tracking | `Patch()` method returns structured change sets |
-| Source generator / zero-overhead path | `[GenerateMap]` attribute via `DeltaMapper.SourceGen` |
-| EF Core proxy awareness | `AddEFCoreSupport()` via `DeltaMapper.EFCore` |
-| OpenTelemetry tracing | `AddMapperTracing()` via `DeltaMapper.OpenTelemetry` |
+| `AssertConfigurationIsValid()` | `config.AssertConfigurationIsValid()` — runtime validation at startup; DM001/DM002 compile-time diagnostics also available via the source generator |
+| `MemberList.Destination` / `Source` / `None` | Same, plus `MemberList.Both` |
+| `IncludeMembers` | Supported (single level); a member more than one source could fill must be stated with `ForMember` |
+| `ProjectTo<T>()` for EF Core | `mapper.ProjectTo<T>(query)`, or `query.ProjectTo<TSrc, T>(config)` via `DeltaMapper.EFCore` — see [EF Core ProjectTo](#ef-core-projectto) |
+| Records and constructor mapping | Supported in `Map` and `ProjectTo` |
 | Flattening (`Order.Customer.Name` → `CustomerName`) | Supported — automatic by convention |
-| Unflattening (`CustomerName` → `Customer.Name`) | Supported — automatic by convention |
+| Unflattening (`CustomerName` → `Customer.Name`) | Supported — automatic by convention on any map |
 | Assembly scanning (`cfg.AddMaps(assembly)`) | `cfg.AddProfilesFromAssembly(assembly)` / `cfg.AddProfilesFromAssemblyContaining<T>()` |
-| `TypeConverter<Src, Dst>` | `cfg.CreateTypeConverter<Src, Dst>(converter)` inline lambda |
-| `ProjectTo<T>()` for EF Core | `query.ProjectTo<TSrc, T>(config)` via `DeltaMapper.EFCore` — see [EF Core ProjectTo](#ef-core-projectto) |
-| `ValueConverter<Src, Dst>` | Not implemented — use `MapFrom` resolver |
-| `IValueResolver<Src, Dst, TMember>` | Not implemented — use `MapFrom` resolver |
+| `ConvertUsing` / `ITypeConverter<Src, Dst>` | `cfg.CreateTypeConverter<Src, Dst>(converter)` inline lambda (`Map` runs it; `ProjectTo` projects the member without it) |
 | `ConstructUsing(src => ...)` | `ConstructUsing(src => ...)` — same signature |
 | `IMappingAction<Src, Dst>` | Use `BeforeMap` / `AfterMap` hooks |
+| `IValueConverter<TSrcMember, TDstMember>` | Not implemented — use a `MapFrom` resolver |
+| `IValueResolver<Src, Dst, TMember>` | Not implemented — use a `MapFrom` resolver |
+| `ProjectTo` parameters and explicit expansion | Not implemented |
 | Global `ForAllMaps` / `ForAllPropertyMaps` | Not supported |
 | Open generics mapping | Not supported |
+
+Other DeltaMapper features:
+
+| Feature | Where |
+|---|---|
+| `Patch()` — map and return a structured `MappingDiff<T>` of what changed | core |
+| `[GenerateMap]` compile-time generated maps | `DeltaMapper.SourceGen` |
+| `GetTypeMaps()` — read-only list of maps and member bindings | core |
+| EF Core lazy-loading proxy awareness | `AddEFCoreSupport()` via `DeltaMapper.EFCore` |
+| OpenTelemetry spans | `AddMapperTracing()` via `DeltaMapper.OpenTelemetry` |

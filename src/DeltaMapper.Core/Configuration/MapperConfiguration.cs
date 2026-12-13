@@ -1,6 +1,10 @@
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
+using System.Linq.Expressions;
 using DeltaMapper.Configuration;
 using DeltaMapper.Middleware;
+using DeltaMapper.Planning;
+using DeltaMapper.Projection;
 using DeltaMapper.Runtime;
 
 namespace DeltaMapper;
@@ -13,21 +17,24 @@ public sealed class MapperConfiguration
     private readonly FrozenDictionary<(Type, Type), CompiledMap> _registry;
     private readonly MappingPipeline _pipeline;
     private readonly bool _hasMiddleware;
-    private readonly IReadOnlyList<ValidationSnapshot> _validationSnapshots;
-    private readonly FrozenDictionary<(Type, Type), TypeMapConfiguration> _typeMaps;
+    private readonly IReadOnlyList<TypeMapPlan> _planList;
+    private readonly FrozenDictionary<(Type, Type), TypeMapPlan> _plans;
+    private readonly ConcurrentDictionary<(Type, Type), LambdaExpression> _projections = new();
+    private readonly Lazy<IReadOnlyList<TypeMapInfo>> _typeMaps;
 
     private MapperConfiguration(
         FrozenDictionary<(Type, Type), CompiledMap> registry,
         MappingPipeline pipeline,
         bool hasMiddleware,
-        IReadOnlyList<ValidationSnapshot> validationSnapshots,
-        FrozenDictionary<(Type, Type), TypeMapConfiguration> typeMaps)
+        IReadOnlyList<TypeMapPlan> planList,
+        FrozenDictionary<(Type, Type), TypeMapPlan> plans)
     {
         _registry = registry;
         _pipeline = pipeline;
         _hasMiddleware = hasMiddleware;
-        _validationSnapshots = validationSnapshots;
-        _typeMaps = typeMaps;
+        _planList = planList;
+        _plans = plans;
+        _typeMaps = new Lazy<IReadOnlyList<TypeMapInfo>>(BuildTypeMaps);
     }
 
     /// <summary>
@@ -39,8 +46,9 @@ public sealed class MapperConfiguration
         _registry = new Dictionary<(Type, Type), CompiledMap>().ToFrozenDictionary();
         _pipeline = new MappingPipeline([]);
         _hasMiddleware = false;
-        _validationSnapshots = [];
-        _typeMaps = new Dictionary<(Type, Type), TypeMapConfiguration>().ToFrozenDictionary();
+        _planList = [];
+        _plans = new Dictionary<(Type, Type), TypeMapPlan>().ToFrozenDictionary();
+        _typeMaps = new Lazy<IReadOnlyList<TypeMapInfo>>(BuildTypeMaps);
     }
 
     /// <summary>
@@ -101,133 +109,112 @@ public sealed class MapperConfiguration
     internal bool HasMap(Type srcType, Type dstType) => _registry.ContainsKey((srcType, dstType));
 
     /// <summary>
-    /// Returns the TypeMapConfiguration for the given source/destination pair, or null if not registered.
-    /// Used by ProjectTo to access mapping expressions at projection time.
+    /// Returns the resolved member plan for the given pair (the last registration wins), or null.
     /// </summary>
-    internal TypeMapConfiguration? GetTypeMap(Type srcType, Type dstType)
+    internal TypeMapPlan? GetPlan(Type srcType, Type dstType)
     {
-        _typeMaps.TryGetValue((srcType, dstType), out var typeMap);
-        return typeMap;
+        _plans.TryGetValue((srcType, dstType), out var plan);
+        return plan;
+    }
+
+    /// <summary>
+    /// Returns the projection expression for a registered map, for use with
+    /// <see cref="Queryable.Select{TSource, TResult}(IQueryable{TSource}, Expression{Func{TSource, TResult}})"/>.
+    /// The expression is built once per type pair and cached; it is immutable and safe to share.
+    /// Throws <see cref="DeltaMapperException"/> when no map is registered, or when the map has a member
+    /// a projection cannot express (BeforeMap, AfterMap, ConstructUsing, Condition, a nested or element type
+    /// without a map, a dictionary that needs conversion, a type converter on a pair with no other conversion, or a
+    /// pair that is neither numeric, enum nor a struct with a map and has no conversion). A numeric or enum pair
+    /// that <c>Map</c> does not convert is cast, as in 1.2.0. A failed build is not cached.
+    /// </summary>
+    public Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>()
+        => (Expression<Func<TSource, TDestination>>)GetProjection(typeof(TSource), typeof(TDestination));
+
+    /// <summary>
+    /// Returns the projection expression for a registered map. The result is an
+    /// <c>Expression&lt;Func&lt;TSource, TDestination&gt;&gt;</c>; see <see cref="GetProjection{TSource, TDestination}"/>.
+    /// </summary>
+    public LambdaExpression GetProjection(Type sourceType, Type destinationType)
+    {
+        ArgumentNullException.ThrowIfNull(sourceType);
+        ArgumentNullException.ThrowIfNull(destinationType);
+        return _projections.GetOrAdd(
+            (sourceType, destinationType),
+            static (key, config) => ProjectionBuilder.Build(key.Item1, key.Item2, config),
+            this);
+    }
+
+    /// <summary>
+    /// Every registered map, one per source and destination pair (reverse maps included), with how each
+    /// destination member is bound. Built once on first call; the same read-only list is returned after.
+    /// </summary>
+    public IReadOnlyList<TypeMapInfo> GetTypeMaps() => _typeMaps.Value;
+
+    private IReadOnlyList<TypeMapInfo> BuildTypeMaps() => _planList.Select(ToInfo).ToArray();
+
+    private static TypeMapInfo ToInfo(TypeMapPlan plan)
+    {
+        var configuration = plan.Configuration;
+        var members = plan.Members.Select(m =>
+        {
+            // A member no source value can reach is Unmapped: Map assigns it nothing (a constructor parameter
+            // gets its fallback) and validation reports it. Its SourcePaths still list the source member its name
+            // matched, which ProjectTo reads.
+            var kind = m.IsMapped ? m.Kind : MemberMapKind.Unmapped;
+            return new MemberMapInfo(
+                m.Name,
+                m.Type,
+                m.Parameter != null,
+                kind,
+                kind is MemberMapKind.Explicit or MemberMapKind.Ignored or MemberMapKind.Unmapped or MemberMapKind.Unflattened
+                    ? null
+                    : m.Source?.ToString(),
+                m.GetSourcePaths(),
+                m.ReadsWholeSource,
+                kind == MemberMapKind.Explicit ? m.Configuration?.SourceExpression : null,
+                kind is MemberMapKind.Ignored or MemberMapKind.Unmapped ? null : m.SourceValueType,
+                m.HasCondition,
+                m.HasDefaultValue);
+        }).ToArray();
+
+        return new TypeMapInfo(
+            plan.SourceType,
+            plan.DestinationType,
+            configuration.MemberValidation,
+            plan.Constructor != null && plan.ConstructorParameters.Count > 0,
+            plan.ProjectionBlocker == null,
+            plan.RunsCustomCode,
+            plan.IncludedMembers.Select(p => p.Name).ToArray(),
+            members);
     }
 
     /// <summary>
     /// Validates registered type maps according to each map's MemberList mode.
     /// MemberList.Destination (default): all destination members must be mapped.
-    /// MemberList.Source: all source properties must be consumed.
+    /// MemberList.Source: all source properties must be consumed; an included member counts by its own properties.
+    /// MemberList.Both: both checks.
     /// MemberList.None: skip validation entirely.
-    /// Throws DeltaMapperException listing any unmapped members.
+    /// Maps that use IncludeMembers are already checked when the configuration is built: a member more than one
+    /// source could fill, or a member configured by more than one ForMember call, stops the build.
+    /// Throws DeltaMapperException listing every error. Builds no projections.
     /// </summary>
     public void AssertConfigurationIsValid()
     {
-        var errors = new List<string>();
-        foreach (var snap in _validationSnapshots)
-        {
-            switch (snap.MemberValidation)
-            {
-                case MemberList.None:
-                    continue; // Skip validation entirely
-
-                case MemberList.Source:
-                    var srcProps = snap.SourceType
-                        .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
-                        .Where(p => p.CanRead && p.GetGetMethod() != null && p.GetIndexParameters().Length == 0);
-                    foreach (var prop in srcProps)
-                    {
-                        if (!snap.MappedSourceMembers.Contains(prop.Name))
-                        {
-                            errors.Add($"Unconsumed source property '{prop.Name}' on source type " +
-                                       $"'{snap.SourceType.Name}' (destination: '{snap.DestinationType.Name}').");
-                        }
-                    }
-                    break;
-
-                case MemberList.Destination:
-                default:
-                    // Check writable properties — skip properties covered by constructor params to avoid double-reporting
-                    var ctorParamSet = snap.UsesConstructorInjection
-                        ? new HashSet<string>(snap.ConstructorParameterNames, StringComparer.OrdinalIgnoreCase)
-                        : null;
-
-                    var destProps = snap.DestinationType
-                        .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
-                        .Where(p => p.CanWrite);
-
-                    foreach (var prop in destProps)
-                    {
-                        if (ctorParamSet?.Contains(prop.Name) == true)
-                            continue; // Validated in constructor param check below
-
-                        if (!snap.MappedDestinationMembers.Contains(prop.Name))
-                        {
-                            errors.Add($"Unmapped property '{prop.Name}' on destination type " +
-                                       $"'{snap.DestinationType.Name}' (source: '{snap.SourceType.Name}').");
-                        }
-                    }
-
-                    // Check constructor parameters only for types that actually use constructor injection
-                    if (snap.UsesConstructorInjection)
-                    {
-                        foreach (var paramName in snap.ConstructorParameterNames)
-                        {
-                            if (!snap.MappedDestinationMembers.Contains(paramName))
-                            {
-                                errors.Add($"Unmapped constructor parameter '{paramName}' on destination type " +
-                                           $"'{snap.DestinationType.Name}' (source: '{snap.SourceType.Name}').");
-                            }
-                        }
-                    }
-                    break;
-            }
-        }
-
+        var errors = ConfigurationValidator.Validate(_planList);
         if (errors.Count > 0)
         {
-            throw new DeltaMapperException(
-                $"Configuration validation failed with {errors.Count} " +
-                $"{(errors.Count == 1 ? "error" : "errors")}:\n" +
-                string.Join("\n", errors));
+            throw new DeltaMapperException(ConfigurationValidator.FormatErrors(errors));
         }
     }
 
     /// <summary>
     /// Called by MapperConfigurationBuilder.Build() to create the final immutable configuration.
+    /// <paramref name="plans"/> holds one plan per (source, destination) pair, in registration order of the pairs.
     /// </summary>
     internal static MapperConfiguration CreateFromBuilder(
         Dictionary<(Type, Type), CompiledMap> maps,
         IReadOnlyList<IMappingMiddleware> middlewares,
-        IReadOnlyList<TypeMapConfiguration> typeMaps)
-    {
-        var frozen = maps.ToFrozenDictionary();
-
-        // Deduplicate type maps by (SourceType, DestinationType), keeping the last registration.
-        // This matches the compiled registry behavior where later maps overwrite earlier ones.
-        var latestTypeMaps = new Dictionary<(Type, Type), TypeMapConfiguration>();
-        foreach (var tm in typeMaps)
-            latestTypeMaps[(tm.SourceType, tm.DestinationType)] = tm;
-
-        // Lightweight validation snapshots for AssertConfigurationIsValid() (subset of TypeMapConfiguration).
-        // Full TypeMapConfigurations are also retained in _typeMaps for ProjectTo expression building.
-        var snapshots = latestTypeMaps.Values.Select(tm => new ValidationSnapshot(
-            tm.SourceType,
-            tm.DestinationType,
-            tm.MappedDestinationMembers.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
-            tm.MappedSourceMembers.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
-            tm.UsesConstructorInjection,
-            tm.ConstructorParameterNames.AsReadOnly(),
-            tm.MemberValidation)).ToList();
-        var frozenTypeMaps = latestTypeMaps.ToFrozenDictionary();
-        return new MapperConfiguration(frozen, new MappingPipeline(middlewares), middlewares.Count > 0, snapshots, frozenTypeMaps);
-    }
-
-    /// <summary>
-    /// Immutable snapshot of type map metadata for runtime validation.
-    /// </summary>
-    internal sealed record ValidationSnapshot(
-        Type SourceType,
-        Type DestinationType,
-        FrozenSet<string> MappedDestinationMembers,
-        FrozenSet<string> MappedSourceMembers,
-        bool UsesConstructorInjection,
-        IReadOnlyList<string> ConstructorParameterNames,
-        MemberList MemberValidation);
+        Dictionary<(Type, Type), TypeMapPlan> plans)
+        => new(maps.ToFrozenDictionary(), new MappingPipeline(middlewares), middlewares.Count > 0,
+            plans.Values.ToList(), plans.ToFrozenDictionary());
 }

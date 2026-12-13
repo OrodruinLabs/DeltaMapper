@@ -14,7 +14,21 @@ internal sealed class MemberConfiguration
     public object? NullSubstituteValue { get; set; }
     public bool HasNullSubstitute { get; set; }
     public Func<object, bool>? ConditionPredicate { get; set; }
-    public List<string> ReferencedSourceMembers { get; set; } = [];
+
+    /// <summary>
+    /// Source paths the MapFrom expression reads, such as "Body.PersonId" or "Id": every longest
+    /// member-access chain rooted at the lambda's parameter. Used by MemberList.Source validation.
+    /// </summary>
+    public List<string> ReferencedSourcePaths { get; set; } = [];
+
+    /// <summary>True when the MapFrom lambda uses the source object itself, not only members reached through it.</summary>
+    public bool ReadsWholeSource { get; set; }
+
+    /// <summary>Source paths the Condition predicate reads, collected the same way as <see cref="ReferencedSourcePaths"/>.</summary>
+    public List<string> ConditionSourcePaths { get; set; } = [];
+
+    /// <summary>True when the Condition predicate uses its parameter outside a member-access chain.</summary>
+    public bool ConditionReadsWholeSource { get; set; }
 
     /// <summary>
     /// The original lambda expression from MapFrom(), preserved for ProjectTo expression tree rewriting.

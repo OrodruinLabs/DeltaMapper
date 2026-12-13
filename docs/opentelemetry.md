@@ -2,7 +2,7 @@
 
 ## Overview
 
-`DeltaMapper.OpenTelemetry` emits `System.Diagnostics.Activity` spans for every mapping operation, compatible with any OpenTelemetry SDK.
+`DeltaMapper.OpenTelemetry` emits a `System.Diagnostics.Activity` span for each map run through the mapping pipeline, nested maps included, from an `ActivitySource` named `"DeltaMapper"`. The OpenTelemetry .NET SDK, or any `ActivityListener`, can collect them.
 
 ## Install
 
@@ -38,8 +38,10 @@ Each span is named `"Map {SourceType} -> {DestType}"` and carries:
 | `mapper.source_type` | Fully-qualified source type name |
 | `mapper.dest_type` | Fully-qualified destination type name |
 
-On error: span status is set to `Error` with an `"exception"` event containing `exception.type` and `exception.message`.
+On error: span status is set to `Error`, with the exception's full type name as its description, and an `"exception"` event carries `exception.type`. `exception.message` is exported only when the exception is a `DeltaMapperException`: the message of any other exception can contain the value being mapped.
 
-## Zero-Overhead Fast Path
+## Performance notes
 
-`ActivitySource.HasListeners()` is checked before any span creation. When no listener is attached, the entire tracing path is bypassed with zero allocation.
+When nothing listens to the `"DeltaMapper"` source, the middleware checks `ActivitySource.HasListeners()` and creates no span.
+
+Registering the middleware still has a cost even then. Every `Map` call runs through the middleware pipeline, which allocates a small closure per call, and the direct path to `[GenerateMap]` source-generated maps is turned off while any middleware is registered. Measure on your own hot paths before enabling tracing there.

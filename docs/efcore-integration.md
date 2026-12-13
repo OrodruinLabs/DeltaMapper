@@ -51,24 +51,30 @@ Scalar properties are mapped normally. Non-proxy entities pass through the middl
 
 ## ProjectTo — IQueryable Projections
 
-`ProjectTo<TDst>()` translates profile mapping configuration into an `Expression<Func<TSrc, TDst>>` that EF Core's LINQ provider converts to SQL. Only the columns referenced by the destination type are fetched — no full entity hydration.
+`ProjectTo` turns a map into an `Expression<Func<TSrc, TDst>>` that EF Core's LINQ provider converts to SQL. Only the columns the destination needs are fetched; no entity is loaded or tracked.
+
+Since 1.3.0 the projection is built in the core package, from the same member plan `Map` uses, so `ProjectTo` and `Map` bind every member the same way. The `DeltaMapper.EFCore` extension methods keep their 1.2.0 signatures and forward to the core.
 
 ### Usage
 
 ```csharp
 var config = MapperConfiguration.Create(cfg => cfg.AddProfile<OrderProfile>());
 
-// Strongly-typed source overload
+// DeltaMapper.EFCore extensions on IQueryable
 var dtos = await dbContext.Orders
     .Where(o => o.IsActive)
     .ProjectTo<Order, OrderDto>(config)
     .ToListAsync();
 
-// Non-generic source overload (when source type is only known as IQueryable)
-IQueryable query = dbContext.Orders.Where(o => o.IsActive);
-var dtos = await query
-    .ProjectTo<OrderDto>(config)
-    .ToListAsync();
+// IMapper, no EFCore package needed (1.3.0)
+IMapper mapper = config.CreateMapper();
+var same = await mapper.ProjectTo<Order, OrderDto>(dbContext.Orders).ToListAsync();
+IQueryable<OrderDto> inferred = mapper.ProjectTo<OrderDto>((IQueryable)dbContext.Orders);
+IQueryable untyped = mapper.ProjectTo(dbContext.Orders, typeof(OrderDto));
+
+// The expression itself, built once per pair and cached (1.3.0)
+Expression<Func<Order, OrderDto>> projection = config.GetProjection<Order, OrderDto>();
+var viaSelect = await dbContext.Orders.Select(projection).ToListAsync();
 ```
 
 ### API
@@ -78,32 +84,114 @@ namespace DeltaMapper.EFCore;
 
 public static class QueryableExtensions
 {
-    // Strongly-typed source — preferred when TSrc is known at compile time
-    public static IQueryable<TDst> ProjectTo<TSrc, TDst>(
-        this IQueryable<TSrc> source, MapperConfiguration config);
+    public static IQueryable<TDst> ProjectTo<TSrc, TDst>(this IQueryable<TSrc> source, MapperConfiguration config);
+    public static IQueryable<TDst> ProjectTo<TDst>(this IQueryable source, MapperConfiguration config);
+}
 
-    // Non-generic source — use when source is IQueryable without a type parameter
-    public static IQueryable<TDst> ProjectTo<TDst>(
-        this IQueryable source, MapperConfiguration config);
+// DeltaMapper (core)
+public sealed class MapperConfiguration
+{
+    public Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>();
+    public LambdaExpression GetProjection(Type sourceType, Type destinationType);
+}
+
+public interface IMapper
+{
+    IQueryable<TDestination> ProjectTo<TSource, TDestination>(IQueryable<TSource> source);
+    IQueryable<TDestination> ProjectTo<TDestination>(IQueryable source);
+    IQueryable ProjectTo(IQueryable source, Type destinationType);
 }
 ```
 
-### Supported Features
+### Destination shapes
+
+| Destination | Projection |
+|---|---|
+| Class with settable properties | `new Dto { A = ..., B = ... }` |
+| Init-only record or class with a public parameterless constructor | `new Dto { A = ..., B = ... }` |
+| Positional record, or a class built through a constructor with parameters | `new Dto(..., ...)`, with member information so later operators can refer to the members |
+| Record with constructor parameters plus extra `init` properties | `new Dto(...) { Extra = ... }` |
+
+### Composing after `ProjectTo`
+
+Verified with the SQL Server provider on EF Core 8, 9 and 10:
+
+| Shape | `Where` / `OrderBy` after `ProjectTo` |
+|---|---|
+| Settable class, init-only type with a public parameterless constructor | Yes, on every member |
+| Positional record, constructor-only class | Yes, on every member, when each constructor parameter has a property of the same name and type (positional records always do); otherwise filter or sort before `ProjectTo` |
+| Nested DTO members (`d.Customer.Name`) | Yes |
+| Record with constructor parameters plus extra `init` properties | Yes on the `init` members; on constructor-parameter members EF Core throws, so filter or sort those before `ProjectTo` |
+
+### What is supported
 
 | Feature | Supported |
 |---|---|
 | Convention name matching | Yes |
 | `ForMember` / `MapFrom` | Yes |
-| `Ignore` | Yes |
+| `Ignore` | Yes (the member keeps its default) |
 | `NullSubstitute` (null-coalesce) | Yes |
 | Flattening (`Order.Customer.Name` → `CustomerName`) | Yes |
-| Nested object navigation | Yes |
-| Collection navigation (`.Select().ToList()`) | Yes |
-| `BeforeMap` / `AfterMap` | No — throws `DeltaMapperException` |
-| `ConstructUsing` | No — throws `DeltaMapperException` |
-| `Condition` | No — throws `DeltaMapperException` |
+| Unflattening (`CustomerName` → `Customer.Name`) | Yes (1.3.0) |
+| `IncludeMembers` | Yes (1.3.0) |
+| Nested objects | Yes. A class DTO is null-checked: a null navigation gives a null DTO |
+| Collections: `List<T>`, `IList<T>`, `ICollection<T>`, `IEnumerable<T>`, `IReadOnlyList<T>`, `IReadOnlyCollection<T>` | Yes (`.Select(...).ToList()`) |
+| Arrays | Yes (`.Select(...).ToArray()`, 1.3.0) |
+| `Nullable<T>` into `T` | Yes (`?? default(T)`, SQL `COALESCE`) |
+| Numeric widening (`int` into `long`) | Yes |
+| Numeric and enum pairs `Map` does not convert (`long` into `int`, enum into `int`, `int` into enum, `decimal` into `double`, flattened `int` into `long`) | Yes, as a cast, as in 1.2.0 |
+| Enum to a different enum type | Yes, by name (`CASE WHEN` in SQL) |
+| Struct source with a registered map, to a struct or class destination | Yes, as a nested object |
+| `BeforeMap` / `AfterMap` / `ConstructUsing` / `Condition` | No — throws `DeltaMapperException` |
 
-### Limitations
+### What a projection refuses, and why
 
-- `BeforeMap`, `AfterMap`, `ConstructUsing`, and `Condition` cannot be expressed as pure expression trees. Calling `ProjectTo` on a map that uses any of these throws `DeltaMapperException` at the point the expression is built (before query execution).
-- `ProjectTo` does not go through the middleware pipeline — it generates a SQL projection, not an in-process mapping call. `AddEFCoreSupport()` is not required when using `ProjectTo` exclusively.
+A destination member that has a matched source the projection cannot express makes the projection build throw `DeltaMapperException`, naming the map, the member and the reason. The one member a projection leaves out on purpose is a recursive navigation, described below.
+
+- `BeforeMap`, `AfterMap`, `ConstructUsing` and `Condition` run code a query cannot run.
+- A nested member or collection element whose types have no registered map: register the map.
+- A member covered by `CreateTypeConverter` whose pair has no conversion a query can run (see below): the converter is a compiled delegate, not an expression. Use `MapFrom` with an expression, or map in memory.
+- A name-matched member with no conversion between the types that is neither a numeric pair, an enum pair nor a struct with a registered map, for example `string` into an enum, or `bool` into `int`.
+- A dictionary member that needs conversion, or a collection type that cannot hold a `List<T>` or an array.
+
+A recursive navigation, a member that would repeat a map already being built on the same path (a `Node` with `Children` of `Node`, or `Order.Customer.Orders`), is left out of the projection and is null, as in 1.2.0.
+
+### Numeric and enum casts
+
+`Map` converts a numeric pair only when it widens (`int` into `long`), and leaves other pairs at their default. `ProjectTo` casts every numeric pair and every numeric-enum pair in the query, as 1.2.0 did, so a `long` column projects into an `int` member. To state the cast yourself, write it: `ForMember(d => d.Count, o => o.MapFrom(s => (int)s.Count))`.
+
+### Enums that differ
+
+An enum-to-enum member maps by name. A row whose source value has a name the destination enum lacks gives null when the destination is nullable, and otherwise the undefined value described below. The other rows map by name. A `[Flags]` pair whose members differ uses the numeric conversion, because combined flags have no single name to match in SQL.
+
+### Type converters
+
+`Map` runs a converter registered with `CreateTypeConverter`. A projection cannot, so it projects the member as the pair would be without the converter: as a nested object, a collection, or a numeric or enum cast. For such a member `Map` and `ProjectTo` can give different values. Only a pair with none of these conversions is refused, with a message that names the converter.
+
+### Where `ProjectTo` and `Map` differ on purpose
+
+These cases cannot behave like `Map` inside a query.
+
+- **Null intermediates.** Flattened and included paths are plain member access, with no null guards.
+  - `Map` leaves a non-nullable value-type destination at its default and gives null to the rest.
+  - `ProjectTo` on a relational provider gives null for nullable destinations, and fails loudly when a null reaches a non-nullable value type.
+  - `ProjectTo` over in-memory LINQ throws `NullReferenceException`.
+- **Undefined enum values.** A stored number that is not a member of the source enum, or a source name the destination enum lacks, projects as null when the destination enum is nullable. Otherwise it projects as a value that is not a member of the destination enum: -1 when the underlying type is signed and -1 is unused, else the highest unused value. `Enum.IsDefined` and an exhaustive `switch` catch it. `Map` throws for such a value.
+- **Recursive navigations.** The projection leaves a recursive navigation null (see above); `Map` fills it by following references.
+- **Casts and converters.** A pair `Map` does not convert is cast in the query, and a converter does not run in the query (see above).
+
+### Checking that every map projects
+
+`GetTypeMaps()` lists every map. `IsProjectable` is false when a map uses `BeforeMap`, `AfterMap`, `ConstructUsing` or a `Condition`. Building each projection once catches the rest, for example in a test:
+
+```csharp
+foreach (var map in config.GetTypeMaps().Where(m => m.IsProjectable))
+    config.GetProjection(map.SourceType, map.DestinationType); // throws DeltaMapperException naming the member
+```
+
+`AssertConfigurationIsValid()` does not build projections, so a map used only with `Map` never fails validation because of a projection rule.
+
+### Notes
+
+- `ProjectTo` does not go through the middleware pipeline. It generates a query projection, not an in-process mapping call. `AddEFCoreSupport()` is not needed when you only use `ProjectTo`.
+- The projection for a pair is built on first use and cached on the `MapperConfiguration`. A build that throws is not cached.

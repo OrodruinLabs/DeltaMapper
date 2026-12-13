@@ -51,7 +51,7 @@ public class PatchBenchmark
 
         // Source-gen path uses the same runtime mapper; [ModuleInitializer] registers the delegate
         _deltaMapperSourceGen = DmConfig
-            .Create(_ => { })
+            .Create(cfg => cfg.AddProfile<SourceGenHostProfile>())
             .CreateMapper();
 
         _autoMapper = AutoMapperSetup.CreateMapper();

@@ -156,4 +156,48 @@ public class ConventionMappingTests
         result.Id.Should().Be(5);
         result.Email.Should().BeNull();
     }
+
+    // ── Non-public accessors on a public property: kept 1.2.0 behaviour ─────
+    // Convention matching is by property; the accessor's own visibility does not exclude it.
+    // A 1.4.0 opt-in strict rule would change this, so these pin the baseline.
+
+    public class PrivateGetSource
+    {
+        private string _name = "";
+        public string Name { private get => _name; set => _name = value; }
+    }
+
+    public class PlainNameDestination { public string Name { get; set; } = ""; }
+
+    public class PlainNameSource { public string Name { get; set; } = ""; }
+
+    public class PrivateSetDestination { public string Name { get; private set; } = ""; }
+
+    private sealed class AccessorProfile : Profile
+    {
+        public AccessorProfile()
+        {
+            CreateMap<PrivateGetSource, PlainNameDestination>();
+            CreateMap<PlainNameSource, PrivateSetDestination>();
+        }
+    }
+
+    private static IMapper AccessorMapper()
+        => MapperConfiguration.Create(cfg => cfg.AddProfile<AccessorProfile>()).CreateMapper();
+
+    [Fact]
+    public void Map_ReadsASourcePropertyWithANonPublicGetter()
+    {
+        var result = AccessorMapper().Map<PrivateGetSource, PlainNameDestination>(new PrivateGetSource { Name = "read" });
+
+        result.Name.Should().Be("read");
+    }
+
+    [Fact]
+    public void Map_WritesADestinationPropertyWithANonPublicSetter()
+    {
+        var result = AccessorMapper().Map<PlainNameSource, PrivateSetDestination>(new PlainNameSource { Name = "written" });
+
+        result.Name.Should().Be("written");
+    }
 }
