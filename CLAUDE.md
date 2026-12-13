@@ -21,7 +21,7 @@ fluent profiles, `MappingDiff<T>` and patching, middleware, and an optional Rosl
 dotnet restore
 dotnet build -c Release --no-restore
 dotnet test tests/<Project> -c Release -f net10.0 --filter "<expression>"   # targeted, while you work
-uvx --from agent-comment-lint==1.8.0 agent-comment-lint --diff origin/main   # comment lint; judges committed lines only, so commit first
+uvx --from agent-comment-lint==1.8.0 agent-comment-lint --all   # comment lint; judges every covered file in the working tree
 dotnet restore && dotnet build -c Release --no-restore && dotnet test -c Release --no-build   # full verify (landing CI), then the comment lint
 ```
 
