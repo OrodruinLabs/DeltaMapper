@@ -67,4 +67,15 @@ public class InterfaceSourceGeneratedPairTests : IDisposable
 
         result.Beacon.Label.Should().Be("north generated");
     }
+
+    [Fact]
+    public void Map_InterfaceMemberWhoseOnlyPairIsGenerated_StaysUnset()
+    {
+        var mapper = TestMappers.MapperFor(maps => maps.Add<Harbor, HarborDto>());
+        var harbor = new Harbor { Beacon = new Lamp { Label = "north" } };
+
+        var result = mapper.Map<Harbor, HarborDto>(harbor);
+
+        result.Beacon.Should().BeNull();
+    }
 }

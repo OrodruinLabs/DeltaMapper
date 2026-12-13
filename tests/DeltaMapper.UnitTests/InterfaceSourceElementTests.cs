@@ -332,4 +332,19 @@ public class InterfaceSourceElementTests
 
         result.Places["home"].City.Should().Be("Lima");
     }
+
+    [Fact]
+    public void Map_DictionaryValueWhoseTypeHasNoMap_ThrowsNoMappingRegistered()
+    {
+        var mapper = MapperWith(maps =>
+        {
+            maps.Add<Place, PlaceDto>();
+            maps.Add<Atlas, AtlasDto>();
+        });
+        var atlas = new Atlas { Places = new Dictionary<string, IPlace> { ["home"] = new Place { City = "Lima" }, ["villa"] = new Villa { City = "Cusco" } } };
+
+        var map = () => mapper.Map<Atlas, AtlasDto>(atlas);
+
+        map.Should().Throw<DeltaMapperException>().WithMessage("*No mapping registered*");
+    }
 }
