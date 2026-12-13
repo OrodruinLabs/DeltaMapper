@@ -43,13 +43,14 @@ namespace DeltaMapper.SourceGen
                 files.Select(file => (file.Key, file.Name)).ToList(),
                 StringComparer.OrdinalIgnoreCase);
 
+            IEqualityComparer<ISymbol> profileComparer = SymbolEqualityComparer.Default;
             return files
                 .Zip(names, (file, name) => (File: file, Name: name))
-                .GroupBy(stem => stem.File.Profile, SymbolEqualityComparer.Default)
+                .GroupBy(stem => (ISymbol)stem.File.Profile, profileComparer)
                 .ToDictionary(
                     profileStems => profileStems.Key,
                     profileStems => NamesOf(profileStems),
-                    SymbolEqualityComparer.Default);
+                    profileComparer);
         }
 
         private static HintNames NamesOf(IEnumerable<(GeneratedFile File, string Name)> profileStems)
