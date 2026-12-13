@@ -7,6 +7,19 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- DM001 also reports an `init`-only destination member that generated code cannot set: one whose setter it cannot call (`private init`), or one on a destination with no accessible parameterless constructor.
+
+### Fixed
+
+- A generated map gives the `[NullSubstitute]` value for a null source member whose type differs from its destination's only by nullability (`int?` into `int`, `bool?` into `bool`, a nullable enum into its enum), as `Map` does.
+- The generated factory (`Map<Source>To<Destination>`, and `Mapper.Map<TSource, TDestination>` without middleware) fills the `init`-only members of a destination that has an accessible parameterless constructor, through an object initializer (`new Dto { Id = src.Id }`). Nested destinations and collection elements are built by their factories, so their `init`-only members are filled too.
+
+---
+
 ## [1.3.1] — 2026-12-13
 
 ### Added
@@ -18,14 +31,14 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Map` of a null `int?` into a `long` member gives `default` instead of throwing `NullReferenceException`.
 - `ProjectTo` of a null nullable value cast into a non-nullable value type (numeric, enum, `bool`, `char`, `nint`, `nuint`, user operator) gives `default` (a null check in SQL) instead of failing on the null row, as `Map` does for `int?` into `long`.
 - `Map` of a null class member into a struct property of a `new()`-built type keeps the member's value instead of throwing `NullReferenceException`.
-- The generated map copies a same-type class member that has no declared pair by reference, as `Map` does, and leaves the destination member as it is when the source value is null.
-- DM001 also reports a destination member the generated map cannot assign (for example `private set`) or whose source getter it cannot call; both failed to compile before. A nested or collection member counts as matched only when its pair is registered in the same profile class.
+- The generated map copies a same-type class member that has no declared pair by reference, as `Map` does, and leaves a settable destination member as it is when the source value is null.
+- DM001 also reports a destination member, other than an `init`-only one, that the generated map cannot assign (for example `private set`) or whose source getter it cannot call; both failed to compile before. A nested or collection member counts as matched only when its pair is registered in the same profile class.
 
 ### Fixed
 
 - `Map` and `Patch` fill a struct destination (a top-level struct, a struct member, `Map(source, existing)`, a positional `record struct`) instead of leaving it at `default`.
 - Generated maps assign same-type `Nullable<T>` members and copy `Guid`, `DateTimeOffset`, `TimeSpan` and other struct members.
-- Generated maps convert nullable and widening value pairs as `Map` does; a null gives `default`.
+- Generated maps convert nullable and widening value pairs that have no `[NullSubstitute]` as `Map` does; a null gives `default`.
 - A nested struct destination and struct collection elements are filled; generated code for a struct source and a struct list element compiles.
 - The generator reads inherited source properties and writes inherited destination properties.
 - A write-only derived interface member hides the base getter.

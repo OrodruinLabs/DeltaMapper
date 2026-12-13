@@ -60,10 +60,10 @@ public class MapperGeneratorAdvancedTests
         mapTree.Should().NotBeNull("Order_To_OrderDto file must be generated");
 
         var sourceText = mapTree!.ToString();
-        sourceText.Should().Contain("Map_Address_To_AddressDto",
-            "nested Address property should delegate to the Address->AddressDto map method");
-        sourceText.Should().Contain("new MyApp.AddressDto()",
-            "nested destination must be instantiated before the recursive call");
+        sourceText.Should().Contain("Create_Address_To_AddressDto",
+            "nested Address property should delegate to the Address->AddressDto factory");
+        sourceText.Should().Contain("if (src.Address is not null)",
+            "a null nested source leaves the destination member as it is");
     }
 
     [Fact]
@@ -202,8 +202,8 @@ public class MapperGeneratorAdvancedTests
         var sourceText = mapTree!.ToString();
         sourceText.Should().Contain(".Select(", "collection mapping must use LINQ Select");
         sourceText.Should().Contain(".ToList()", "List<T> destination must use ToList()");
-        sourceText.Should().Contain("Map_Item_To_ItemDto",
-            "collection element map method must be called");
+        sourceText.Should().Contain("Create_Item_To_ItemDto",
+            "collection element factory must be called");
     }
 
     [Fact]
@@ -293,8 +293,8 @@ public class MapperGeneratorAdvancedTests
         var sourceText = mapTree!.ToString();
         sourceText.Should().Contain(".Select(", "array mapping must use LINQ Select");
         sourceText.Should().Contain(".ToArray()", "array destination must use ToArray()");
-        sourceText.Should().Contain("Map_Tag_To_TagDto",
-            "element map method must be called for arrays");
+        sourceText.Should().Contain("Create_Tag_To_TagDto",
+            "element factory must be called for arrays");
     }
 
     [Fact]

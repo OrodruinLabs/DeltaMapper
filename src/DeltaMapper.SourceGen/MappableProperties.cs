@@ -41,15 +41,29 @@ namespace DeltaMapper.SourceGen
         public bool CanAssign(IPropertySymbol property)
             => property.SetMethod is { IsInitOnly: false } setter && IsAccessible(setter);
 
-        /// <summary>True when the property has a setter, not init-only, that the profile class cannot reach.</summary>
-        /// <remarks>An init-only property is skipped without a report, as in 1.2.0.</remarks>
-        public bool IsSetterInaccessible(IPropertySymbol property)
-            => property.SetMethod is { IsInitOnly: false } setter && !IsAccessible(setter);
+        /// <summary>True when generated code can set the property, by assignment or an object initializer.</summary>
+        /// <remarks>An initializer needs <paramref name="type"/> to have a parameterless constructor.</remarks>
+        public bool CanFill(INamedTypeSymbol type, IPropertySymbol property)
+            => CanAssign(property) || CanInitialize(type, property);
+
+        /// <summary>The accessible init-only properties generated code can set in an object initializer.</summary>
+        public IReadOnlyList<IPropertySymbol> GetInitializable(INamedTypeSymbol type)
+            => GetWritable(type).Where(p => CanInitialize(type, p)).ToList();
+
+        /// <summary>True for an accessible init-only setter on a type that has a parameterless constructor.</summary>
+        /// <remarks>Only an object initializer sets it; without that constructor there is none.</remarks>
+        private bool CanInitialize(INamedTypeSymbol type, IPropertySymbol property)
+            => property.SetMethod is { IsInitOnly: true } setter
+               && IsAccessible(setter)
+               && HasParameterlessConstructor(type);
 
         private IEnumerable<IPropertySymbol> VisibleProperties(INamedTypeSymbol type)
             => DeclaringTypes(type)
                 .SelectMany(t => t.GetMembers().OfType<IPropertySymbol>())
                 .Where(p => !p.IsStatic && !p.IsIndexer && IsAccessible(p));
+
+        private bool HasParameterlessConstructor(INamedTypeSymbol type)
+            => type.IsValueType || type.InstanceConstructors.Any(c => c.Parameters.Length == 0 && IsAccessible(c));
 
         private bool IsAccessible(ISymbol symbol) => _compilation.IsSymbolAccessibleWithin(symbol, _profileClass);
 

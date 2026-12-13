@@ -96,11 +96,11 @@ public class GeneratedMapAccessTests
         """;
 
     [Fact]
-    public void InitOnlyDestination_IsNotAssigned_AsIn120()
+    public void InitOnlyDestination_IsAssigned_ThroughTheObjectInitializer()
     {
         var assembly = GeneratorTestHelper.CompileAndLoad(InitOnlySource);
 
-        assembly.Call<int[]>("MyApp.Probe", "Run").Should().Equal(1, 0, 0);
+        assembly.Call<int[]>("MyApp.Probe", "Run").Should().Equal(1, 2, 3);
     }
 
     [Fact]

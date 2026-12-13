@@ -21,8 +21,8 @@ public partial class UserProfile { }
 
 The generator emits:
 - A private `Map_User_To_UserDto(src, dst)` method with direct assignments
-- A private `Create_User_To_UserDto(src)` factory (object initializer for flat types, two-step for nested/collections)
-- A public `MapUserToUserDto(src)` method you can call directly, skipping `IMapper` dispatch
+- A private `Create_User_To_UserDto(src)` factory that creates the destination and fills its `init`-only members in an object initializer
+- A public `MapUserToUserDto(src)` method you can call directly, skipping `IMapper` dispatch; it calls the factory
 - A `[ModuleInitializer]` that registers delegates in `GeneratedMapRegistry`
 
 ## Two Performance Tiers
@@ -35,6 +35,12 @@ The generator emits:
 5-property object, .NET 10, Apple M1 Max; hand-written code took 7.0 ns in the same run. See [BENCHMARKS.md](../BENCHMARKS.md).
 
 The IMapper path automatically detects and uses source-gen delegates when available, unless an explicit runtime profile is registered for the same type pair (compiled maps take precedence).
+
+## `init`-only members
+
+The generated factory fills `init`-only destination members when the destination has an accessible parameterless constructor. Only calls that reach the factory fill them: `MapUserToUserDto(src)` and `mapper.Map<User, UserDto>(src)` without middleware. A null source class member gives null for an `init`-only member.
+
+The other overloads of `IMapper.Map` (mapping into an existing instance, `object` and collection sources) and calls with middleware reach the map method, which does not set `init`-only members. A destination without an accessible parameterless constructor gets no generated assignment for its `init`-only members, and DM001 reports each one.
 
 ## Attributes
 
@@ -125,7 +131,7 @@ public partial class AppMappingProfile { }
 
 | Code | Severity | Description |
 |---|---|---|
-| DM001 | Warning | Unmapped destination property: no matching readable source property, or a setter generated code cannot call (for example `private set`). A nested or collection member counts as matched only when its pair is registered in the same profile class |
+| DM001 | Warning | Unmapped destination property: no matching readable source property, a setter generated code cannot call (for example `private set` or `private init`), or an `init`-only member on a destination with no accessible parameterless constructor. A nested or collection member counts as matched only when its pair is registered in the same profile class |
 | DM002 | Error | Type argument could not be resolved |
 | DM003 | Warning | Attribute references a property that does not exist on the declared type |
 | DM004 | Warning | `[MapMember]` source and destination property types are incompatible |
@@ -133,7 +139,7 @@ public partial class AppMappingProfile { }
 ## How It Works
 
 1. The generator scans for `[GenerateMap(typeof(Src), typeof(Dst))]` attributes
-2. For each pair, it matches readable source properties to writable destination properties (case-insensitive); it reads and writes the members the profile class can access, inherited ones included, and does not assign init-only or inaccessible setters
+2. For each pair, it matches readable source properties to writable destination properties (case-insensitive); it reads and writes the members the profile class can access, inherited ones included, and does not assign inaccessible setters; it sets the `init`-only members of a destination with an accessible parameterless constructor in the factory's object initializer
 3. It applies `[IgnoreMember]`, `[MapMember]`, and `[NullSubstitute]` overrides from sibling attributes on the same class
 4. It emits assignment code handling simple types, nested objects, and collections
 5. A `[ModuleInitializer]` static method registers all delegates in `GeneratedMapRegistry` before `Main()` runs

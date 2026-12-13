@@ -13,18 +13,14 @@ public static class GeneratorTestHelper
     /// <summary>Reads every loaded assembly and DeltaMapper.Core from disk into metadata references.</summary>
     private static IReadOnlyList<MetadataReference> BuildReferences()
     {
-        var refs = AppDomain.CurrentDomain.GetAssemblies()
+        // DeltaMapper.Core is for generated code that uses DeltaMapper.Runtime; Expression for runtime-profile lambdas.
+        var assemblies = AppDomain.CurrentDomain.GetAssemblies()
+            .Append(typeof(Runtime.GeneratedMapRegistry).Assembly)
+            .Append(typeof(System.Linq.Expressions.Expression).Assembly)
             .Where(a => !a.IsDynamic && !string.IsNullOrWhiteSpace(a.Location))
-            .Select(a => MetadataReference.CreateFromFile(a.Location))
-            .Cast<MetadataReference>()
-            .ToList();
+            .DistinctBy(a => a.Location);
 
-        // Explicitly include DeltaMapper.Core so generated code can reference DeltaMapper.Runtime
-        var coreLocation = typeof(Runtime.GeneratedMapRegistry).Assembly.Location;
-        if (!string.IsNullOrWhiteSpace(coreLocation))
-            refs.Add(MetadataReference.CreateFromFile(coreLocation));
-
-        return refs;
+        return assemblies.Select(a => (MetadataReference)MetadataReference.CreateFromFile(a.Location)).ToList();
     }
 
     public static GeneratorDriverRunResult RunGenerator(string source)
@@ -107,12 +103,12 @@ public static class GeneratorTestHelper
             ?? throw new InvalidOperationException($"{profileType} has no public static {method}."))
             .Invoke(null, [source])!;
 
-    /// <summary>Calls a public static parameterless method of a type of the loaded assembly.</summary>
-    public static T Call<T>(this Assembly assembly, string typeName, string method)
+    /// <summary>Calls a public static method of a type of the loaded assembly with the given arguments.</summary>
+    public static T Call<T>(this Assembly assembly, string typeName, string method, params object?[] arguments)
         => (T)(assembly.GetType(typeName, throwOnError: true)!
                 .GetMethod(method, BindingFlags.Public | BindingFlags.Static)
             ?? throw new InvalidOperationException($"{typeName} has no public static {method}."))
-            .Invoke(null, null)!;
+            .Invoke(null, arguments)!;
 
     /// <summary>The messages of the DM001 diagnostics the generator reports for the source.</summary>
     public static IReadOnlyList<string> Dm001Messages(string source)

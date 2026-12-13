@@ -462,7 +462,7 @@ public class AnalyzerDiagnosticTests
             .Should().BeEmpty("the generator assigns only members whose setter generated code can call");
         result.Diagnostics.Where(d => d.Id == "DM001").Select(d => d.GetMessage())
             .Should().ContainSingle(m => m.Contains("PrivateSet"),
-                "1.2.0 left an init-only member unassigned without a report, and 1.3 keeps that");
+                "an init-only member with a source is assigned by the initializer, so only the private setter is reported");
     }
 
     [Fact]

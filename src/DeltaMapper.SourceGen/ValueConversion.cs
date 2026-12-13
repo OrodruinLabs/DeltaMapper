@@ -79,7 +79,8 @@ namespace DeltaMapper.SourceGen
                 && System.Array.IndexOf(targets, destinationValue.SpecialType) >= 0;
         }
 
-        private static ITypeSymbol Unwrap(ITypeSymbol type)
+        /// <summary>The type inside <c>Nullable&lt;T&gt;</c>, or the type itself.</summary>
+        public static ITypeSymbol Unwrap(ITypeSymbol type)
             => IsNullable(type) ? ((INamedTypeSymbol)type).TypeArguments[0] : type;
     }
 }

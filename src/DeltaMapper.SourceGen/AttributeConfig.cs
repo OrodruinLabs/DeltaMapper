@@ -9,6 +9,21 @@ namespace DeltaMapper.SourceGen
         public List<IgnoreMemberConfig> Ignores { get; } = new List<IgnoreMemberConfig>();
         public List<NullSubstituteConfig> NullSubstitutes { get; } = new List<NullSubstituteConfig>();
         public List<MapMemberConfig> MapMembers { get; } = new List<MapMemberConfig>();
+
+        /// <summary>The first [NullSubstitute] for the member of the (src, dst) pair, or null.</summary>
+        public NullSubstituteConfig? FindNullSubstitute(INamedTypeSymbol src, INamedTypeSymbol dst, string memberName)
+        {
+            foreach (var nullSubstitute in NullSubstitutes)
+            {
+                if (SymbolEqualityComparer.Default.Equals(nullSubstitute.SourceType, src) &&
+                    SymbolEqualityComparer.Default.Equals(nullSubstitute.DestinationType, dst) &&
+                    string.Equals(nullSubstitute.MemberName, memberName, System.StringComparison.OrdinalIgnoreCase))
+                {
+                    return nullSubstitute;
+                }
+            }
+            return null;
+        }
     }
 
     /// <summary>Parsed data from one <c>[IgnoreMember(sourceType, destinationType, memberName)]</c>.</summary>

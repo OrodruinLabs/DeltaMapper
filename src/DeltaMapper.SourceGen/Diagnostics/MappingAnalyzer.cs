@@ -62,9 +62,9 @@ namespace DeltaMapper.SourceGen.Diagnostics
                 if (suppressedNames.Contains(dstProp.Name))
                     continue;
 
-                bool hasMatch = !properties.IsSetterInaccessible(dstProp) && srcReadableProps.Any(srcProp =>
+                bool hasMatch = properties.CanFill(dst, dstProp) && srcReadableProps.Any(srcProp =>
                     string.Equals(srcProp.Name, dstProp.Name, StringComparison.OrdinalIgnoreCase) &&
-                    PropertyAssignment.Build(srcProp, dstProp, knownPairs) is not null);
+                    PropertyAssignment.Build(srcProp, dstProp, knownPairs, config.FindNullSubstitute(src, dst, dstProp.Name)) is not null);
 
                 if (!hasMatch)
                 {
@@ -184,7 +184,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
                 }
 
                 // A [MapMember] onto a member generated code cannot assign leaves that member unmapped.
-                if (properties.IsSetterInaccessible(dstProp))
+                if (!properties.CanFill(dst, dstProp))
                 {
                     var diagnostic = Diagnostic.Create(
                         DiagnosticDescriptors.UnmappedDestinationProperty,
@@ -196,7 +196,8 @@ namespace DeltaMapper.SourceGen.Diagnostics
                     continue;
                 }
 
-                if (PropertyAssignment.Build(srcProp, dstProp, knownPairs) is null)
+                if (PropertyAssignment.Build(
+                        srcProp, dstProp, knownPairs, config.FindNullSubstitute(src, dst, dstProp.Name)) is null)
                 {
                     var diagnostic = Diagnostic.Create(
                         DiagnosticDescriptors.MapMemberTypeIncompatible,
