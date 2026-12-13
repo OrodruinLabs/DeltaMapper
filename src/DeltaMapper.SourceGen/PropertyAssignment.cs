@@ -65,12 +65,18 @@ namespace DeltaMapper.SourceGen
 
                 // No known pair: a same-type class member is copied when set; a value type copies below.
                 if (dstComplex.IsReferenceType && ValueConversion.IsAssignable(srcProp.Type, dstType))
-                    return new MemberCopy($"src.{srcName}", NonNullAccessOf(srcName, srcProp.Type));
+                {
+                    var value = ForgiveMember($"src.{srcName}", srcProp.Type, dstType, maybeNull: false);
+                    return new MemberCopy(value, NonNullAccessOf(srcName, srcProp.Type));
+                }
             }
 
             // ── same-type assignment, or a conversion Map makes between value types ──
             if (ValueConversion.IsAssignable(srcProp.Type, dstType))
-                return new MemberCopy(ValueConversion.Read($"src.{srcName}", srcProp.Type, dstType));
+            {
+                var read = ValueConversion.Read($"src.{srcName}", srcProp.Type, dstType);
+                return new MemberCopy(ForgiveMember(read, srcProp.Type, dstType, MaybeNull(srcProp.Type)));
+            }
 
             return null; // type mismatch
         }
@@ -89,30 +95,58 @@ namespace DeltaMapper.SourceGen
                 return null;
 
             if (SymbolEqualityComparer.Default.Equals(srcElement, dstElement))
-                return new MemberCopy(NullSafeChain(srcProp, dstProp, $".{materialize}()"));
+            {
+                var elementsDiffer = !SymbolEqualityComparer.IncludeNullability.Equals(srcElement, dstElement);
+                return new MemberCopy(NullSafeChain(srcProp, dstProp, $".{materialize}()", elementsDiffer));
+            }
 
             if (dstElement is INamedTypeSymbol dstNamed &&
                 srcElement is INamedTypeSymbol srcNamed &&
                 HasPair(knownPairs, srcNamed, dstNamed))
             {
                 var select = $".Select({BuildElementMapper(srcNamed, dstNamed, knownPairs)}).{materialize}()";
-                return new MemberCopy(NullSafeChain(srcProp, dstProp, select));
+                return new MemberCopy(NullSafeChain(srcProp, dstProp, select, elementsDiffer: false));
             }
 
             return null;
         }
 
         /// <summary>The null-safe call chain on a source collection; null in gives null out, as Map does.</summary>
-        /// <remarks>Reads the source once; a non-nullable destination takes the null with `!`.</remarks>
-        private static string NullSafeChain(IPropertySymbol srcProp, IPropertySymbol dstProp, string chain)
+        /// <remarks>Reads the source once; elementsDiffer is true when the elements differ in nullability.</remarks>
+        private static string NullSafeChain(
+            IPropertySymbol srcProp,
+            IPropertySymbol dstProp,
+            string chain,
+            bool elementsDiffer)
         {
             var read = $"src.{srcProp.Name}";
-            if (!srcProp.Type.IsReferenceType)
-                return read + chain;
-
-            var nullSafe = $"{read}?{chain}";
-            return dstProp.Type.NullableAnnotation == NullableAnnotation.NotAnnotated ? nullSafe + "!" : nullSafe;
+            var maybeNull = srcProp.Type.IsReferenceType;
+            var value = maybeNull ? $"{read}?{chain}" : read + chain;
+            return Forgive(value, NullIntoNonNullable(maybeNull, dstProp.Type) || elementsDiffer);
         }
+
+        /// <summary>True when a read of this source type can be null: a reference type annotated nullable.</summary>
+        private static bool MaybeNull(ITypeSymbol srcType)
+            => srcType.IsReferenceType && srcType.NullableAnnotation == NullableAnnotation.Annotated;
+
+        /// <summary>The member value with `!` when null enters a non-null member or type arguments differ.</summary>
+        private static string ForgiveMember(string value, ITypeSymbol srcType, ITypeSymbol dstType, bool maybeNull)
+            => Forgive(value, NullIntoNonNullable(maybeNull, dstType) || TypeArgumentsDiffer(srcType, dstType));
+
+        /// <summary>The value with `!` appended when the compiler would otherwise warn.</summary>
+        private static string Forgive(string value, bool wouldWarn) => wouldWarn ? value + "!" : value;
+
+        /// <summary>True when a value that may be null feeds a destination that is not annotated nullable.</summary>
+        private static bool NullIntoNonNullable(bool maybeNull, ITypeSymbol dstType)
+            => maybeNull && dstType.NullableAnnotation == NullableAnnotation.NotAnnotated;
+
+        /// <summary>True when two types equal but for nullability differ in it below the top level.</summary>
+        /// <remarks>An oblivious type argument differs from an annotated one; a numeric conversion does not.</remarks>
+        private static bool TypeArgumentsDiffer(ITypeSymbol srcType, ITypeSymbol dstType)
+            => SymbolEqualityComparer.Default.Equals(srcType, dstType)
+                && !SymbolEqualityComparer.IncludeNullability.Equals(
+                    srcType.WithNullableAnnotation(NullableAnnotation.NotAnnotated),
+                    dstType.WithNullableAnnotation(NullableAnnotation.NotAnnotated));
 
         /// <summary>The expression that gives null for a null access and the value otherwise.</summary>
         private static string NullOr(string access, string value) => $"{access} is null ? default! : {value}";

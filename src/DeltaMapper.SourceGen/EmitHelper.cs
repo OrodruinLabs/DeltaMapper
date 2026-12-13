@@ -83,7 +83,7 @@ using System.Linq;
                 : "\n" + BuildPublicMapMethod(indent, publicName, methodName, src, dst, srcFullName, dstFullName);
 
             // Try object initializer for simple flat types (better JIT inlining)
-            var initLines = TryBuildInitializerLines(properties, src, dst, attrConfig);
+            var initLines = TryBuildInitializerLines(properties, src, dst, pairs, attrConfig);
             if (initLines is not null)
             {
                 var initializer = JoinLines(initLines, indent + IndentUnit + IndentUnit);
@@ -153,6 +153,7 @@ using System.Linq;
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
+            ProfilePairs knownPairs,
             AttributeConfig? attrConfig = null)
         {
             var srcProps = properties.GetReadable(src);
@@ -188,7 +189,10 @@ using System.Linq;
                 if (dstProp.Type is IArrayTypeSymbol)
                     return null; // Array -- needs control flow
 
-                lines.Add($"{dstProp.Name} = src.{srcProp.Name},");
+                if (PropertyAssignment.BuildInitializerValue(srcProp, dstProp, knownPairs, match.Substitute) is not { } value)
+                    return null;
+
+                lines.Add($"{dstProp.Name} = {value},");
             }
 
             return lines.Count == 0 ? null : lines;
