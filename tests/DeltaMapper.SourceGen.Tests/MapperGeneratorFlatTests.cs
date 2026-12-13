@@ -36,8 +36,7 @@ public class MapperGeneratorFlatTests
     {
         var result = GeneratorTestHelper.RunGenerator(FlatPocoSource);
 
-        // The generator adds 7 sources: 4 attribute files (GenerateMap, IgnoreMember, NullSubstitute, MapMember) +
-        // the map method file + the factory method file + the ModuleInitializer file
+        // 7 sources: 4 attribute files, the map method file, the factory method file and the ModuleInitializer file
         result.GeneratedTrees.Should().HaveCount(7,
             "four attribute files (GenerateMap, IgnoreMember, NullSubstitute, MapMember), one for the flat map method, one for the factory method, and one for the ModuleInitializer");
     }

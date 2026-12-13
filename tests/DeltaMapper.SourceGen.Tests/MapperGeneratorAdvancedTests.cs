@@ -5,9 +5,7 @@ using DeltaMapper.SourceGen.Tests.Helpers;
 
 namespace DeltaMapper.SourceGen.Tests;
 
-/// <summary>
-/// Tests for nested types, collection mapping (List&lt;T&gt;/T[]), and [Ignore] support.
-/// </summary>
+/// <summary>Tests for nested types, collection mapping (List&lt;T&gt;/T[]), and [Ignore] support.</summary>
 public class MapperGeneratorAdvancedTests
 {
     // ─────────────────────────────────────────────────────────────────────────

@@ -2,9 +2,7 @@ namespace DeltaMapper.Benchmarks.Competitors;
 
 using Models;
 
-/// <summary>
-/// Baseline hand-written mapper — direct property assignment with no abstraction overhead.
-/// </summary>
+/// <summary>Baseline hand-written mapper — direct property assignment with no abstraction overhead.</summary>
 public static class HandWrittenMapper
 {
     public static FlatDest MapFlat(FlatSource source) => new()

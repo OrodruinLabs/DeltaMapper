@@ -3,10 +3,7 @@ using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
-/// <summary>
-/// Tests for the MemberList parameter on CreateMap — controls which members
-/// AssertConfigurationIsValid() enforces for a given type map.
-/// </summary>
+/// <summary>The MemberList argument of CreateMap sets which members AssertConfigurationIsValid enforces.</summary>
 public class MemberListValidationTests
 {
     // ── Shared test models ────────────────────────────────────────────────────
@@ -23,7 +20,6 @@ public class MemberListValidationTests
     // For constructor test
     private record RecordDest(int Id, string Name);
 
-    // ── MLV-01 ───────────────────────────────────────────────────────────────
     // MemberList.None — unmapped destination properties pass
 
     private class MLV01_Profile : Profile
@@ -34,8 +30,7 @@ public class MemberListValidationTests
     [Fact]
     public void MemberListNone_UnmappedDestinationProperty_DoesNotThrow()
     {
-        // SmallDest → FullDest: FullDest.Extra has no matching source property.
-        // With MemberList.None validation is skipped entirely, so no throw.
+        // FullDest.Extra has no source property; MemberList.None skips validation, so nothing throws
         var config = MapperConfiguration.Create(cfg => cfg.AddProfile<MLV01_Profile>());
 
         var act = () => config.AssertConfigurationIsValid();
@@ -43,7 +38,6 @@ public class MemberListValidationTests
         act.Should().NotThrow();
     }
 
-    // ── MLV-02 ───────────────────────────────────────────────────────────────
     // MemberList.None — unconsumed source property passes
 
     private class MLV02_Profile : Profile
@@ -54,8 +48,7 @@ public class MemberListValidationTests
     [Fact]
     public void MemberListNone_UnconsumedSourceProperty_DoesNotThrow()
     {
-        // FullSource.Extra is never written to SmallDest.
-        // With MemberList.None validation is skipped entirely, so no throw.
+        // FullSource.Extra is never written to SmallDest; MemberList.None skips validation, so nothing throws
         var config = MapperConfiguration.Create(cfg => cfg.AddProfile<MLV02_Profile>());
 
         var act = () => config.AssertConfigurationIsValid();
@@ -63,7 +56,6 @@ public class MemberListValidationTests
         act.Should().NotThrow();
     }
 
-    // ── MLV-03 ───────────────────────────────────────────────────────────────
     // MemberList.Source — throws when source property is unconsumed
 
     private class MLV03_Profile : Profile
@@ -83,7 +75,6 @@ public class MemberListValidationTests
             .WithMessage("*Extra*");
     }
 
-    // ── MLV-04 ───────────────────────────────────────────────────────────────
     // MemberList.Source — passes when all source properties consumed by convention
 
     private class MLV04_Profile : Profile
@@ -102,7 +93,6 @@ public class MemberListValidationTests
         act.Should().NotThrow();
     }
 
-    // ── MLV-05 ───────────────────────────────────────────────────────────────
     // MemberList.Source — passes when source property consumed via flattening
 
     private class MLV05_Profile : Profile
@@ -121,7 +111,6 @@ public class MemberListValidationTests
         act.Should().NotThrow();
     }
 
-    // ── MLV-06 ───────────────────────────────────────────────────────────────
     // MemberList.Source — passes when source properties consumed via constructor
 
     private class MLV06_Profile : Profile
@@ -140,7 +129,6 @@ public class MemberListValidationTests
         act.Should().NotThrow();
     }
 
-    // ── MLV-07 ───────────────────────────────────────────────────────────────
     // Default CreateMap (no MemberList arg) uses Destination validation
 
     private class MLV07_Profile : Profile
@@ -160,7 +148,6 @@ public class MemberListValidationTests
             .WithMessage("*Extra*");
     }
 
-    // ── MLV-08 ───────────────────────────────────────────────────────────────
     // Mixed MemberList modes in same configuration — only failing map throws
 
     private class MLV08_Profile : Profile
@@ -186,7 +173,6 @@ public class MemberListValidationTests
             .WithMessage("*Extra*");
     }
 
-    // ── MLV-09 ───────────────────────────────────────────────────────────────
     // MemberList.Source — property consumed via MapFrom is not flagged
 
     private class MapFromSource { public int Id { get; set; } public string FirstName { get; set; } = string.Empty; public string LastName { get; set; } = string.Empty; }

@@ -5,9 +5,7 @@ using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
-/// <summary>
-/// GetTypeMaps: a read-only list of every registered map and how each destination member is bound.
-/// </summary>
+/// <summary>GetTypeMaps: a read-only list of every registered map and how each destination member is bound.</summary>
 public class TypeMapInfoTests
 {
     public enum EA { X = 1, Y = 2 }

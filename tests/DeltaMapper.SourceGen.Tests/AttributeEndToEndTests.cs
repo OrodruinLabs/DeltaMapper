@@ -5,11 +5,7 @@ using DeltaMapper.SourceGen.Tests.Helpers;
 
 namespace DeltaMapper.SourceGen.Tests;
 
-/// <summary>
-/// End-to-end tests verifying that IgnoreMember, NullSubstitute, and MapMember
-/// attributes work together correctly across combined profiles, multi-pair scoping,
-/// and edge-case scenarios. Compilation must remain error-free in all cases.
-/// </summary>
+/// <summary>IgnoreMember, NullSubstitute and MapMember work together; compilation stays error-free.</summary>
 public class AttributeEndToEndTests
 {
     // ─────────────────────────────────────────────────────────────────────────
@@ -547,11 +543,7 @@ public class AttributeEndToEndTests
     // Full regression: all existing tests types still compile cleanly
     // ─────────────────────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// Regression guard: a profile using all three attribute types together
-    /// must produce an output compilation with zero errors, verifying no
-    /// regressions were introduced in the emit pipeline by FEAT-017.
-    /// </summary>
+    /// <summary>A profile using all three attribute types compiles with zero errors.</summary>
     [Fact]
     public void Regression_AllThreeAttributeTypes_ProduceCleanCompilation()
     {

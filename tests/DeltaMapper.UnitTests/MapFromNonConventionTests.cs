@@ -2,10 +2,7 @@ using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
-/// <summary>
-/// Tests for MapFrom nested type resolution with non-convention type names.
-/// Reproduces the bug where Brand → SummaryDto fails because names don't match by convention.
-/// </summary>
+/// <summary>MapFrom resolves a nested type with a non-conventional name (Brand to SummaryDto), a past bug.</summary>
 public class MapFromNonConventionTests
 {
     private class Brand { public Guid Id { get; set; } public string Name { get; set; } = ""; }

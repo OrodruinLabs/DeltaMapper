@@ -4,10 +4,7 @@ using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
-/// <summary>
-/// Validation of maps with included members: source-side paths through included members, and
-/// collisions where an included member's property and another candidate both match a destination member.
-/// </summary>
+/// <summary>Validation of included members: source paths through them, and collisions with other candidates.</summary>
 public class IncludeMembersValidationTests
 {
     public class PersonIdBody { public Guid PersonId { get; set; } }

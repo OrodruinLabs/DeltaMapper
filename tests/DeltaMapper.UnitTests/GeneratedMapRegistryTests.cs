@@ -7,10 +7,7 @@ namespace DeltaMapper.UnitTests;
 
 [Collection("GeneratedMapRegistry")]
 
-/// <summary>
-/// Tests for GeneratedMapRegistry — the runtime bridge for source-generated delegates.
-/// Each test clears the registry to avoid cross-test pollution.
-/// </summary>
+/// <summary>GeneratedMapRegistry, the runtime bridge for source-generated delegates; each test clears it.</summary>
 public class GeneratedMapRegistryTests : IDisposable
 {
     public GeneratedMapRegistryTests()
@@ -24,8 +21,6 @@ public class GeneratedMapRegistryTests : IDisposable
         // Clear after each test to prevent state leakage to parallel test classes
         GeneratedMapRegistry.Clear();
     }
-
-    // ── GR-01 ─────────────────────────────────────────────────────────────────
 
     [Fact]
     public void GR01_Register_ThenTryGetGeneric_ReturnsRegisteredDelegate()
@@ -44,8 +39,6 @@ public class GeneratedMapRegistryTests : IDisposable
         retrieved.Should().BeSameAs(expectedDelegate);
     }
 
-    // ── GR-02 ─────────────────────────────────────────────────────────────────
-
     [Fact]
     public void GR02_TryGet_WhenNotRegistered_ReturnsFalseAndNullOut()
     {
@@ -54,8 +47,6 @@ public class GeneratedMapRegistryTests : IDisposable
         found.Should().BeFalse();
         retrieved.Should().BeNull();
     }
-
-    // ── GR-03 ─────────────────────────────────────────────────────────────────
 
     [Fact]
     public void GR03_TryGetNonGeneric_WhenRegistered_ReturnsInvocableAction()
@@ -77,10 +68,7 @@ public class GeneratedMapRegistryTests : IDisposable
         invoked.Should().BeTrue();
     }
 
-    // GR-04: Integration test (GeneratedMapRegistry + MapperConfiguration) is in DeltaMapper.SourceGen.Tests
-    // to avoid static registry pollution across parallel xUnit test classes.
-
-    // ── GR-05 ─────────────────────────────────────────────────────────────────
+    // The registry-plus-configuration test lives in SourceGen.Tests, away from static state shared across classes
 
     [Fact]
     public void GR05_Register_OverwritesPreviousDelegate()
@@ -98,8 +86,6 @@ public class GeneratedMapRegistryTests : IDisposable
         retrieved.Should().BeSameAs(second, "the second registration should overwrite the first");
     }
 
-    // ── GR-06 ─────────────────────────────────────────────────────────────────
-
     [Fact]
     public void GR06_RegisterFactory_ThenTryGetFactory_ReturnsRegisteredDelegate()
     {
@@ -113,8 +99,6 @@ public class GeneratedMapRegistryTests : IDisposable
         retrieved.Should().BeSameAs(factory);
     }
 
-    // ── GR-07 ─────────────────────────────────────────────────────────────────
-
     [Fact]
     public void GR07_TryGetFactory_WhenNotRegistered_ReturnsFalse()
     {
@@ -124,8 +108,6 @@ public class GeneratedMapRegistryTests : IDisposable
         retrieved.Should().BeNull();
     }
 
-    // ── GR-08 ─────────────────────────────────────────────────────────────────
-
     [Fact]
     public void GR08_FastPath_UsesFactory_WhenNoCompiledMapForTypePair()
     {
@@ -133,9 +115,7 @@ public class GeneratedMapRegistryTests : IDisposable
         Func<User, UserDto> factory = src => new UserDto { Id = src.Id, FirstName = src.FirstName };
         GeneratedMapRegistry.RegisterFactory(factory);
 
-        // Create config with an unrelated profile (required by Build validation) and no middleware.
-        // UserSummaryProfile maps User→UserSummaryDto, NOT User→UserDto,
-        // so the generated factory should handle User→UserDto via the fast path.
+        // An unrelated profile satisfies Build; User -> UserDto is served by the generated factory
         var config = MapperConfiguration.Create(cfg =>
             cfg.AddProfile<UserSummaryProfile>());
         var mapper = config.CreateMapper();
@@ -147,8 +127,6 @@ public class GeneratedMapRegistryTests : IDisposable
         result.Id.Should().Be(99);
         result.FirstName.Should().Be("FastPath");
     }
-
-    // ── GR-09 ─────────────────────────────────────────────────────────────────
 
     [Fact]
     public void GR09_FastPath_NotUsed_WhenCompiledMapExists()

@@ -8,12 +8,7 @@ using Models;
 using AmMapper = AutoMapper.IMapper;
 using DmConfig = MapperConfiguration;
 
-/// <summary>
-/// Patch/update-in-place benchmark.
-/// DeltaMapper's Patch&lt;TSource, TDest&gt; maps source onto an existing destination instance
-/// and returns a diff of changed properties — this is unique to DeltaMapper.
-/// Competitor columns perform a full re-map onto a pre-existing destination for a fair comparison.
-/// </summary>
+/// <summary>Patch benchmark: DeltaMapper patches an existing destination; competitors re-map onto one.</summary>
 [MemoryDiagnoser]
 public class PatchBenchmark
 {

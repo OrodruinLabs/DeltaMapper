@@ -5,9 +5,7 @@ using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
-/// <summary>
-/// IMapper.ProjectTo: the same cached projection as MapperConfiguration.GetProjection, applied to a query.
-/// </summary>
+/// <summary>IMapper.ProjectTo applies the cached projection of MapperConfiguration.GetProjection to a query.</summary>
 public class MapperProjectToTests
 {
     public class Order { public int Id { get; set; } public string Note { get; set; } = ""; }

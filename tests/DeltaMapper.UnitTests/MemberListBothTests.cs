@@ -4,9 +4,7 @@ using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
-/// <summary>
-/// MemberList.Both checks the destination side and the source side of a map in one pass.
-/// </summary>
+/// <summary>MemberList.Both checks the destination side and the source side of a map in one pass.</summary>
 public class MemberListBothTests
 {
     public class Src { public int Id { get; set; } public string Name { get; set; } = ""; }

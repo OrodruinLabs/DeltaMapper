@@ -3,10 +3,7 @@ using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
-/// <summary>
-/// A mapping failure names the types and the member, never the data being mapped: exception messages
-/// reach logs and error responses, and a value may be personal data.
-/// </summary>
+/// <summary>A mapping failure names the types and the member, never the data, which may be personal.</summary>
 public class MappingErrorMessageTests
 {
     public enum Plain { Known = 1, Sentinel9f3a = 2 }

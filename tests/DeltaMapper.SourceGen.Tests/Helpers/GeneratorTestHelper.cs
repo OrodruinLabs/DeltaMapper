@@ -5,11 +5,7 @@ namespace DeltaMapper.SourceGen.Tests.Helpers;
 
 public static class GeneratorTestHelper
 {
-    /// <summary>
-    /// Builds the set of MetadataReferences used for all test compilations.
-    /// Includes all non-dynamic loaded assemblies plus DeltaMapper.Core explicitly,
-    /// so generated code referencing DeltaMapper.Runtime resolves correctly.
-    /// </summary>
+    /// <summary>Loaded assemblies plus DeltaMapper.Core, which generated code needs.</summary>
     private static IReadOnlyList<MetadataReference> BuildReferences()
     {
         var refs = AppDomain.CurrentDomain.GetAssemblies()
@@ -42,9 +38,7 @@ public static class GeneratorTestHelper
         return driver.GetRunResult();
     }
 
-    /// <summary>
-    /// Runs the generator and also returns the output compilation for diagnostic checking.
-    /// </summary>
+    /// <summary>Runs the generator and also returns the output compilation for diagnostic checking.</summary>
     public static (GeneratorDriverRunResult RunResult, Compilation OutputCompilation) RunGeneratorWithCompilation(string source)
     {
         var syntaxTree = CSharpSyntaxTree.ParseText(source);

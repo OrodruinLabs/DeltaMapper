@@ -55,7 +55,7 @@ public class ProjectToTests
         result[1].Name.Should().Be("Bob");
     }
 
-    // ── TASK-004: ForMember/MapFrom, Ignore, NullSubstitute ──
+    // ── ForMember/MapFrom, Ignore, NullSubstitute ──
 
     public class UserWithCustomMap
     {
@@ -162,7 +162,7 @@ public class ProjectToTests
         result[1].Name.Should().Be("Bob");
     }
 
-    // ── TASK-005: Flattening ──
+    // ── Flattening ──
 
     public class Order
     {
@@ -223,7 +223,7 @@ public class ProjectToTests
         result[0].CustomerAddressZip.Should().Be("98101");
     }
 
-    // ── TASK-006: Nested object and collection navigation ──
+    // ── Nested object and collection navigation ──
 
     public class OrderNested
     {
@@ -332,7 +332,7 @@ public class ProjectToTests
         result[0].Items[1].Price.Should().Be(19.99m);
     }
 
-    // ── TASK-007: Unsupported feature error messages ──
+    // ── Unsupported feature error messages ──
 
     public class BeforeMapProfile : Profile
     {
@@ -421,8 +421,7 @@ public class ProjectToTests
     [Fact]
     public void ProjectTo_throws_for_missing_map()
     {
-        // Register an unrelated map so MapperConfiguration.Create succeeds,
-        // then verify ProjectTo throws when the requested pair is not registered.
+        // Register an unrelated map so Create succeeds, then request a pair that is not registered
         var config = MapperConfiguration.Create(cfg => cfg.AddProfile<OrderFlatProfile>());
         var users = new List<User>().AsQueryable();
 
@@ -432,7 +431,7 @@ public class ProjectToTests
            .WithMessage("*No mapping configuration found*");
     }
 
-    // ── TASK-008: Non-generic overload and EF Core InMemory ──
+    // ── Non-generic overload and EF Core InMemory ──
 
     [Fact]
     public void ProjectTo_non_generic_infers_source_type()

@@ -104,7 +104,7 @@ public static class RelationalConfig
     public static readonly MapperConfiguration Instance =
         MapperConfiguration.Create(cfg => cfg.AddProfile<RelationalProfile>());
 
-    /// <summary>The same maps, with a type converter registered for the item collection of <see cref="ListRec"/>.</summary>
+    /// <summary>The same maps, with a type converter for the item collection of <see cref="ListRec"/>.</summary>
     public static readonly MapperConfiguration WithItemListConverter =
         MapperConfiguration.Create(cfg =>
         {
@@ -136,6 +136,7 @@ public sealed class SqliteContext : RelationalContext
 
     public SqliteConnection Connection { get; }
 
+    /// <summary>Order 1 has a customer, two items, a note and Kind X; order 2 has none of those and Kind Y.</summary>
     public static SqliteContext CreateSeeded()
     {
         var connection = new SqliteConnection("DataSource=:memory:");

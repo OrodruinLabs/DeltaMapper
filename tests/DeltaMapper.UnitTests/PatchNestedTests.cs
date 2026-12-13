@@ -6,8 +6,7 @@ namespace DeltaMapper.UnitTests;
 
 public class PatchNestedTests
 {
-    // PN-01: Patch on a Warehouse/WarehouseDto where only Address.City changes
-    //        should emit a single change with dot-notation path "Address.City"
+    // Only Address.City changes: one change with the path "Address.City"
     [Fact]
     public void Patch_NestedObjectChange_UsesDotNotation()
     {
@@ -47,7 +46,7 @@ public class PatchNestedTests
         }
     }
 
-    // PN-02: Patch on a Warehouse/WarehouseDto with no changes returns empty Changes list
+    // Patch on a Warehouse/WarehouseDto with no changes returns empty Changes list
     [Fact]
     public void Patch_NestedObjectNoChanges_ReturnsEmpty()
     {
@@ -82,9 +81,7 @@ public class PatchNestedTests
         }
     }
 
-    // PN-03: Patch where destination Address is null and source Address is set
-    //        should emit a single Modified change for the whole "Address" property
-    //        (null-to-value case — not recursed into)
+    // Destination Address is null and source Address is set: one Modified change for "Address", not recursed into
     [Fact]
     public void Patch_NestedNullToValue_EmitsModifiedChange()
     {

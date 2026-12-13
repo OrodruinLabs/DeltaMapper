@@ -4,10 +4,7 @@ using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
-/// <summary>
-/// IncludeMembers: members of an included source member fill destination members by name, after the
-/// source's own members (rules 1-3) and before unflattening, which reads the source's own members only.
-/// </summary>
+/// <summary>IncludeMembers fills members after the source's own; unflattening reads the source's own only.</summary>
 public class IncludeMembersTests
 {
     // ── Model ─────────────────────────────────────────────────────────────────

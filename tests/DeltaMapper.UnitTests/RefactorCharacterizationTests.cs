@@ -4,10 +4,7 @@ using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
-/// <summary>
-/// Pins v1.2.0 behaviour that the member-plan refactor must keep and that no other test covers.
-/// Every test here passed on v1.2.0 unchanged.
-/// </summary>
+/// <summary>Pins v1.2.0 behaviour the member-plan refactor keeps; a failure means behaviour changed.</summary>
 public class RefactorCharacterizationTests
 {
     private sealed class Inline<TSrc, TDst> : Profile

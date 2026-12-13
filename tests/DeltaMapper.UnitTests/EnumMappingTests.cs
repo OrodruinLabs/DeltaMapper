@@ -90,8 +90,7 @@ public class EnumMappingTests
         var source = new EnumSource { Id = 1, Status = SourceStatus.Active };
         var dest = _mapper.Map<EnumSource, EnumDiffOrderDest>(source);
 
-        // Active is at index 0 in SourceStatus but index 1 in DifferentOrderStatus
-        // Mapping by name should still produce the correct value
+        // Active is index 0 in SourceStatus and 1 in DifferentOrderStatus; mapping goes by name
         dest.Status.Should().Be(DifferentOrderStatus.Active);
     }
 

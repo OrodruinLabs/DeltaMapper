@@ -3,8 +3,7 @@ using DeltaMapper.IntegrationTests.Relational;
 
 namespace DeltaMapper.IntegrationTests.Parity;
 
-// The same eight members on each of the four destination shapes the member plan builds.
-// Each parity case binds one member and ignores the rest, so a failure names one shape and one binding.
+// The same eight members on each of the four destination shapes; each case binds one, so a failure names one binding.
 
 public record PCustomer(string Name);
 public record PItem(string Sku);

@@ -6,9 +6,7 @@ using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
-/// <summary>
-/// MapperConfiguration.GetProjection: projections built from the member plan, run here through LINQ to objects.
-/// </summary>
+/// <summary>GetProjection builds projections from the member plan; run here through LINQ to objects.</summary>
 public class ProjectionTests
 {
     private sealed class MapsProfile : Profile
@@ -377,7 +375,7 @@ public class ProjectionTests
     {
         var config = Config(p => p.Add<KindSrc<FA>, KindDst<FB>>());
 
-        // FA.Read is 1, which FB numbers as Write: the by-name chain cannot express [Flags], the cast is 1.2.0's result.
+        // FA.Read is 1, which FB numbers as Write: the by-name chain cannot express [Flags]; the cast is 1.2.0's result
         Project<KindSrc<FA>, KindDst<FB>>(config, new() { Kind = FA.Read }, new() { Kind = FA.Read | FA.Write })
             .Select(r => r.Kind).Should().Equal(FB.Write, FB.Read | FB.Write);
     }

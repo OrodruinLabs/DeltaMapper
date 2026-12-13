@@ -4,10 +4,7 @@ using DeltaMapper.SourceGen.Tests.Helpers;
 
 namespace DeltaMapper.SourceGen.Tests;
 
-/// <summary>
-/// Tests that verify [IgnoreMember], [NullSubstitute], and [MapMember] attributes
-/// produce the correct emitted code in the generated source.
-/// </summary>
+/// <summary>[IgnoreMember], [NullSubstitute] and [MapMember] produce the right emitted code.</summary>
 public class AttributeEmitTests
 {
     // ── IgnoreMember ──────────────────────────────────────────────────────────

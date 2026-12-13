@@ -5,10 +5,7 @@ using Xunit;
 
 namespace DeltaMapper.IntegrationTests.Relational;
 
-/// <summary>
-/// Every projection shape translates on the SQL Server provider. Assertions read the SQL from
-/// ToQueryString(); no database server is contacted.
-/// </summary>
+/// <summary>Every projection shape translates on the SQL Server provider; no server is contacted.</summary>
 public class SqlServerTranslationTests : IDisposable
 {
     private readonly SqlServerShapeContext _db = new();
@@ -45,9 +42,7 @@ public class SqlServerTranslationTests : IDisposable
     [Fact]
     public void RecordWithExtraInitProperty_ComposesOnInitMembers_NotOnCtorMembers()
     {
-        // Documents an EF Core limit (EF Core 10): after a constructor plus a member-init block, operators on
-        // the init-property members translate, operators on constructor-parameter members do not.
-        // If EF starts translating the second, update docs/efcore-integration.md.
+        // EF Core 10 translates operators on init members, not constructor ones; if that changes, update the EF guide
         var onInitMember = _db.Orders.ProjectTo<ROrder, ExtraRec>(Config).Where(d => d.Note == "x").OrderBy(d => d.Note).ToQueryString();
         var onCtorMember = () => _db.Orders.ProjectTo<ROrder, ExtraRec>(Config).OrderBy(d => d.Id).ToQueryString();
 

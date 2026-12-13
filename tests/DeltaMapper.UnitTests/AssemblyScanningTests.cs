@@ -90,8 +90,7 @@ public class AssemblyScanningTests
     [Fact]
     public void AddProfilesFromAssembly_skips_abstract_profiles()
     {
-        // If the abstract profile were instantiated this would throw.
-        // Building without exception is the assertion.
+        // Instantiating the abstract profile would throw; building without an exception is the assertion
         var act = () => MapperConfiguration.Create(cfg =>
             cfg.AddProfilesFromAssembly(_thisAssembly)).CreateMapper();
 
@@ -163,8 +162,7 @@ public class AssemblyScanningTests
     [Fact]
     public void AddProfilesFromAssembly_handles_valid_assembly_gracefully()
     {
-        // Verifies the ReflectionTypeLoadException catch path doesn't interfere
-        // with normal assembly scanning on a valid assembly.
+        // The ReflectionTypeLoadException catch path leaves scanning a valid assembly unaffected
         var act = () => MapperConfiguration.Create(cfg =>
             cfg.AddProfilesFromAssembly(typeof(AssemblyScanningTests).Assembly));
 

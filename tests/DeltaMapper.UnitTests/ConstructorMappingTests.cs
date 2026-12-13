@@ -5,9 +5,7 @@ using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
-/// <summary>
-/// Map into constructor-built and init-only destinations gets every conversion a settable property gets.
-/// </summary>
+/// <summary>Mapping into constructor-built and init-only destinations converts like a settable property.</summary>
 public class ConstructorMappingTests
 {
     private sealed class MapsProfile : Profile

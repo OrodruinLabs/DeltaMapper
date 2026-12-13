@@ -95,8 +95,7 @@ public class CircularReferenceTests
         var config = MapperConfiguration.Create(cfg => cfg.AddProfile<CR04_ParentChildProfile>());
         var mapper = config.CreateMapper();
 
-        // Chain: parentA -> child1 -> parentA (back-reference closing the cycle)
-        // child1 also has parentA as its Parent, and parentA has child1 as its Child
+        // Cycle: parentA -> child1 -> parentA, with child1.Parent set to parentA
         var parentA = new Parent { Name = "ParentA" };
         var child1 = new Child { Name = "Child1" };
         var parentB = new Parent { Name = "ParentB" };

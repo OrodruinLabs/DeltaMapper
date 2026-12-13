@@ -157,9 +157,7 @@ public class ConventionMappingTests
         result.Email.Should().BeNull();
     }
 
-    // ── Non-public accessors on a public property: kept 1.2.0 behaviour ─────
-    // Convention matching is by property; the accessor's own visibility does not exclude it.
-    // A 1.4.0 opt-in strict rule would change this, so these pin the baseline.
+    // Non-public accessors on a public property: convention matches the property, so these pin the 1.2.0 baseline
 
     public class PrivateGetSource
     {

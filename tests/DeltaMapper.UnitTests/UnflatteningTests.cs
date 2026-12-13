@@ -130,8 +130,7 @@ public sealed class UnflatteningTests
     [Fact]
     public void Unflatten04_SourceHasMatchingPropsButNullValues_CreatesNestedWithNulls()
     {
-        // FlatOrderSource declares CustomerName/CustomerEmail (compile-time match exists),
-        // so unflattening activates and creates a Customer object — even though values are null.
+        // FlatOrderSource declares CustomerName/CustomerEmail, so unflattening creates a Customer even with null values
         var mapper = MapperConfiguration.Create(cfg =>
         {
             cfg.AddProfile(new UnflatInlineProfile<FlatOrderSource, NestedOrderDestination>());

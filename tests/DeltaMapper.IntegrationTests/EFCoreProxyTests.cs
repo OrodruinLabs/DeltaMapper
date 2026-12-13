@@ -73,8 +73,7 @@ public class EFCoreProxyTests : IDisposable
         _db.SaveChanges();
         _db.ChangeTracker.Clear();
 
-        // Act — load the entity (InMemory does NOT create Castle.Core proxies;
-        // middleware passes through for non-proxy entities)
+        // InMemory creates no Castle.Core proxies; the middleware passes non-proxy entities through
         var trackedBlog = _db.Blogs.First(b => b.Id == 1);
 
         var config = MapperConfiguration.Create(cfg =>
@@ -117,8 +116,7 @@ public class EFCoreProxyTests : IDisposable
     [Fact]
     public void EFCore03_LoadedNavigationMapsThrough()
     {
-        // Arrange — Blog with Posts loaded; BlogDto has no Posts property so the
-        // source navigation is simply ignored by convention matching
+        // BlogDto has no Posts property, so convention matching ignores the loaded navigation
         _db.Blogs.Add(new Blog
         {
             Id = 3,
@@ -190,9 +188,7 @@ public class EFCoreProxyTests : IDisposable
         });
         var mapper = config.CreateMapper();
 
-        // If AddEFCoreSupport() failed to register the middleware the pipeline would
-        // still work (middleware is pass-through), so we verify the mapper is
-        // operational — meaning registration did not throw and mapping succeeds.
+        // The middleware passes through either way, so this checks that registration does not throw
         var act = () => mapper.Map<Blog, BlogDto>(blog);
 
         var dto = act.Should().NotThrow().Subject;

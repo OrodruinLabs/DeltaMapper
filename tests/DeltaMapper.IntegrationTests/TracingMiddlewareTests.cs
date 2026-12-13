@@ -193,8 +193,7 @@ public class TracingMiddlewareTests
         activities.Should().NotBeEmpty();
         var activity = activities.First(a => a.OperationName == "Map TracingSource -> TracingDest");
 
-        // A stopped activity has a non-zero Duration (start ≠ stop) in practice,
-        // and Duration is never negative.
+        // A stopped activity's Duration is never negative
         activity.Duration.Should().BeGreaterThanOrEqualTo(TimeSpan.Zero);
 
         // The activity must be in the Stopped state (not running)

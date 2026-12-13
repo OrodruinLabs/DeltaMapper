@@ -5,9 +5,7 @@ using Xunit;
 
 namespace DeltaMapper.IntegrationTests.Relational;
 
-/// <summary>
-/// Projections executed as real SQL on SQLite, checking results rather than SQL text.
-/// </summary>
+/// <summary>Projections executed as real SQL on SQLite, checking results rather than SQL text.</summary>
 public class SqliteProjectionTests : IDisposable
 {
     private readonly SqliteContext _db = SqliteContext.CreateSeeded();

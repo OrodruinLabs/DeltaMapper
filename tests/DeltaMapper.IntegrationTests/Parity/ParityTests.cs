@@ -5,12 +5,7 @@ using Xunit;
 
 namespace DeltaMapper.IntegrationTests.Parity;
 
-/// <summary>
-/// Map, ProjectTo over in-memory LINQ and ProjectTo over SQLite read the same member plan, so they must
-/// give the same result. A failure here is a product defect in the consumer that disagrees.
-/// Seeded rows (<see cref="SqliteContext.CreateSeeded"/>): order 1 has a customer, two items, a note
-/// and Kind X; order 2 has no customer, no items, no note and Kind Y.
-/// </summary>
+/// <summary>Map, in-memory ProjectTo and SQLite ProjectTo read one member plan and give the same result.</summary>
 public class ParityTests
 {
     public static TheoryData<string, string> Matrix()
@@ -181,10 +176,7 @@ public class ParityTests
 
     private delegate void Check(object mapped, Func<object> inMemory, Func<object> relational);
 
-    /// <summary>
-    /// Maps the order with the given id three ways: Map over the loaded entity, ProjectTo over an
-    /// in-memory query holding that entity, and ProjectTo over SQLite. The projections run when called.
-    /// </summary>
+    /// <summary>Maps the order three ways: Map, ProjectTo over in-memory LINQ, and ProjectTo over SQLite.</summary>
     private static void Run(string shape, Profile profile, int orderId, Check check)
     {
         var method = typeof(ParityTests).GetMethod(nameof(RunTyped), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!

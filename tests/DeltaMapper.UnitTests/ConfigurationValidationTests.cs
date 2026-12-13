@@ -3,12 +3,9 @@ using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
-/// <summary>
-/// Tests for MapperConfiguration.AssertConfigurationIsValid().
-/// </summary>
+/// <summary>Tests for MapperConfiguration.AssertConfigurationIsValid().</summary>
 public class ConfigurationValidationTests
 {
-    // ── CV-01 ────────────────────────────────────────────────────────────────
     // All properties mapped by convention → passes
 
     private class CV01_Source
@@ -38,7 +35,6 @@ public class ConfigurationValidationTests
         act.Should().NotThrow();
     }
 
-    // ── CV-02 ────────────────────────────────────────────────────────────────
     // Unmapped destination property → throws with property name in message
 
     private class CV02_Source
@@ -68,7 +64,6 @@ public class ConfigurationValidationTests
             .WithMessage("*UnmappedField*");
     }
 
-    // ── CV-03 ────────────────────────────────────────────────────────────────
     // Ignored property → passes
 
     private class CV03_Source
@@ -101,7 +96,6 @@ public class ConfigurationValidationTests
         act.Should().NotThrow();
     }
 
-    // ── CV-04 ────────────────────────────────────────────────────────────────
     // MapFrom property → passes
 
     private class CV04_Source
@@ -134,7 +128,6 @@ public class ConfigurationValidationTests
         act.Should().NotThrow();
     }
 
-    // ── CV-05 ────────────────────────────────────────────────────────────────
     // Record with all constructor params matching → passes
 
     private record CV05_Source(string FirstName, string LastName, int Age);
@@ -155,7 +148,6 @@ public class ConfigurationValidationTests
         act.Should().NotThrow();
     }
 
-    // ── CV-06 ────────────────────────────────────────────────────────────────
     // Record where a non-constructor init property has no source match → throws
 
     private record CV06_Source(string Name);
@@ -174,8 +166,7 @@ public class ConfigurationValidationTests
     [Fact]
     public void AssertConfigurationIsValid_RecordWithUnmappedExtraInitProp_Throws()
     {
-        // CV06_Dest.ExtraField is an init property not covered by constructor and has no
-        // matching source property — AssertConfigurationIsValid should flag it.
+        // ExtraField is an init property with no constructor parameter and no source match, so validation flags it
         var config = MapperConfiguration.Create(cfg => cfg.AddProfile<CV06_Profile>());
 
         var act = () => config.AssertConfigurationIsValid();
@@ -184,7 +175,6 @@ public class ConfigurationValidationTests
             .WithMessage("*ExtraField*");
     }
 
-    // ── CV-07 ────────────────────────────────────────────────────────────────
     // Error message lists count of unmapped members
 
     private class CV07_Source
@@ -215,9 +205,7 @@ public class ConfigurationValidationTests
             .WithMessage("*2 errors*");
     }
 
-    // ── CV-08 ────────────────────────────────────────────────────────────────
-    // Condition-only member (ForMember with Condition but no MapFrom) → passes
-    // if source convention matches
+    // A Condition-only member (no MapFrom) passes when the source matches by convention
 
     private class CV08_Source
     {
@@ -250,7 +238,6 @@ public class ConfigurationValidationTests
         act.Should().NotThrow();
     }
 
-    // ── CV-09 ────────────────────────────────────────────────────────────────
     // Flattened property → passes
 
     private class CV09_Customer
@@ -283,7 +270,6 @@ public class ConfigurationValidationTests
         act.Should().NotThrow();
     }
 
-    // ── CV-10 ────────────────────────────────────────────────────────────────
     // Single unmapped member → singular message wording
 
     private class CV10_Source

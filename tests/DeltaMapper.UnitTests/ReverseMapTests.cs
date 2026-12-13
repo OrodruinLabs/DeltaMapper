@@ -80,8 +80,7 @@ public class ReverseMapTests
         var summary = mapper.Map<User, UserSummaryDto>(user);
         summary.FullName.Should().Be("Clara Oswald");
 
-        // Reverse: UserSummaryDto -> User — FullName has no match in User, so User.FirstName and User.LastName
-        // remain at default since convention finds no "FullName" property on User.
+        // UserSummaryDto -> User: FullName matches nothing on User, so FirstName and LastName stay default
         var roundTripped = mapper.Map<UserSummaryDto, User>(summary);
 
         // Convention only — User has no "FullName" property so it stays default

@@ -5,9 +5,7 @@ using DeltaMapper.SourceGen.Tests.Helpers;
 
 namespace DeltaMapper.SourceGen.Tests;
 
-/// <summary>
-/// Tests for DM001 (Unmapped Destination Property) and DM002 (Type Not Found) diagnostics.
-/// </summary>
+/// <summary>Tests for DM001 (Unmapped Destination Property) and DM002 (Type Not Found) diagnostics.</summary>
 public class AnalyzerDiagnosticTests
 {
     // ─────────────────────────────────────────────────────────────────────────
@@ -184,9 +182,7 @@ public class AnalyzerDiagnosticTests
     [Fact]
     public void DM002_IsReported_WhenSourceTypeCannotBeResolved()
     {
-        // When the type in typeof() does not exist in the compilation,
-        // the compiler emits an error first (CS0246) and the constructor argument
-        // value is null — triggering DM002.
+        // A typeof() of a missing type gives CS0246 and a null constructor argument, which triggers DM002
         const string source = """
             using DeltaMapper;
 
@@ -223,16 +219,14 @@ public class AnalyzerDiagnosticTests
             }
             """;
 
-        // Use the full compilation run so we can examine both generator-reported diagnostics
-        // (DM002) and compiler-reported errors (CS0246 for unresolvable typeof).
+        // The full compilation run exposes generator diagnostics (DM002) and compiler errors (CS0246)
         var (result, outputCompilation) = GeneratorTestHelper.RunGeneratorWithCompilation(source);
 
         var allDiagnostics = result.Diagnostics
             .Concat(outputCompilation.GetDiagnostics())
             .ToList();
 
-        // Either the generator reports DM002 directly (when the error type is seen by Execute)
-        // or the compiler reports CS0246.  Either way the user is informed the type is missing.
+        // Either DM002 or CS0246 tells the user the type is missing
         bool hasDM002 = allDiagnostics.Any(d => d.Id == "DM002");
         bool hasCS0246 = allDiagnostics.Any(d => d.Id == "CS0246");
 
@@ -262,8 +256,7 @@ public class AnalyzerDiagnosticTests
             .Where(t => t.FilePath.Contains("BrokenProfile") && t.FilePath.EndsWith(".g.cs"))
             .ToList();
 
-        // Only the attribute file (and possibly empty initialiser) should exist.
-        // No BrokenProfile.<Src>_To_<Dst>.g.cs should appear.
+        // Only the attribute file (and possibly the empty initialiser) exists; no BrokenProfile map file
         mapFiles.Should().NotContain(t => t.FilePath.Contains("_To_"),
             "when a type cannot be resolved, no mapping file should be generated");
     }
@@ -559,9 +552,7 @@ public class AnalyzerDiagnosticTests
     [Fact]
     public void ForMember_on_nonexistent_property_is_caught_by_compiler()
     {
-        // ForMember uses a strongly-typed lambda (dest => dest.PropertyName).
-        // The C# compiler reports CS1061 when the property doesn't exist.
-        // No custom DM003 analyzer is needed.
+        // ForMember takes a typed lambda, so the compiler reports CS1061 for a missing property; no DM003 is needed
         const string source = """
             using DeltaMapper;
 

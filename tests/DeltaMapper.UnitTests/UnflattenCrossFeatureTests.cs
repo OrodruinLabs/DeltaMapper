@@ -84,12 +84,7 @@ public class UnflattenCrossFeatureTests
 
         var order = mapper.Map<UCF_FlatDto, UCF_Order>(dto);
 
-        // The Condition on the Customer ForMember config is false, so the explicit
-        // member assignment is skipped. However, convention-based unflattening still
-        // maps CustomerName → Customer.Name via the prefix convention. The net result
-        // is that Customer is populated (via convention), not suppressed entirely.
-        // This documents the actual library behavior: Condition guards explicit
-        // ForMember rules, not implicit unflattening conventions.
+        // Condition guards only the explicit rule; convention unflattening still fills Customer from CustomerName
         order.Customer.Should().NotBeNull();
         order.Customer!.Name.Should().Be("Bob");
     }

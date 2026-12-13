@@ -94,7 +94,7 @@ file class TCInlineProfile<TSource, TDest> : Profile
 
 public class TypeConverterTests
 {
-    // ── TC-01: string → DateTime via global converter ─────────────────────────
+    // string → DateTime via global converter
     [Fact]
     public void TypeConverter_StringToDateTime_ConvertsCorrectly()
     {
@@ -117,7 +117,7 @@ public class TypeConverterTests
         result.Name.Should().Be("Alice");
     }
 
-    // ── TC-02: int → string via global converter ──────────────────────────────
+    // int → string via global converter
     [Fact]
     public void TypeConverter_IntToString_ConvertsCorrectly()
     {
@@ -136,7 +136,7 @@ public class TypeConverterTests
         result.Label.Should().Be("test");
     }
 
-    // ── TC-03: Convention matching still works for same-type properties ────────
+    // Convention matching still works for same-type properties
     [Fact]
     public void TypeConverter_DoesNotInterferWithSameTypeConventionMapping()
     {
@@ -160,7 +160,7 @@ public class TypeConverterTests
         result.Name.Should().Be("SameTypeCheck");
     }
 
-    // ── TC-04: Multiple converters registered, both work ─────────────────────
+    // Multiple converters registered, both work
     [Fact]
     public void TypeConverter_MultipleConverters_BothApply()
     {
@@ -184,7 +184,7 @@ public class TypeConverterTests
         result.IntValue.Should().Be("#99");
     }
 
-    // ── TC-05: Null source value — should not throw, converter returns null ───
+    // Null source value — should not throw, converter returns null
     [Fact]
     public void TypeConverter_NullSourceValue_DoesNotThrow()
     {
@@ -204,7 +204,7 @@ public class TypeConverterTests
         result.Value.Should().BeNull();
     }
 
-    // ── TC-06: Null converter argument throws ArgumentNullException ───────────
+    // Null converter argument throws ArgumentNullException
     [Fact]
     public void TypeConverter_NullConverterArgument_ThrowsArgumentNullException()
     {
@@ -216,7 +216,7 @@ public class TypeConverterTests
         act.Should().Throw<ArgumentNullException>();
     }
 
-    // ── TC-07: Type converter with record / constructor-injection mapping ─────
+    // Type converter with record / constructor-injection mapping
     [Fact]
     public void TC07_TypeConverter_WithRecordConstructorInjection()
     {
@@ -233,7 +233,7 @@ public class TypeConverterTests
         dst.BirthDate.Should().Be(new DateTime(1990, 5, 15));
     }
 
-    // ── TC-08: Duplicate converter registration — last one wins ──────────────
+    // Duplicate converter registration — last one wins
     [Fact]
     public void TC08_DuplicateConverter_LastWins()
     {

@@ -223,8 +223,7 @@ public class FlatteningTests
     [Fact]
     public void Flat08_IncompatibleFlattenedType_PropertySkipped()
     {
-        // Order.Customer.Name is string, destination CustomerName is int
-        // Flattening should skip incompatible property gracefully
+        // Customer.Name is string but CustomerName is int; flattening skips the incompatible pair
         var mapper = MapperConfiguration.Create(cfg =>
         {
             cfg.AddProfile(new FlatInlineProfile<FlatOrder, OrderIncompatibleDto>());
@@ -245,10 +244,7 @@ public class FlatteningTests
 
 // ── Helpers ────────────────────────────────────────────────────────
 
-/// <summary>
-/// Inline profile that creates a convention-only map (no ForMember customisation).
-/// Used by flattening tests to verify automatic discovery.
-/// </summary>
+/// <summary>Inline profile that creates a convention-only map, for the flattening tests.</summary>
 file sealed class FlatInlineProfile<TSrc, TDst> : Profile
 {
     public FlatInlineProfile()
