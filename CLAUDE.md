@@ -1,6 +1,6 @@
 # DeltaMapper
 
-A fast, diff-aware object mapper for .NET: expression-compiled mapping delegates, a `FrozenDictionary` registry,
+A diff-aware object mapper for .NET: expression-compiled mapping delegates, a `FrozenDictionary` registry,
 fluent profiles, `MappingDiff<T>` and patching, middleware, and an optional Roslyn source generator. Public library
 (MIT) on NuGet; GitHub: OrodruinLabs/DeltaMapper.
 
@@ -21,7 +21,8 @@ fluent profiles, `MappingDiff<T>` and patching, middleware, and an optional Rosl
 dotnet restore
 dotnet build -c Release --no-restore
 dotnet test tests/<Project> -c Release -f net10.0 --filter "<expression>"   # targeted, while you work
-dotnet restore && dotnet build -c Release --no-restore && dotnet test -c Release --no-build   # full verify (landing CI)
+uvx --from agent-comment-lint==1.8.0 agent-comment-lint --diff origin/main   # comment lint; judges committed lines only, so commit first
+dotnet restore && dotnet build -c Release --no-restore && dotnet test -c Release --no-build   # full verify (landing CI), then the comment lint
 ```
 
 Turn on the hooks once per clone: `git config core.hooksPath .githooks`.
@@ -40,6 +41,11 @@ Turn on the hooks once per clone: `git config core.hooksPath .githooks`.
    could call false and no self-critical statement. Headline benchmark tables show only the source-generated path,
    labelled as such. A new public number comes from a re-run, with its environment block.
 7. **Public API** has XML doc comments; CHANGELOG entries use Keep a Changelog and the present tense.
+8. **Comments** pass `agent-comment-lint`. XML docs are one line each: `/// <summary>...</summary>` (about 90 characters
+   of prose; the line cap is 120), one-line `<param>`, `<typeparam>`, `<returns>`, `<exception>`, `<value>`, at most one
+   one-line `<remarks>` per member, and `<inheritdoc/>` on implementations. Longer text and examples go to `docs/*.md`.
+   **Loophole ban (a reviewer treats it as a blocker):** no stacked one-line `<para>` lines, no repeated `<remarks>`
+   tags, no bare prose line under the summary, no multi-line `<remarks>`, `<example>` or `<code>`.
 
 ## Landing work
 

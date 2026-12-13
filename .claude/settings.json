@@ -1,5 +1,9 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "extraKnownMarketplaces": {
+    "agent-comment-lint": { "source": { "source": "github", "repo": "OrodruinLabs/agent-comment-lint", "ref": "v1.8.0" } }
+  },
+  "enabledPlugins": { "agent-comment-lint@agent-comment-lint": true },
   "permissions": {
     "allow": [
       "Bash(dotnet restore)",
