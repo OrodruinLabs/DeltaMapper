@@ -171,7 +171,7 @@ using System.Linq;
 
                 // [NullSubstitute]: the substituted read when the rule applies, else the plain copy below
                 if (match.Substitute is not null &&
-                    NullSubstitution.Read(srcProp, dstProp, match.Substitute.Value) is { } substituted)
+                    NullSubstitution.Read(srcProp, dstProp, match.Substitute) is { } substituted)
                 {
                     lines.Add($"{dstProp.Name} = {substituted},");
                     continue;

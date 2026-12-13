@@ -55,7 +55,7 @@ namespace DeltaMapper.SourceGen
             var dstType = dstProp.Type;
             var srcName = srcProp.Name;
 
-            if (substitute is not null && NullSubstitution.Read(srcProp, dstProp, substitute.Value) is { } substituted)
+            if (substitute is not null && NullSubstitution.Read(srcProp, dstProp, substitute) is { } substituted)
                 return new MemberCopy(substituted);
 
             if (TypeShapes.GetSingleDimensionArrayElementType(dstType) is { } dstArrayElement)

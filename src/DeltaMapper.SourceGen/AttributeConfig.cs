@@ -79,15 +79,20 @@ namespace DeltaMapper.SourceGen
     {
         public object? Value { get; }
 
+        /// <summary>The type the attribute's constant is written as: its enum's underlying type for an enum.</summary>
+        public ITypeSymbol? ValueType { get; }
+
         public NullSubstituteConfig(
             INamedTypeSymbol sourceType,
             INamedTypeSymbol destinationType,
             string memberName,
             object? value,
+            ITypeSymbol? valueType,
             Location location)
             : base(sourceType, destinationType, memberName, location)
         {
             Value = value;
+            ValueType = valueType;
         }
     }
 

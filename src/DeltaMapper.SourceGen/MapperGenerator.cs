@@ -116,8 +116,9 @@ namespace DeltaMapper.SourceGen
                         && args[1].Value is INamedTypeSymbol nullDst
                         && args[2].Value is string nullMember)
                     {
-                        var nullValue = args[3].Value; // may be null, int, string, etc.
-                        config.NullSubstitutes.Add(new NullSubstituteConfig(nullSrc, nullDst, nullMember, nullValue, attrLoc));
+                        var nullValue = ConstantOrNull(args[3]);
+                        config.NullSubstitutes.Add(
+                            new NullSubstituteConfig(nullSrc, nullDst, nullMember, nullValue, UnderlyingType(args[3]), attrLoc));
                     }
                 }
                 else if (attrFullName == MapMemberAttributeSource.AttributeName)
@@ -136,6 +137,18 @@ namespace DeltaMapper.SourceGen
 
             return new MappingInfo(classSymbol, rawAttributes, config, context.SemanticModel.Compilation);
         }
+
+        /// <summary>The argument's constant, or null for an array or a type, which are no substitute.</summary>
+        private static object? ConstantOrNull(TypedConstant argument)
+            => argument.Kind == TypedConstantKind.Primitive || argument.Kind == TypedConstantKind.Enum
+                ? argument.Value
+                : null;
+
+        /// <summary>The argument's constant type; for an enum constant, the enum's underlying type.</summary>
+        private static ITypeSymbol? UnderlyingType(TypedConstant argument)
+            => argument.Type is INamedTypeSymbol { TypeKind: TypeKind.Enum } enumType
+                ? enumType.EnumUnderlyingType
+                : argument.Type;
 
         /// <summary>True when the declaration holds the profile's first [GenerateMap]; only it emits.</summary>
         /// <remarks>Every partial declaration reads all attributes, so a second emitter repeats hint names.</remarks>

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 
@@ -7,6 +8,8 @@ namespace DeltaMapper.SourceGen
     /// <remarks>Mirrors <c>TypeInspection.IsNumericWidening</c> and the nullable rules of the runtime.</remarks>
     internal static class ValueConversion
     {
+        private static readonly double MaxDecimalMagnitude = (double)decimal.MaxValue;
+
         /// <summary>The numeric widening pairs of the runtime: the ones that lose no value or precision.</summary>
         private static readonly IReadOnlyDictionary<SpecialType, SpecialType[]> WideningTargets =
             new Dictionary<SpecialType, SpecialType[]>
@@ -87,6 +90,13 @@ namespace DeltaMapper.SourceGen
                 || (value is char && IsCharConversionTarget(destinationValue.SpecialType));
         }
 
+        /// <summary>True when a cast of the constant to the enum compiles: a number or char within its range.</summary>
+        /// <remarks>A fraction is cut off first, as the cast does.</remarks>
+        public static bool IsEnumConstant(object value, ITypeSymbol enumType)
+            => enumType is INamedTypeSymbol { EnumUnderlyingType: { } underlying }
+                && TryGetWholeNumber(value, out var number)
+                && IsInRange(number, underlying.SpecialType);
+
         /// <summary>The expression that reads <paramref name="sourceAccess"/> as the destination type.</summary>
         /// <remarks>A null nullable source read into a non-nullable destination gives its default value.</remarks>
         public static string Read(string sourceAccess, ITypeSymbol source, ITypeSymbol destination)
@@ -105,23 +115,52 @@ namespace DeltaMapper.SourceGen
         // C# converts an int constant to a smaller or unsigned integral type, and a long one to ulong, within range.
         private static bool IsInRangeIntegralConstant(object value, SpecialType destination)
         {
-            long number;
             if (value is int intValue)
-                number = intValue;
-            else if (value is long longValue && destination == SpecialType.System_UInt64)
-                number = longValue;
-            else
-                return false;
+                return IsInRange(intValue, destination);
 
-            switch (destination)
+            return value is long longValue && destination == SpecialType.System_UInt64 && IsInRange(longValue, destination);
+        }
+
+        private static bool IsInRange(decimal number, SpecialType integral)
+        {
+            switch (integral)
             {
                 case SpecialType.System_SByte: return number >= sbyte.MinValue && number <= sbyte.MaxValue;
                 case SpecialType.System_Byte: return number >= byte.MinValue && number <= byte.MaxValue;
                 case SpecialType.System_Int16: return number >= short.MinValue && number <= short.MaxValue;
                 case SpecialType.System_UInt16: return number >= ushort.MinValue && number <= ushort.MaxValue;
+                case SpecialType.System_Int32: return number >= int.MinValue && number <= int.MaxValue;
                 case SpecialType.System_UInt32: return number >= uint.MinValue && number <= uint.MaxValue;
-                case SpecialType.System_UInt64: return number >= 0;
+                case SpecialType.System_Int64: return number >= long.MinValue && number <= long.MaxValue;
+                case SpecialType.System_UInt64: return number >= ulong.MinValue && number <= ulong.MaxValue;
                 default: return false;
+            }
+        }
+
+        // A number or char constant as the whole number a cast to an integral type keeps; false for NaN and infinity.
+        private static bool TryGetWholeNumber(object value, out decimal number)
+        {
+            number = 0;
+            switch (value)
+            {
+                case char character:
+                    number = character;
+                    return true;
+                case float _:
+                case double _:
+                    var real = Convert.ToDouble(value);
+                    if (double.IsNaN(real) || double.IsInfinity(real) || Math.Abs(real) >= MaxDecimalMagnitude)
+                        return false;
+                    number = (decimal)Math.Truncate(real);
+                    return true;
+                case string _:
+                case bool _:
+                    return false;
+                case IConvertible convertible:
+                    number = convertible.ToDecimal(null);
+                    return true;
+                default:
+                    return false;
             }
         }
 
