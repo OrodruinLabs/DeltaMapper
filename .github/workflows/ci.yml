@@ -59,8 +59,8 @@ jobs:
       - name: Setup uv
         uses: astral-sh/setup-uv@v10.4.2
 
-      - name: Lint comments in the changed lines
-        run: uvx --from agent-comment-lint==1.8.0 agent-comment-lint --diff origin/main
+      - name: Lint comments in the whole repository
+        run: uvx --from agent-comment-lint==1.8.0 agent-comment-lint --all
 
   build-and-test:
     needs: [test, comment-lint]

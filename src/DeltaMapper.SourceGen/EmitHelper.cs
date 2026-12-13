@@ -92,15 +92,7 @@ using System.Linq;
 {indent}        {initLines}
 {indent}    }};
 
-{indent}    /// <summary>
-{indent}    /// Maps <see cref=""{srcFullName}""/> to <see cref=""{dstFullName}""/> by direct property assignment, without <c>IMapper</c> dispatch.
-{indent}    /// Call directly for maximum performance (bypasses IMapper pipeline).
-{indent}    /// </summary>
-{indent}    public static {dstFullName} {publicName}({srcFullName} src)
-{indent}    {{
-{indent}        System.ArgumentNullException.ThrowIfNull(src);
-{indent}        return {methodName}(src);
-{indent}    }}
+{BuildPublicMapMethod(indent, publicName, methodName, srcFullName, dstFullName)}
 {indent}}}{nsClose}
 ";
             }
@@ -119,18 +111,23 @@ using System.Linq;
 {indent}        return dst;
 {indent}    }}
 
-{indent}    /// <summary>
-{indent}    /// Maps <see cref=""{srcFullName}""/> to <see cref=""{dstFullName}""/> by direct property assignment, without <c>IMapper</c> dispatch.
-{indent}    /// Call directly for maximum performance (bypasses IMapper pipeline).
-{indent}    /// </summary>
+{BuildPublicMapMethod(indent, publicName, methodName, srcFullName, dstFullName)}
+{indent}}}{nsClose}
+";
+        }
+
+        /// <summary>Builds the public entry point that calls the private map method, with its one-line doc.</summary>
+        private static string BuildPublicMapMethod(
+            string indent,
+            string publicName,
+            string methodName,
+            string srcFullName,
+            string dstFullName) => $@"{indent}    /// <summary>Maps <see cref=""{srcFullName}""/> to <see cref=""{dstFullName}""/> by direct assignment, without <c>IMapper</c> dispatch.</summary>
 {indent}    public static {dstFullName} {publicName}({srcFullName} src)
 {indent}    {{
 {indent}        System.ArgumentNullException.ThrowIfNull(src);
 {indent}        return {methodName}(src);
-{indent}    }}
-{indent}}}{nsClose}
-";
-        }
+{indent}    }}";
 
         /// <summary>Builds initializer lines for simple flat types; null if a property needs control flow.</summary>
         /// <remarks>attrConfig supplies the [IgnoreMember], [NullSubstitute] and [MapMember] overrides.</remarks>
