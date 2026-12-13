@@ -1,5 +1,5 @@
 using System.Collections;
-using System.Reflection;
+using DeltaMapper.Planning;
 
 namespace DeltaMapper.Diff;
 
@@ -116,17 +116,14 @@ internal static class DiffEngine
         return changes;
     }
 
-    /// <summary>Snapshots the readable public instance properties of the target; it does not recurse.</summary>
+    /// <summary>Snapshots the target's readable public properties, indexers excluded; it does not recurse.</summary>
     internal static Dictionary<string, object?> Snapshot(object target)
     {
-        var props = target.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        var props = TypeInspection.MatchableProperties(target.GetType());
         var snapshot = new Dictionary<string, object?>(props.Length);
 
         foreach (var prop in props)
-        {
-            if (prop.CanRead)
-                snapshot[prop.Name] = prop.GetValue(target);
-        }
+            snapshot[prop.Name] = prop.GetValue(target);
 
         return snapshot;
     }

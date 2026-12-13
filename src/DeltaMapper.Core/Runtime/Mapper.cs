@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Linq.Expressions;
-using System.Reflection;
 using DeltaMapper.Diff;
+using DeltaMapper.Planning;
 using DeltaMapper.Projection;
 
 namespace DeltaMapper.Runtime;
@@ -132,9 +132,7 @@ public sealed class Mapper : IMapper
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
 
-        var props = typeof(TDestination).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.CanRead)
-            .ToArray();
+        var props = TypeInspection.MatchableProperties(typeof(TDestination));
 
         var before = new Dictionary<string, object?>(props.Length);
         foreach (var prop in props)
