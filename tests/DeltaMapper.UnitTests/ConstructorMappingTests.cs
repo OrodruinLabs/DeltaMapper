@@ -252,4 +252,40 @@ public class ConstructorMappingTests
         diff.Result.Should().Be(new PatchRec(1, "new"));
         diff.Changes.Should().ContainSingle(c => c.PropertyName == "Name");
     }
+
+    // ── A narrowing pair on a constructor parameter ──────────────────────────
+
+    public class WideSource { public long Count { get; set; } }
+    public class WideNullableSource { public long? Count { get; set; } }
+    public record NarrowRec(int Count);
+
+    [Fact]
+    public void Map_LongIntoIntConstructorParameter_Throws()
+    {
+        var mapper = Config(p => p.Add<WideSource, NarrowRec>()).CreateMapper();
+
+        var act = () => mapper.Map<WideSource, NarrowRec>(new WideSource { Count = 5 });
+
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Map_NonNullNullableLongIntoIntConstructorParameter_Throws()
+    {
+        var mapper = Config(p => p.Add<WideNullableSource, NarrowRec>()).CreateMapper();
+
+        var act = () => mapper.Map<WideNullableSource, NarrowRec>(new WideNullableSource { Count = 5 });
+
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Map_NullNullableLongIntoIntConstructorParameter_GivesZero()
+    {
+        var mapper = Config(p => p.Add<WideNullableSource, NarrowRec>()).CreateMapper();
+
+        var result = mapper.Map<WideNullableSource, NarrowRec>(new WideNullableSource { Count = null });
+
+        result.Count.Should().Be(0);
+    }
 }

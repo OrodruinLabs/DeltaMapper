@@ -455,7 +455,7 @@ internal static class TypeMapCompiler
     {
         var dst = Expression.Parameter(typeof(object));
         var val = Expression.Parameter(typeof(object));
-        var castDst = Expression.Convert(dst, prop.DeclaringType!);
+        var castDst = CastDestination(dst, prop.DeclaringType!);
         // Use Convert (not Unbox) for nullable value types so null is handled correctly
         var castVal = IsNonNullableValueType(prop.PropertyType)
             ? Expression.Unbox(val, prop.PropertyType)
@@ -463,6 +463,10 @@ internal static class TypeMapCompiler
         var assign = Expression.Assign(Expression.Property(castDst, prop), castVal);
         return Expression.Lambda<Action<object, object?>>(assign, dst, val).Compile();
     }
+
+    // Unbox yields the box's address, so a setter on a struct writes into the box the map returns.
+    private static Expression CastDestination(Expression boxed, Type declaringType)
+        => declaringType.IsValueType ? Expression.Unbox(boxed, declaringType) : Expression.Convert(boxed, declaringType);
 
     private static Func<object> CompileFactory(Type type)
     {
