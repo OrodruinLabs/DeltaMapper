@@ -36,7 +36,7 @@ Maps that use [`IncludeMembers`](#includemembers) get two more checks when the c
 
 Validation reads the same member plans as `Map` and `ProjectTo`. It does not build projections, so a map used only with `Map` never fails validation because of a projection rule (see [Projections](#projections-projectto-getprojection)).
 
-Call it once at startup, or in a test. Compile-time equivalents DM001 and DM002 are available for `[GenerateMap]` pairs via the `DeltaMapper.SourceGen` source generator.
+Call it once at startup, or in a test. Compile-time equivalents DM001, DM002 and DM005 are available for `[GenerateMap]` pairs via the `DeltaMapper.SourceGen` source generator.
 
 ## `Profile`
 
@@ -390,6 +390,7 @@ public partial class AppMappingProfile { }
 |---|---|---|
 | DM003 | Warning | Attribute references a property name that does not exist on the declared source or destination type |
 | DM004 | Warning | `[MapMember]` source and destination property types are incompatible |
+| DM005 | Error | The destination has no parameterless constructor the profile class can call, or has a `required` member the generated code leaves unset and no `[SetsRequiredMembers]`; the pair is not generated. Map it with `CreateMap` |
 
 ## How Destination Members Are Resolved
 
