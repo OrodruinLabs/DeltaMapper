@@ -20,6 +20,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `Map` maps a member declared as an interface (`IAddress Address`), or a `MapFrom` that returns one, through the registered map for the interface, else through the map for the held instance's type or its nearest mapped base class, where it left the destination member unset; an instance with no such map leaves the member unset, and a null value sets the member to null, as for a class-typed member. `AssertConfigurationIsValid` counts such a member as mapped. `ProjectTo`, collection elements and source-generated maps are unchanged.
 - The source generator keeps generated file names and method names unique when type names look alike, such as `Box<int>` and `Box_int_`, `A` and `a`, or profile classes `P` and `p`; a name that several pairs share gets a numeric suffix, and every other name stays as it is.
 - The source generator reports DM005 for a destination with no parameterless constructor the profile class can call, such as a positional record, an abstract class or a class whose parameterless constructor is private, instead of emitting a factory that does not compile.
 - An explicit `CreateMap<B, A>()` takes precedence over the reverse map that `CreateMap<A, B>().ReverseMap()` registers, whatever the profile or call order, so its `ForMember`, `ConstructUsing`, hooks and `MemberList` apply to `Map`, `ProjectTo` and validation. An explicit `IncludeMembers` map that was replaced by a reverse map is now also checked at `Build`.

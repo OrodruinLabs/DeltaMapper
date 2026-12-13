@@ -6,7 +6,11 @@ namespace DeltaMapper.UnitTests.Planning;
 internal static class PlansFor
 {
     internal static Dictionary<(Type, Type), TypeMapPlan> Maps(Action<MapsProfile> maps)
-        => new MapsProfile(maps).TypeMaps
-            .Select(map => MemberPlanResolver.Resolve(map, new Dictionary<(Type, Type), Func<object?, object?>>()))
+    {
+        var typeMaps = new MapsProfile(maps).TypeMaps;
+        var pairs = typeMaps.Select(map => (map.SourceType, map.DestinationType)).ToList();
+        return typeMaps
+            .Select(map => MemberPlanResolver.Resolve(map, new Dictionary<(Type, Type), Func<object?, object?>>(), pairs))
             .ToDictionary(plan => (plan.SourceType, plan.DestinationType));
+    }
 }

@@ -22,8 +22,10 @@ public class MemberPlanResolverTests
 
     private static TypeMapPlan Plan<TSrc, TDst>(
         Action<IMappingExpression<TSrc, TDst>>? configure = null,
-        Dictionary<(Type, Type), Func<object?, object?>>? converters = null)
-        => MemberPlanResolver.Resolve(new Inline<TSrc, TDst>(configure).TypeMaps[0], converters ?? NoConverters);
+        Dictionary<(Type, Type), Func<object?, object?>>? converters = null,
+        (Type, Type)[]? registeredPairs = null)
+        => MemberPlanResolver.Resolve(
+            new Inline<TSrc, TDst>(configure).TypeMaps[0], converters ?? NoConverters, registeredPairs ?? []);
 
     private static MemberPlan Member(TypeMapPlan plan, string name)
         => plan.Members.Single(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -40,6 +42,11 @@ public class MemberPlanResolverTests
     public class Item { public int Id { get; set; } }
     public class ItemDto { public int Id { get; set; } }
     public class Holder<T> { public T Value { get; set; } = default!; }
+
+    public interface ILocated { string City { get; } }
+    public class Located : ILocated { public string City { get; set; } = ""; }
+    public class LocatedDto { public string City { get; set; } = ""; }
+    public class OtherDto { public string City { get; set; } = ""; }
 
     public class PersonSrc { public int Id { get; set; } public string Name { get; set; } = ""; }
     public class PersonDto { public int Id { get; set; } public string Name { get; set; } = ""; }
@@ -212,11 +219,55 @@ public class MemberPlanResolverTests
         if (withConverter)
             converters[(source, destination)] = value => value;
 
-        var member = MemberPlanResolver.Resolve(profile.TypeMaps[0], converters).Members.Single();
+        var member = MemberPlanResolver.Resolve(profile.TypeMaps[0], converters, []).Members.Single();
 
         member.Kind.Should().Be(MemberMapKind.SourceMember);
         member.Conversion.Should().Be(Enum.Parse<ConversionKind>(expected));
         member.SourceValueType.Should().Be(source);
+    }
+
+    [Fact]
+    public void InterfaceMember_WithAnImplementationMap_PlansANestedMapByInstance()
+    {
+        var member = Plan<Holder<ILocated>, Holder<LocatedDto>>(registeredPairs: [(typeof(Located), typeof(LocatedDto))])
+            .Members.Single();
+
+        member.Conversion.Should().Be(ConversionKind.NestedMap);
+        member.NestedSource.Should().Be(NestedSource.ByInstance);
+        member.ProjectionConversion.Should().Be(ConversionKind.Incompatible);
+    }
+
+    [Fact]
+    public void InterfaceMember_WithAMapForTheInterface_PlansANestedMapByTheDeclaredType()
+    {
+        var member = Plan<Holder<ILocated>, Holder<LocatedDto>>(
+            registeredPairs: [(typeof(ILocated), typeof(LocatedDto)), (typeof(Located), typeof(LocatedDto))])
+            .Members.Single();
+
+        member.Conversion.Should().Be(ConversionKind.NestedMap);
+        member.NestedSource.Should().Be(NestedSource.Declared);
+        member.ProjectionConversion.Should().Be(ConversionKind.Incompatible);
+    }
+
+    [Fact]
+    public void InterfaceMember_WithNoMapForAnImplementationOrTheInterface_StaysIncompatible()
+    {
+        var member = Plan<Holder<ILocated>, Holder<LocatedDto>>(registeredPairs: [(typeof(Located), typeof(OtherDto))])
+            .Members.Single();
+
+        member.Conversion.Should().Be(ConversionKind.Incompatible);
+        member.IsMapped.Should().BeFalse();
+    }
+
+    [Fact]
+    public void InterfaceMember_WithATypeConverter_PlansTheConverter()
+    {
+        var converters = new Dictionary<(Type, Type), Func<object?, object?>> { [(typeof(ILocated), typeof(LocatedDto))] = v => v };
+
+        var member = Plan<Holder<ILocated>, Holder<LocatedDto>>(
+            converters: converters, registeredPairs: [(typeof(Located), typeof(LocatedDto))]).Members.Single();
+
+        member.Conversion.Should().Be(ConversionKind.TypeConverter);
     }
 
     [Fact]

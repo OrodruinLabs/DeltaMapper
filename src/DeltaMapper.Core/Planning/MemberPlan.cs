@@ -18,6 +18,16 @@ internal enum ConversionKind
     Incompatible
 }
 
+/// <summary>Which type's map a nested member runs through.</summary>
+internal enum NestedSource
+{
+    /// <summary>The member's declared source type.</summary>
+    Declared,
+
+    /// <summary>The nearest mapped type of the held instance, for a member declared as an interface.</summary>
+    ByInstance
+}
+
 /// <summary>A chain of source properties, root first, such as <c>Customer.Name</c> or <c>Body.First</c>.</summary>
 internal sealed class SourcePath
 {
@@ -66,6 +76,9 @@ internal sealed class MemberPlan
     public ConversionKind ProjectionConversion { get; init; } = ConversionKind.Direct;
     public Type? SourceElementType { get; init; }
     public Type? DestinationElementType { get; init; }
+
+    /// <summary>For a nested map: whether it runs through the declared type or through the held instance.</summary>
+    public NestedSource NestedSource { get; init; } = NestedSource.Declared;
 
     /// <summary>The source leaf type, or the MapFrom return type.</summary>
     public Type? SourceValueType { get; init; }

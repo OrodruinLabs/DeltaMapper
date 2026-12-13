@@ -19,6 +19,7 @@ public sealed class MapperConfiguration
     private readonly IReadOnlyList<TypeMapPlan> _planList;
     private readonly FrozenDictionary<(Type, Type), TypeMapPlan> _plans;
     private readonly ConcurrentDictionary<(Type, Type), LambdaExpression> _projections = new();
+    private readonly ConcurrentDictionary<(Type, Type, Type), Type?> _instanceMapSources = new();
     private readonly Lazy<IReadOnlyList<TypeMapInfo>> _typeMaps;
 
     private MapperConfiguration(
@@ -98,6 +99,25 @@ public sealed class MapperConfiguration
     }
 
     internal bool HasMap(Type srcType, Type dstType) => _registry.ContainsKey((srcType, dstType));
+
+    /// <summary>The nearest mapped type on the instance's class chain that implements the interface.</summary>
+    /// <remarks>The walk stops at the first type that does not implement it; null when none has a map.</remarks>
+    internal Type? InstanceMapSource(Type declared, Type instanceType, Type dstType)
+        => _instanceMapSources.GetOrAdd(
+            (declared, instanceType, dstType),
+            static (key, config) => config.NearestMappedType(key.Item1, key.Item2, key.Item3),
+            this);
+
+    private Type? NearestMappedType(Type declared, Type instanceType, Type dstType)
+    {
+        for (var type = instanceType; type != null && declared.IsAssignableFrom(type); type = type.BaseType)
+        {
+            if (HasMap(type, dstType))
+                return type;
+        }
+
+        return null;
+    }
 
     /// <summary>The compiled map of the pair, which runs without the middleware pipeline.</summary>
     internal bool TryGetMap(Type srcType, Type dstType, [NotNullWhen(true)] out CompiledMap? map)

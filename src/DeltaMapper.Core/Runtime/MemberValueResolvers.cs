@@ -112,15 +112,7 @@ internal static class MemberValueResolvers
                 return (src, ctx) => CollectionMaterializer.MapCollection(resolver(src), se, de, collectionType, ctx);
             }
             case ConversionKind.NestedMap:
-            {
-                var sourceType = member.SourceValueType!;
-                var destinationType = member.Type;
-                return (src, ctx) =>
-                {
-                    var value = resolver(src);
-                    return value == null ? nullResult : ctx.Config.Execute(value, sourceType, destinationType, ctx);
-                };
-            }
+                return MapNested(member, resolver, nullResult);
             default:
                 return (src, _) => resolver(src);
         }
@@ -230,18 +222,31 @@ internal static class MemberValueResolvers
             }
 
             case ConversionKind.NestedMap:
-            {
-                var sourceType = member.SourceValueType!;
-                return (src, ctx) =>
-                {
-                    var value = read(src);
-                    return value == null ? nullResult : ctx.Config.Execute(value, sourceType, memberType, ctx);
-                };
-            }
+                return MapNested(member, read, nullResult);
 
             default:
                 return (src, _) => read(src);
         }
+    }
+
+    /// <summary>Maps the value through the declared type's map, or the held instance's for an interface.</summary>
+    /// <remarks>An instance with no map in its class chain gives no value, so the member stays as it is.</remarks>
+    private static ValueResolver MapNested(MemberPlan member, Func<object, object?> read, object? nullResult)
+    {
+        var declared = member.SourceValueType!;
+        var destination = member.Type;
+        if (member.NestedSource == NestedSource.Declared)
+            return (src, ctx) =>
+                read(src) is { } value ? ctx.Config.Execute(value, declared, destination, ctx) : nullResult;
+
+        return (src, ctx) =>
+        {
+            if (read(src) is not { } value)
+                return nullResult;
+            return ctx.Config.InstanceMapSource(declared, value.GetType(), destination) is { } mapped
+                ? ctx.Config.Execute(value, mapped, destination, ctx)
+                : Skip;
+        };
     }
 
     /// <summary>The default of a non-nullable value type: what a null becomes there; null for any other type.</summary>

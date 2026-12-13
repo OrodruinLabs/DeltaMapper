@@ -129,8 +129,11 @@ public sealed class MapperConfigurationBuilder
                 "Add at least one Profile with CreateMap<TSource, TDest>().");
 
         // Resolve the last registration of each pair into a member plan once; a replaced one is never resolved.
-        var latestPlans = LatestPerPair(allTypeMaps)
-            .ToDictionary(pair => pair.Key, pair => MemberPlanResolver.Resolve(pair.Value, _typeConverters));
+        var latestMaps = LatestPerPair(allTypeMaps);
+        var latestPlans = latestMaps
+            .ToDictionary(
+                pair => pair.Key,
+                pair => MemberPlanResolver.Resolve(pair.Value, _typeConverters, latestMaps.Keys));
         var compiled = TypeMapCompiler.CompileAll(latestPlans, _typeConverters, _middlewares.Count > 0);
 
         var buildErrors = ConfigurationValidator.BuildErrors(latestPlans.Values);

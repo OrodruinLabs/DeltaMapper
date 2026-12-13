@@ -106,7 +106,7 @@ internal static class ProjectionBuilder
                 {
                     var lambda = member.Configuration!.SourceExpression!;
                     var body = new ParameterRewriter(lambda.Parameters[0], source).Visit(lambda.Body);
-                    return member.Conversion switch
+                    return member.ProjectionConversion switch
                     {
                         ConversionKind.Collection => Collection(plan, member, body),
                         ConversionKind.NestedMap => Nested(plan, member, body, member.SourceValueType!),

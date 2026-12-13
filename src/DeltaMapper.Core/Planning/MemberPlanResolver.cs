@@ -9,20 +9,25 @@ internal static class MemberPlanResolver
 {
     internal static TypeMapPlan Resolve(
         TypeMapConfiguration typeMap,
-        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters)
+        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
+        IReadOnlyCollection<(Type Source, Type Destination)> registeredPairs)
     {
-        var resolver = new Resolver(typeMap, typeConverters);
+        var resolver = new Resolver(typeMap, typeConverters, registeredPairs);
         return resolver.Resolve();
     }
 
     /// <summary>The first source a member binds to, with the conversion Map and ProjectTo apply to it.</summary>
-    private sealed record BoundSource(
-        MemberMapKind Kind, SourcePath Path, ConversionKind Conversion, ConversionKind Projection,
-        Type? SourceElement, Type? DestinationElement);
+    private sealed record BoundSource(MemberMapKind Kind, SourcePath Path, Classified Classified);
+
+    /// <summary>How a source value of one type becomes a member of another, for Map and for ProjectTo.</summary>
+    private sealed record Classified(
+        ConversionKind Conversion, ConversionKind Projection, Type? SourceElement, Type? DestinationElement,
+        NestedSource NestedSource = NestedSource.Declared);
 
     private sealed class Resolver(
         TypeMapConfiguration typeMap,
-        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters)
+        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
+        IReadOnlyCollection<(Type Source, Type Destination)> registeredPairs)
     {
         private readonly Type _srcType = typeMap.SourceType;
         private readonly Type _dstType = typeMap.DestinationType;
@@ -146,7 +151,8 @@ internal static class MemberPlanResolver
 
             MemberPlan Make(MemberMapKind kind, SourcePath? source = null, ConversionKind conversion = ConversionKind.Direct,
                 Type? sourceValueType = null, Type? sourceElement = null, Type? destinationElement = null,
-                IReadOnlyList<UnflattenPart>? parts = null, ConversionKind? projection = null)
+                IReadOnlyList<UnflattenPart>? parts = null, ConversionKind? projection = null,
+                NestedSource nestedSource = NestedSource.Declared)
                 => new()
                 {
                     Name = name,
@@ -160,6 +166,7 @@ internal static class MemberPlanResolver
                     SourceValueType = sourceValueType ?? source?.LeafType,
                     SourceElementType = sourceElement,
                     DestinationElementType = destinationElement,
+                    NestedSource = nestedSource,
                     UnflattenParts = parts ?? [],
                     Configuration = configuration,
                     Fallback = fallback,
@@ -182,6 +189,9 @@ internal static class MemberPlanResolver
                             sourceValueType: returnType, sourceElement: se, destinationElement: de);
                     if (NeedsRecursiveMapping(returnType, type))
                         return Make(MemberMapKind.Explicit, conversion: ConversionKind.NestedMap, sourceValueType: returnType);
+                    if (returnType != null && InterfaceNestedSource(returnType, type) is { } nestedSource)
+                        return Make(MemberMapKind.Explicit, conversion: ConversionKind.NestedMap,
+                            sourceValueType: returnType, projection: ConversionKind.Direct, nestedSource: nestedSource);
                     return Make(MemberMapKind.Explicit, sourceValueType: returnType);
                 }
 
@@ -191,9 +201,10 @@ internal static class MemberPlanResolver
 
             // 2-5. Own property, flattening, an included member's property, flattening through it
             if (FindSource(name, type) is { } source)
-                return Make(source.Kind, source.Path, source.Conversion,
-                    sourceElement: source.SourceElement, destinationElement: source.DestinationElement,
-                    projection: source.Projection);
+                return Make(source.Kind, source.Path, source.Classified.Conversion,
+                    sourceElement: source.Classified.SourceElement,
+                    destinationElement: source.Classified.DestinationElement,
+                    projection: source.Classified.Projection, nestedSource: source.Classified.NestedSource);
 
             // 6. Unflattening from the source's own members
             if (CanUnflatten(type) && Unflatten(name, type) is { Count: > 0 } parts)
@@ -221,15 +232,12 @@ internal static class MemberPlanResolver
         }
 
         private BoundSource Bind(MemberMapKind kind, SourcePath path, Type type)
-        {
-            var conversion = Classify(path.LeafType, type, out var projection, out var sourceElement, out var destinationElement);
-            return new BoundSource(kind, path, conversion, projection, sourceElement, destinationElement);
-        }
+            => new(kind, path, Classify(path.LeafType, type));
 
         private static BoundSource BindFlattened(MemberMapKind kind, SourcePath path, Type type)
         {
             var conversion = CanAssignFlattenedLeaf(path.LeafType, type) ? ConversionKind.Direct : ConversionKind.Incompatible;
-            return new BoundSource(kind, path, conversion, conversion, null, null);
+            return new BoundSource(kind, path, new Classified(conversion, conversion, null, null));
         }
 
         /// <summary>The source a NullSubstitute reads; none for a flattened leaf that cannot be the member.</summary>
@@ -239,7 +247,7 @@ internal static class MemberPlanResolver
 
         /// <summary>Numeric widening is allowed: the substitute widens the value, as for an own property.</summary>
         private static bool IsUnusableFlattenedLeaf(BoundSource source, Type type)
-            => source.Path.IsFlattened && source.Conversion == ConversionKind.Incompatible
+            => source.Path.IsFlattened && source.Classified.Conversion == ConversionKind.Incompatible
                && !IsNumericWidening(source.Path.LeafType, type);
 
         private SourcePath? IncludedProperty(string name)
@@ -293,21 +301,39 @@ internal static class MemberPlanResolver
 
         // ── Conversion order (spec 13.3) ─────────────────────────────────────
 
-        /// <summary>The conversion Map applies; <paramref name="projection"/> is the one ProjectTo applies.</summary>
+        /// <summary>The conversion Map applies and the one ProjectTo applies.</summary>
         /// <remarks>ProjectTo uses the conversion without a converter, or the converter if none other exists.</remarks>
-        private ConversionKind Classify(
-            Type source, Type destination, out ConversionKind projection, out Type? sourceElement, out Type? destinationElement)
+        private Classified Classify(Type source, Type destination)
         {
-            var withoutConverters = ClassifyWithoutConverters(source, destination, out sourceElement, out destinationElement);
+            var withoutConverters = ClassifyWithoutConverters(
+                source, destination, out var sourceElement, out var destinationElement);
 
             // A type converter ranks above a dictionary, collection or nested map, and below earlier conversions.
             var converted = typeConverters.ContainsKey((source, destination))
                             && withoutConverters is ConversionKind.Dictionary or ConversionKind.Collection
                                 or ConversionKind.NestedMap or ConversionKind.Incompatible;
-            var conversion = converted ? ConversionKind.TypeConverter : withoutConverters;
+            if (!converted && withoutConverters == ConversionKind.Incompatible
+                && InterfaceNestedSource(source, destination) is { } nestedSource)
+                return new Classified(
+                    ConversionKind.NestedMap, withoutConverters, sourceElement, destinationElement, nestedSource);
 
-            projection = withoutConverters == ConversionKind.Incompatible ? conversion : withoutConverters;
-            return conversion;
+            var conversion = converted ? ConversionKind.TypeConverter : withoutConverters;
+            var projection = withoutConverters == ConversionKind.Incompatible ? conversion : withoutConverters;
+            return new Classified(conversion, projection, sourceElement, destinationElement);
+        }
+
+        /// <summary>How Map maps a member declared as an interface; none when no registered map takes it.</summary>
+        /// <remarks>The interface's own map, else the held instance's class map; ProjectTo has no instance.</remarks>
+        private NestedSource? InterfaceNestedSource(Type source, Type destination)
+        {
+            if (!source.IsInterface || destination.IsAssignableFrom(source))
+                return null;
+            if (registeredPairs.Contains((source, destination)))
+                return NestedSource.Declared;
+            return registeredPairs.Any(pair => pair.Destination == destination && pair.Source.IsClass
+                                               && source.IsAssignableFrom(pair.Source))
+                ? NestedSource.ByInstance
+                : null;
         }
 
         private static ConversionKind ClassifyWithoutConverters(

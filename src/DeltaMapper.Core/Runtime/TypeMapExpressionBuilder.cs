@@ -129,7 +129,8 @@ internal sealed class TypeMapExpressionBuilder(
 
     private Expression? AssignNested(MemberPlan member)
     {
-        if (!children.TryGet(member.SourceValueType!, member.Type, out var child))
+        if (member.NestedSource == NestedSource.ByInstance
+            || !children.TryGet(member.SourceValueType!, member.Type, out var child))
             return null;
 
         var value = Expression.Variable(member.SourceValueType!, "nested");
