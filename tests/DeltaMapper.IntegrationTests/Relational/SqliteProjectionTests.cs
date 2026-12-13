@@ -87,6 +87,22 @@ public class SqliteProjectionTests : IDisposable
     private static readonly MapperConfiguration NullSubstituteNullConfig =
         MapperConfiguration.Create(cfg => cfg.AddProfile<NullSubstituteNullProfile>());
 
+    private sealed class WidenedSubstituteProfile : Profile
+    {
+        public WidenedSubstituteProfile()
+            => CreateMap<ROrder, SubstitutedWideRankRec>().ForMember(d => d.Rank, o => o.NullSubstitute(-1));
+    }
+
+    [Fact]
+    public void NullSubstituteInt_NullableToLong_GivesSubstituteInLongOnNullRow()
+    {
+        var config = MapperConfiguration.Create(cfg => cfg.AddProfile<WidenedSubstituteProfile>());
+
+        var ranks = _db.Orders.ProjectTo<ROrder, SubstitutedWideRankRec>(config).OrderBy(d => d.Id).Select(d => d.Rank).ToList();
+
+        ranks.Should().Equal(-1L, 5L);
+    }
+
     [Fact]
     public void NullSubstituteNull_NullableToValue_GivesDefaultRow()
     {

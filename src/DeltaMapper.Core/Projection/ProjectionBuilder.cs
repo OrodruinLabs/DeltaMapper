@@ -208,7 +208,7 @@ internal static class ProjectionBuilder
             if (member.Source == null)
                 return nullIntoValueMember
                     ? Expression.Default(member.Type)
-                    : Expression.Constant(substituteValue, member.Type);
+                    : SubstituteAs(substituteValue, member.Type);
 
             var access = Access(source, member.Source);
             // Coalesce only makes sense when the source can actually be null.
@@ -218,9 +218,34 @@ internal static class ProjectionBuilder
             if (nullIntoValueMember)
                 return CastDefaultingNull(member, access) ?? throw NoConversion(plan, member, access.Type);
 
-            var substitute = Expression.Constant(substituteValue, access.Type);
-            return Expression.Coalesce(access, substitute);
+            if (substituteValue is { } value && IsOrWidensToMember(value, member.Type))
+            {
+                var resultType = NullableOrSame(member.Type);
+                return Expression.Coalesce(ConvertIfNeeded(access, resultType), SubstituteAs(value, resultType));
+            }
+
+            return Expression.Coalesce(access, Expression.Constant(substituteValue, access.Type));
         }
+
+        /// <summary>True when the substitute is of the member's underlying type or widens to it.</summary>
+        private static bool IsOrWidensToMember(object substituteValue, Type memberType)
+        {
+            var substituteType = substituteValue.GetType();
+            return substituteType == (Nullable.GetUnderlyingType(memberType) ?? memberType)
+                   || IsNumericWidening(substituteType, memberType);
+        }
+
+        /// <summary>The substitute as a constant of <paramref name="type"/>, widened to it at build time.</summary>
+        private static ConstantExpression SubstituteAs(object? substituteValue, Type type)
+            => Expression.Constant(
+                substituteValue is { } value && IsNumericWidening(value.GetType(), type)
+                    ? System.Convert.ChangeType(value, Nullable.GetUnderlyingType(type) ?? type)
+                    : substituteValue,
+                type);
+
+        /// <summary>The nullable form of a value type, else the type itself.</summary>
+        private static Type NullableOrSame(Type type)
+            => IsNonNullableValueType(type) ? typeof(Nullable<>).MakeGenericType(type) : type;
 
         // ── Nested objects and collections ──────────────────────────────────
 

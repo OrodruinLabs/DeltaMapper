@@ -27,7 +27,8 @@ public class NullSubstituteWideningTests
         => MapperConfiguration.Create(cfg => cfg.AddProfile(new SubstituteProfile<TSrc, TDst, TMember>(member, substitute)))
             .CreateMapper();
 
-    private class SubstituteProfile<TSrc, TDst, TMember> : Profile where TSrc : class where TDst : class
+    /// <summary>The one-member NullSubstitute profile, shared with the ProjectTo tests.</summary>
+    internal class SubstituteProfile<TSrc, TDst, TMember> : Profile where TSrc : class where TDst : class
     {
         public SubstituteProfile(Expression<Func<TDst, TMember>> member, object substitute)
             => CreateMap<TSrc, TDst>().ForMember(member, o => o.NullSubstitute(substitute));
