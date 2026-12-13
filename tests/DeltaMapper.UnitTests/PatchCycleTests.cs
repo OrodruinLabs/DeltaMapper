@@ -1,16 +1,11 @@
 using FluentAssertions;
 using Xunit;
+using static DeltaMapper.UnitTests.PatchTestKit;
 
 namespace DeltaMapper.UnitTests;
 
 public class PatchCycleTests
 {
-    private static MappingDiff<T> Patch<T>(T source, T destination)
-        where T : class
-        => MapperConfiguration.Create(cfg => cfg.AddProfile<SelfProfile<T>>())
-            .CreateMapper()
-            .Patch(source, destination);
-
     [Fact]
     public void Patch_LinkedListMember_Terminates()
     {
@@ -94,11 +89,6 @@ public class PatchCycleTests
         diff.Changes.Should().Equal(
             new PropertyChange("Left.Label", "old", "new", ChangeKind.Modified),
             new PropertyChange("Right.Label", "old", "new", ChangeKind.Modified));
-    }
-
-    private sealed class SelfProfile<T> : Profile
-    {
-        public SelfProfile() => CreateMap<T, T>();
     }
 
     private sealed class RelinkingProfile : Profile

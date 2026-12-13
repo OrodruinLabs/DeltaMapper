@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics;
 using System.Globalization;
 using DeltaMapper.Planning;
 
@@ -23,8 +24,8 @@ internal static class DiffEngine
     /// <summary>Compares two root snapshots and emits a <see cref="PropertyChange"/> for each difference.</summary>
     /// <param name="before">The snapshot of the root before the patch.</param>
     /// <param name="after">The snapshot of the root after the patch.</param>
-    /// <param name="beforeRoot">The root object before the patch; a back-reference to it is not compared again.</param>
-    /// <param name="afterRoot">The root object after the patch; a back-reference to it is not compared again.</param>
+    /// <param name="beforeRoot">The root object before the patch; it is not compared again by its properties.</param>
+    /// <param name="afterRoot">The root object after the patch; it is not compared again by its properties.</param>
     /// <remarks>Properties that are null in both are skipped; complex values are compared recursively.</remarks>
     internal static List<PropertyChange> Compare(
         Dictionary<string, object?> before,
@@ -33,7 +34,7 @@ internal static class DiffEngine
         object afterRoot)
     {
         var run = new DiffRun();
-        run.Enter(beforeRoot, afterRoot);
+        run.Enter(beforeRoot, afterRoot, Comparison.Properties);
         CompareMembers(before, after, string.Empty, run);
         return run.Changes;
     }
@@ -81,29 +82,49 @@ internal static class DiffEngine
             return;
         }
 
-        if (!run.Enter(before, after))
+        var comparison = ChooseComparison(before, after, collectionsByProperties);
+        if (!run.Enter(before, after, comparison))
             return;
 
-        CompareComplexValue(path, before, after, run, collectionsByProperties);
+        CompareComplexValue(path, before, after, comparison, run);
         run.Leave();
     }
 
-    /// <summary>Compares a non-null, non-simple pair as a list, a dictionary or an object, by its kind.</summary>
+    /// <summary>Chooses how a complex pair is compared: as a list, a dictionary or by properties.</summary>
+    private static Comparison ChooseComparison(object before, object after, bool collectionsByProperties)
+    {
+        if (collectionsByProperties)
+            return Comparison.Properties;
+        if (before is IList && after is IList)
+            return Comparison.List;
+        if (before is IDictionary && after is IDictionary)
+            return Comparison.Dictionary;
+
+        return Comparison.Properties;
+    }
+
+    /// <summary>Compares a non-null, non-simple pair in the chosen way.</summary>
     private static void CompareComplexValue(
         string path,
         object before,
         object after,
-        DiffRun run,
-        bool collectionsByProperties)
+        Comparison comparison,
+        DiffRun run)
     {
-        if (!collectionsByProperties && before is IList beforeList && after is IList afterList)
-            CompareCollection(beforeList, afterList, path, run);
-        else if (!collectionsByProperties
-            && before is IDictionary beforeDictionary
-            && after is IDictionary afterDictionary)
-            CompareDictionary(beforeDictionary, afterDictionary, path, run);
-        else
-            CompareMembers(Snapshot(before), Snapshot(after), path + ".", run);
+        switch (comparison)
+        {
+            case Comparison.List:
+                CompareCollection((IList)before, (IList)after, path, run);
+                break;
+            case Comparison.Dictionary:
+                CompareDictionary((IDictionary)before, (IDictionary)after, path, run);
+                break;
+            case Comparison.Properties:
+                CompareMembers(Snapshot(before), Snapshot(after), path + ".", run);
+                break;
+            default:
+                throw new UnreachableException();
+        }
     }
 
     /// <summary>Compares two lists element by element by index; extra items are Added or Removed.</summary>
@@ -163,6 +184,14 @@ internal static class DiffEngine
         return snapshot;
     }
 
+    /// <summary>How a pair of objects is compared; the same pair compared a different way is not a cycle.</summary>
+    private enum Comparison
+    {
+        Properties,
+        List,
+        Dictionary,
+    }
+
     /// <summary>The changes of one comparison and the object pairs being compared above the current value.</summary>
     private sealed class DiffRun
     {
@@ -171,11 +200,11 @@ internal static class DiffEngine
         /// <summary>Gets the changes found so far.</summary>
         internal List<PropertyChange> Changes { get; } = new();
 
-        /// <summary>Adds the pair to the path, unless the same instances are already being compared above it.</summary>
+        /// <summary>Adds the pair to the path, unless it is already being compared the same way above.</summary>
         /// <returns>True when the pair was added; false when it is already on the path.</returns>
-        internal bool Enter(object before, object after)
+        internal bool Enter(object before, object after, Comparison comparison)
         {
-            var pair = new ObjectPair(before, after);
+            var pair = new ObjectPair(before, after, comparison);
             if (_path.Contains(pair))
                 return false;
 
@@ -187,14 +216,17 @@ internal static class DiffEngine
         internal void Leave() => _path.RemoveAt(_path.Count - 1);
     }
 
-    /// <summary>Two values compared as a pair; equal when both sides are the same instances.</summary>
-    private readonly struct ObjectPair(object before, object after) : IEquatable<ObjectPair>
+    /// <summary>Two values compared as a pair; equal for the same instances compared the same way.</summary>
+    private readonly struct ObjectPair(object before, object after, Comparison comparison) : IEquatable<ObjectPair>
     {
         private readonly object _before = before;
         private readonly object _after = after;
+        private readonly Comparison _comparison = comparison;
 
         /// <inheritdoc/>
         public bool Equals(ObjectPair other)
-            => ReferenceEquals(_before, other._before) && ReferenceEquals(_after, other._after);
+            => ReferenceEquals(_before, other._before)
+                && ReferenceEquals(_after, other._after)
+                && _comparison == other._comparison;
     }
 }

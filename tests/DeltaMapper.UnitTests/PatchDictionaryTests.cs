@@ -2,15 +2,12 @@ using System.Collections;
 using System.Globalization;
 using FluentAssertions;
 using Xunit;
+using static DeltaMapper.UnitTests.PatchTestKit;
 
 namespace DeltaMapper.UnitTests;
 
 public class PatchDictionaryTests
 {
-    private static MappingDiff<T> Patch<T>(T source, T destination)
-        where T : class
-        => MapperConfiguration.Create(cfg => cfg.AddProfile<SelfProfile<T>>()).CreateMapper().Patch(source, destination);
-
     [Fact]
     public void Patch_DictionaryValueChanged_ReportsModifiedEntryAtKey()
     {
@@ -278,11 +275,6 @@ public class PatchDictionaryTests
             .Which.Should().Be(new PropertyChange("M[1]", 2, 3, ChangeKind.Modified));
         grown.Changes.Should().ContainSingle()
             .Which.Should().Be(new PropertyChange("M[2]", null, 3, ChangeKind.Added));
-    }
-
-    private sealed class SelfProfile<T> : Profile
-    {
-        public SelfProfile() => CreateMap<T, T>();
     }
 
     private sealed class Scoreboard
