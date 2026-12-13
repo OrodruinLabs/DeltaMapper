@@ -20,6 +20,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Patch` reports a changed, added or removed dictionary entry at `Member[key]`, matching keys by `Equals`. An entry value is compared as a member is: an object by its properties (`Member[key].Name`), a list by position (`Member[key][0]`), a dictionary by key (`Member[key][k]`).
 - A generated map gives the `[NullSubstitute]` value for a null source member whose type differs from its destination's only by nullability (`int?` into `int`, `bool?` into `bool`, a nullable enum into its enum), as `Map` does.
 - The generated factory (`Map<Source>To<Destination>`, and `Mapper.Map<TSource, TDestination>` without middleware) fills the `init`-only members of a destination that has an accessible parameterless constructor, through an object initializer (`new Dto { Id = src.Id }`). Nested destinations and collection elements are built by their factories, so their `init`-only members are filled too.
+- `Map` with a `NullSubstitute` on a nullable numeric member that widens to its destination (`int?` into `long` or `long?`) gives the source value widened for a non-null source and the substitute widened to the destination type for a null one, for a substitute whose type is or widens to the member's; it no longer throws `InvalidCastException`.
 - `Map` and `ProjectTo` give `default` for a non-nullable value member whose `NullSubstitute` value is null, when its source member is null or it has no source member.
 - The source generator maps a pair that one profile class declares more than once, and a profile class whose `[GenerateMap]` attributes are spread over several partial declarations.
 - The source generator maps one source type to several destination types that share a simple name within one profile class, through `IMapper`.
@@ -27,6 +28,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A generated map gives the `[NullSubstitute]` value, as `Map` does, for a string or char constant that holds a control character or a line separator, and for a `float` or `double` constant that is `NaN` or an infinity.
 - A generated map writes an integer `[NullSubstitute]` constant with an ASCII minus sign under any culture, including one whose minus sign is another character.
 - The source generator treats a source member of a one-type-argument generic type as a collection only when it implements `IEnumerable<T>` of that argument. A struct collection such as `ImmutableArray<int>` maps into a `List<int>` or an array, and a type such as `Lazy<int>` or a custom `Box<T>` into a collection member is reported as unmapped (DM001).
+- A generated map gives the `[NullSubstitute]` value for a null source member that widens to its destination's type (`int?` into `long`), for a value whose type is or widens to the destination's; the value is cast to the destination's type.
 
 ---
 

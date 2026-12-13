@@ -54,13 +54,7 @@ internal static class MemberValueResolvers
                 return BuildExplicit(member, nullResult);
 
             case MemberMapKind.NullSubstitute:
-            {
-                var substitute = member.Configuration!.NullSubstituteValue ?? DefaultForNull(member.Type);
-                if (member.Source == null)
-                    return (_, _) => substitute;
-                var read = BuildReader(member.SourceTypeRoot(), member.Source);
-                return (src, _) => read(src) ?? substitute;
-            }
+                return BuildNullSubstitute(member);
 
             case MemberMapKind.Unflattened:
                 return BuildUnflattened(member);
@@ -132,6 +126,31 @@ internal static class MemberValueResolvers
         }
     }
 
+    /// <summary>The source value, or the substitute for a null, widened to the member type when it widens.</summary>
+    private static ValueResolver BuildNullSubstitute(MemberPlan member)
+    {
+        var configured = member.Configuration!.NullSubstituteValue;
+        var substitute = (configured is null ? null : WidenedToMember(configured, member.Type))
+                         ?? DefaultForNull(member.Type);
+        if (member.Source == null)
+            return (_, _) => substitute;
+
+        var read = BuildReader(member.SourceTypeRoot(), member.Source);
+        if (!IsNumericWidening(member.Source.LeafType, member.Type))
+            return (src, _) => read(src) ?? substitute;
+
+        var memberType = member.Type;
+        return (src, _) => read(src) is { } value ? WidenTo(value, memberType) : substitute;
+    }
+
+    /// <summary>The value in the member's underlying type when its own type widens to it, else unchanged.</summary>
+    private static object WidenedToMember(object value, Type memberType)
+        => IsNumericWidening(value.GetType(), memberType) ? WidenTo(value, memberType) : value;
+
+    /// <summary>The value as the member's underlying type: <c>Convert.ChangeType</c> takes no nullable.</summary>
+    private static object WidenTo(object value, Type memberType)
+        => System.Convert.ChangeType(value, Nullable.GetUnderlyingType(memberType) ?? memberType);
+
     private static ValueResolver BuildUnflattened(MemberPlan member)
     {
         var factory = CompileFactory(member.Type);
@@ -162,14 +181,8 @@ internal static class MemberValueResolvers
         {
             case ConversionKind.NumericWidening:
             {
-                // Convert.ChangeType doesn't support Nullable<T>, so unwrap to underlying type
-                var targetType = Nullable.GetUnderlyingType(memberType) ?? memberType;
                 var defaultValue = DefaultForNull(memberType);
-                return (src, _) =>
-                {
-                    var value = read(src);
-                    return value == null ? defaultValue : System.Convert.ChangeType(value, targetType);
-                };
+                return (src, _) => read(src) is { } value ? WidenTo(value, memberType) : defaultValue;
             }
 
             case ConversionKind.SameEnumNullability:

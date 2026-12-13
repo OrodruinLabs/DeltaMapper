@@ -2,12 +2,12 @@ using Microsoft.CodeAnalysis;
 
 namespace DeltaMapper.SourceGen
 {
-    /// <summary>The one rule that decides when a [NullSubstitute] reads a member, as the runtime does.</summary>
+    /// <summary>The one rule that decides when a [NullSubstitute] reads a member.</summary>
     /// <remarks>The emitter writes the expression; the analyzer treats a null result as no substitute.</remarks>
     internal static class NullSubstitution
     {
         /// <summary>The expression <c>src.Member ?? value</c>, or null when the members take no substitute.</summary>
-        /// <remarks>A widened pair takes a value of the destination's own type: <c>int?</c> into <c>long</c>.</remarks>
+        /// <remarks>A widened pair takes a value whose type is the destination's or widens to it.</remarks>
         public static string? Read(IPropertySymbol srcProp, IPropertySymbol dstProp, object? value)
         {
             if (value is null)
@@ -25,8 +25,8 @@ namespace DeltaMapper.SourceGen
                 return null;
 
             var widened = !SymbolEqualityComparer.Default.Equals(ValueConversion.Unwrap(source), valueType);
-            if (widened && value.GetType().Name != valueType.MetadataName)
-                return null; // `??` would take the literal's type, which may not convert to the destination's
+            if (widened && !ValueConversion.IsSameOrWidenedConstant(value, destination))
+                return null; // the cast to the destination's type would not compile, or would narrow
 
             return $"src.{srcProp.Name} ?? {Literal(value, valueType, widened)}";
         }

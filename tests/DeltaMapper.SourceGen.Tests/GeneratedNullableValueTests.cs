@@ -167,7 +167,12 @@ public class GeneratedNullableValueTests
     [InlineData("int", "long?", "-1L", "-1", "-1")]
     [InlineData("short", "float", "7.5f", "7.5", "7.5")]
     [InlineData("byte", "short", "(short)300", "300", "300")]
-    public void ANullSource_TakesTheSubstitute_WhenTheLiteralHasTheDestinationsType_AsMapDoes(
+    [InlineData("int", "long", "-1", "-1", "-1")]
+    [InlineData("int", "long?", "-1", "-1", "-1")]
+    [InlineData("uint", "long", "-1", "-1", "-1")]
+    [InlineData("short", "long", "(short)-1", "-1", "-1")]
+    [InlineData("int", "double", "-1", "-1", "-1")]
+    public void ANullSource_TakesTheSubstitute_WhenTheLiteralHasOrWidensToTheDestinationsType_AsMapDoes(
         string sourceType, string destinationType, string literal, string generated, string runtime)
     {
         var assembly = GeneratorTestHelper.CompileAndLoad(PairSource(sourceType, destinationType, literal));
@@ -177,12 +182,11 @@ public class GeneratedNullableValueTests
     }
 
     [Theory]
-    [InlineData("uint", "long", "-1", "0", "throws")]
     [InlineData("int", "decimal", "7.5", "0", "throws")]
     [InlineData("int", "long", "7.5", "0", "throws")]
     [InlineData("short", "int", "7L", "0", "throws")]
     [InlineData("byte", "short", "300", "0", "throws")]
-    public void ANullSource_KeepsThePlainCopyAndCompiles_WhenTheLiteralDoesNotHaveTheDestinationsType(
+    public void ANullSource_KeepsThePlainCopyAndCompiles_WhenTheLiteralNeitherHasNorWidensToTheDestinationsType(
         string sourceType, string destinationType, string literal, string generated, string runtime)
     {
         var assembly = GeneratorTestHelper.CompileAndLoad(PairSource(sourceType, destinationType, literal));

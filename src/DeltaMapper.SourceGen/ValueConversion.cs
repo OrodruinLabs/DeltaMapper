@@ -62,7 +62,18 @@ namespace DeltaMapper.SourceGen
             var sourceValue = Unwrap(source);
             var destinationValue = Unwrap(destination);
             return SymbolEqualityComparer.Default.Equals(sourceValue, destinationValue)
-                || IsWidened(sourceValue, destinationValue);
+                || IsWidened(sourceValue.SpecialType, destinationValue.SpecialType);
+        }
+
+        /// <summary>True when the constant's own type is the destination's value type or widens to it.</summary>
+        /// <remarks>The constant of an attribute argument is a CLR value: <c>int</c> is <c>System_Int32</c>.</remarks>
+        public static bool IsSameOrWidenedConstant(object value, ITypeSymbol destination)
+        {
+            var destinationValue = Unwrap(destination);
+            var constantName = value.GetType().Name;
+            return constantName == destinationValue.MetadataName
+                || (System.Enum.TryParse("System_" + constantName, out SpecialType constant)
+                    && IsWidened(constant, destinationValue.SpecialType));
         }
 
         /// <summary>The expression that reads <paramref name="sourceAccess"/> as the destination type.</summary>
@@ -80,9 +91,9 @@ namespace DeltaMapper.SourceGen
         private static bool IsNullEnumIntoNonNullableEnum(ITypeSymbol source, ITypeSymbol destination)
             => IsNullable(source) && !IsNullable(destination) && Unwrap(source).TypeKind == TypeKind.Enum;
 
-        private static bool IsWidened(ITypeSymbol sourceValue, ITypeSymbol destinationValue)
-            => WideningTargets.TryGetValue(sourceValue.SpecialType, out var targets)
-                && System.Array.IndexOf(targets, destinationValue.SpecialType) >= 0;
+        private static bool IsWidened(SpecialType source, SpecialType destination)
+            => WideningTargets.TryGetValue(source, out var targets)
+                && System.Array.IndexOf(targets, destination) >= 0;
 
         /// <summary>The type inside <c>Nullable&lt;T&gt;</c>, or the type itself.</summary>
         public static ITypeSymbol Unwrap(ITypeSymbol type)
