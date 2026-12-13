@@ -90,11 +90,13 @@ internal static class DiffEngine
         run.Leave();
     }
 
-    /// <summary>Chooses how a complex pair is compared: as a list, a dictionary or by properties.</summary>
+    /// <summary>Chooses how a pair is compared: as a grid, a list, a dictionary or by properties.</summary>
     private static Comparison ChooseComparison(object before, object after, bool collectionsByProperties)
     {
         if (collectionsByProperties)
             return Comparison.Properties;
+        if (IsMultiDimensional(before) || IsMultiDimensional(after))
+            return Comparison.MultiDimensional;
         if (before is IList && after is IList)
             return Comparison.List;
         if (before is IDictionary && after is IDictionary)
@@ -113,6 +115,9 @@ internal static class DiffEngine
     {
         switch (comparison)
         {
+            case Comparison.MultiDimensional:
+                CompareMultiDimensionalArrays(before, after, path, run);
+                break;
             case Comparison.List:
                 CompareCollection((IList)before, (IList)after, path, run);
                 break;
@@ -142,6 +147,64 @@ internal static class DiffEngine
         // Items removed (before was longer)
         for (var i = shared; i < before.Count; i++)
             run.Changes.Add(new PropertyChange(EntryPath(path, i), before[i], null, ChangeKind.Removed));
+    }
+
+    /// <summary>Tells whether the value is an array of rank two or more.</summary>
+    private static bool IsMultiDimensional(object value) => value is Array { Rank: > 1 };
+
+    /// <summary>Compares same-shape arrays element by element at <c>Member[i,j]</c>; others are one change.</summary>
+    private static void CompareMultiDimensionalArrays(object before, object after, string path, DiffRun run)
+    {
+        if (before is Array beforeArray && after is Array afterArray && HaveSameShape(beforeArray, afterArray))
+            CompareArrayElements(beforeArray, afterArray, path, run);
+        else
+            run.Changes.Add(new PropertyChange(path, before, after, ChangeKind.Modified));
+    }
+
+    /// <summary>Compares two same-shape arrays element by element in row-major order.</summary>
+    private static void CompareArrayElements(Array before, Array after, string path, DiffRun run)
+    {
+        var indices = new int[before.Rank];
+        var afterItems = after.GetEnumerator();
+        foreach (var beforeItem in before)
+        {
+            afterItems.MoveNext();
+            var entryPath = EntryPath(path, FormatIndices(indices));
+            CompareValue(entryPath, beforeItem, afterItems.Current, run, collectionsByProperties: false);
+            Advance(indices, before);
+        }
+    }
+
+    /// <summary>Formats the indices of an array element as <c>i,j</c>, with the invariant culture.</summary>
+    private static string FormatIndices(int[] indices)
+        => string.Join(',', indices.Select(index => index.ToString(CultureInfo.InvariantCulture)));
+
+    /// <summary>Tells whether two arrays have the same rank and the same length in every dimension.</summary>
+    private static bool HaveSameShape(Array first, Array second)
+    {
+        if (first.Rank != second.Rank)
+            return false;
+
+        for (var dimension = 0; dimension < first.Rank; dimension++)
+        {
+            if (first.GetLength(dimension) != second.GetLength(dimension))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Moves the indices to the next element in row-major order, the order an array enumerates in.</summary>
+    private static void Advance(int[] indices, Array array)
+    {
+        for (var dimension = indices.Length - 1; dimension >= 0; dimension--)
+        {
+            indices[dimension]++;
+            if (indices[dimension] < array.GetLength(dimension))
+                return;
+
+            indices[dimension] = 0;
+        }
     }
 
     /// <summary>Compares two dictionaries by key, paired by <c>Equals</c>; the rest are Added or Removed.</summary>
@@ -188,6 +251,7 @@ internal static class DiffEngine
     private enum Comparison
     {
         Properties,
+        MultiDimensional,
         List,
         Dictionary,
     }

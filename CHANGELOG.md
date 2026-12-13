@@ -31,6 +31,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Build` resolves only the last registration of a source and destination pair, so an earlier registration that has no usable constructor no longer makes `Build` throw.
 - `Patch` skips a pair of objects already being compared the same way (by properties, by position or by key) higher up the same path.
 - `Patch` reports a changed, added or removed dictionary entry at `Member[key]`, matching keys by `Equals`. An entry value is compared as a member is: an object by its properties (`Member[key].Name`), a list by position (`Member[key][0]`), a dictionary by key (`Member[key][k]`).
+- `Patch` compares a multi-dimensional array member element by element at `Member[i,j]`; a member whose dimensions change is one `Modified` entry.
 - A generated map gives the `[NullSubstitute]` value for a null source member whose type differs from its destination's only by nullability (`int?` into `int`, `bool?` into `bool`, a nullable enum into its enum), as `Map` does.
 - A generated map builds the destination of a collection member with `ToList()` or `ToArray()`, so `PersonList` into `List<Person>` gives a new list rather than the source instance.
 - A generated map reports DM001 for a multi-dimension array copied into or from a different collection type (`int[,]` into `List<int>` or `int[]`, `List<int>` into `int[,]`); `int[,]` into `int[,]` is assigned as is.

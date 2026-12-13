@@ -196,7 +196,7 @@ var array = mapper.Map<StudentDto[]>(students);             // works!
 
 ### Diff paths
 
-`Patch` names each change by a path in `PropertyChange.PropertyName`. A nested object uses dot-notation (`Address.City`). A list or array member is compared by position at `Member[i]`, each element by value or by its public properties (`Items[0].Name`). A dictionary (any `IDictionary` that is not also an `IList`) is compared by key at `Member[key]` as `Modified`, `Added` or `Removed`; keys match by `Equals` and are formatted with `CultureInfo.InvariantCulture`; an entry value is compared as a member is (`ByKey[k].Name`, `Groups[k][0]`, `Nested[k][x]`).
+`Patch` names each change by a path in `PropertyChange.PropertyName`. A nested object uses dot-notation (`Address.City`). A list or array member is compared by position at `Member[i]`, each element by value or by its public properties (`Items[0].Name`). A multi-dimensional array member is compared element by element at `Member[i,j]` (`Grid[0,1]`); when its dimensions change it is one `Modified` entry for the member. A dictionary (any `IDictionary` that is not also an `IList`) is compared by key at `Member[key]` as `Modified`, `Added` or `Removed`; keys match by `Equals` and are formatted with `CultureInfo.InvariantCulture`; an entry value is compared as a member is (`ByKey[k].Name`, `Groups[k][0]`, `Nested[k][x]`).
 
 A pair of objects (the value before and the value after) already being compared the same way (by properties, by position or by key) higher up the same path is skipped; the same pair under two sibling members is reported under both.
 
