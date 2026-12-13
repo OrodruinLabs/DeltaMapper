@@ -58,7 +58,7 @@ public class MapperGeneratorFlatTests
 
         result.GeneratedTrees
             .Select(t => Path.GetFileName(t.FilePath))
-            .Should().Contain("UserProfile.User_To_UserDto.g.cs");
+            .Should().Contain("MyApp.UserProfile-MyApp.User-MyApp.UserDto.g.cs");
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public class MapperGeneratorFlatTests
         var result = GeneratorTestHelper.RunGenerator(FlatPocoSource);
 
         var mapTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile.User_To_UserDto.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.UserProfile-MyApp.User-MyApp.UserDto.g.cs"));
 
         mapTree.Should().NotBeNull("the map file must be generated");
 
@@ -84,7 +84,7 @@ public class MapperGeneratorFlatTests
         var result = GeneratorTestHelper.RunGenerator(FlatPocoSource);
 
         var mapTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile.User_To_UserDto.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.UserProfile-MyApp.User-MyApp.UserDto.g.cs"));
 
         mapTree.Should().NotBeNull();
 
@@ -98,7 +98,7 @@ public class MapperGeneratorFlatTests
         var result = GeneratorTestHelper.RunGenerator(FlatPocoSource);
 
         var mapTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile.User_To_UserDto.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.UserProfile-MyApp.User-MyApp.UserDto.g.cs"));
 
         mapTree.Should().NotBeNull();
 
@@ -148,7 +148,7 @@ public class MapperGeneratorFlatTests
         var result = GeneratorTestHelper.RunGenerator(source);
 
         var mapTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("TypeMismatchProfile.Src_To_Dst.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.TypeMismatchProfile-MyApp.Src-MyApp.Dst.g.cs"));
 
         mapTree.Should().NotBeNull();
 
@@ -183,8 +183,8 @@ public class MapperGeneratorFlatTests
 
         result.GeneratedTrees
             .Select(t => Path.GetFileName(t.FilePath))
-            .Should().Contain("MultiProfile.A_To_B.g.cs")
-            .And.Contain("MultiProfile.A_To_C.g.cs");
+            .Should().Contain("MyApp.MultiProfile-MyApp.A-MyApp.B.g.cs")
+            .And.Contain("MyApp.MultiProfile-MyApp.A-MyApp.C.g.cs");
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public class MapperGeneratorFlatTests
         var result = GeneratorTestHelper.RunGenerator(source);
 
         var mapTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("NoMatchProfile.Left_To_Right.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.NoMatchProfile-MyApp.Left-MyApp.Right.g.cs"));
 
         // File is still emitted but has empty assignment body
         mapTree.Should().NotBeNull("generator always emits the partial class file");
@@ -220,7 +220,7 @@ public class MapperGeneratorFlatTests
         var result = GeneratorTestHelper.RunGenerator(FlatPocoSource);
 
         var factoryTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile.User_To_UserDto.Factory.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.UserProfile-MyApp.User-MyApp.UserDto-Factory.g.cs"));
 
         factoryTree.Should().NotBeNull("factory file must be generated");
 
@@ -240,7 +240,7 @@ public class MapperGeneratorFlatTests
         var result = GeneratorTestHelper.RunGenerator(FlatPocoSource);
 
         var factoryTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile.User_To_UserDto.Factory.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.UserProfile-MyApp.User-MyApp.UserDto-Factory.g.cs"));
 
         factoryTree.Should().NotBeNull();
 
@@ -284,7 +284,7 @@ public class MapperGeneratorFlatTests
         var (result, outputCompilation) = GeneratorTestHelper.RunGeneratorWithCompilation(source);
 
         var mapTree = result.GeneratedTrees
-            .Single(t => t.FilePath.EndsWith("PersonProfile.IPerson_To_PersonDto.g.cs"));
+            .Single(t => t.FilePath.EndsWith("MyApp.PersonProfile-MyApp.IPerson-MyApp.PersonDto.g.cs"));
         var sourceText = mapTree.ToString();
         sourceText.Should().Contain("src.Id", "Id is declared on the base interface IEntity, an own member of IPerson");
         sourceText.Should().Contain("src.Name");

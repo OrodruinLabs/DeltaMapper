@@ -71,7 +71,7 @@ public class NestedMappingDiagnosticTests
             .And.Contain(m => m.Contains("'Address'"))
             .And.Contain(m => m.Contains("'Items'"))
             .And.Contain(m => m.Contains("'Parts'"));
-        result.GeneratedTrees.Single(t => t.FilePath.EndsWith("Order.OrderSource_To_OrderDest.g.cs"))
+        result.GeneratedTrees.Single(t => t.FilePath.EndsWith("MyApp.Order-MyApp.OrderSource-MyApp.OrderDest.g.cs"))
             .ToString().Should().NotContain("dst.Address").And.NotContain("dst.Items");
     }
 

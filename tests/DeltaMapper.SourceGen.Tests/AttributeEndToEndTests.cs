@@ -60,7 +60,7 @@ public class AttributeEndToEndTests
         var result = GeneratorTestHelper.RunGenerator(CombinedSource);
 
         var factoryFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("CombinedProfile.Source_To_Dest.Factory.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.CombinedProfile-MyApp.Source-MyApp.Dest-Factory.g.cs"));
 
         factoryFile.Should().NotBeNull("the factory method file must be generated");
 
@@ -130,7 +130,7 @@ public class AttributeEndToEndTests
         var result = GeneratorTestHelper.RunGenerator(MultiPairSource);
 
         var alphaFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("MultiPairProfile.Alpha_To_AlphaDto.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.MultiPairProfile-MyApp.Alpha-MyApp.AlphaDto.g.cs"));
 
         alphaFile.Should().NotBeNull("Alpha_To_AlphaDto file must be generated");
         var alphaText = alphaFile!.GetText().ToString();
@@ -147,7 +147,7 @@ public class AttributeEndToEndTests
         var result = GeneratorTestHelper.RunGenerator(MultiPairSource);
 
         var betaFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("MultiPairProfile.Beta_To_BetaDto.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.MultiPairProfile-MyApp.Beta-MyApp.BetaDto.g.cs"));
 
         betaFile.Should().NotBeNull("Beta_To_BetaDto file must be generated");
         var betaText = betaFile!.GetText().ToString();
@@ -216,7 +216,7 @@ public class AttributeEndToEndTests
         var result = GeneratorTestHelper.RunGenerator(NullSubstituteMultiPairSource);
 
         var orderAFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderProfile.OrderA_To_OrderADto.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.OrderProfile-MyApp.OrderA-MyApp.OrderADto.g.cs"));
 
         orderAFile.Should().NotBeNull("OrderA_To_OrderADto must be generated");
         var aText = orderAFile!.GetText().ToString();
@@ -224,7 +224,7 @@ public class AttributeEndToEndTests
             "NullSubstitute targeting OrderA->OrderADto must apply to Remark in that pair");
 
         var orderBFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderProfile.OrderB_To_OrderBDto.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.OrderProfile-MyApp.OrderB-MyApp.OrderBDto.g.cs"));
 
         orderBFile.Should().NotBeNull("OrderB_To_OrderBDto must be generated");
         var bText = orderBFile!.GetText().ToString();
@@ -268,7 +268,7 @@ public class AttributeEndToEndTests
         var result = GeneratorTestHelper.RunGenerator(source);
 
         var mapFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("EmployeeProfile.Employee_To_EmployeeDto.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.EmployeeProfile-MyApp.Employee-MyApp.EmployeeDto.g.cs"));
 
         mapFile.Should().NotBeNull();
         var text = mapFile!.GetText().ToString();
@@ -310,7 +310,7 @@ public class AttributeEndToEndTests
         var result = GeneratorTestHelper.RunGenerator(source);
 
         var mapFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("ConfigProfile.Config_To_ConfigDto.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.ConfigProfile-MyApp.Config-MyApp.ConfigDto.g.cs"));
 
         mapFile.Should().NotBeNull();
         var text = mapFile!.GetText().ToString();
@@ -357,7 +357,7 @@ public class AttributeEndToEndTests
         var result = GeneratorTestHelper.RunGenerator(source);
 
         var mapFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("PayloadProfile.Payload_To_PayloadDto.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.PayloadProfile-MyApp.Payload-MyApp.PayloadDto.g.cs"));
 
         mapFile.Should().NotBeNull();
         var text = mapFile!.GetText().ToString();
@@ -443,7 +443,7 @@ public class AttributeEndToEndTests
         var result = GeneratorTestHelper.RunGenerator(source);
 
         var mapFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("InvoiceProfile.Invoice_To_InvoiceDto.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.InvoiceProfile-MyApp.Invoice-MyApp.InvoiceDto.g.cs"));
 
         mapFile.Should().NotBeNull();
         var text = mapFile!.GetText().ToString();
@@ -526,7 +526,7 @@ public class AttributeEndToEndTests
         var result = GeneratorTestHelper.RunGenerator(source);
 
         var mapFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("ReportProfile.Report_To_ReportDto.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.ReportProfile-MyApp.Report-MyApp.ReportDto.g.cs"));
 
         mapFile.Should().NotBeNull();
         var text = mapFile!.GetText().ToString();
@@ -593,7 +593,7 @@ public class AttributeEndToEndTests
 
         // Verify all three attribute behaviors are present
         var mapFile = runResult.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("RegressionProfile.Src_To_Dst.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("Regression.RegressionProfile-Regression.Src-Regression.Dst.g.cs"));
 
         mapFile.Should().NotBeNull("the map method file must be generated");
         var text = mapFile!.GetText().ToString();

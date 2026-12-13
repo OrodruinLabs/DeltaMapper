@@ -94,7 +94,7 @@ using System.Linq;
 {indent}        {initLines}
 {indent}    }};
 
-{BuildPublicMapMethod(indent, publicName, methodName, src, dst)}
+{BuildPublicMapMethod(indent, publicName, methodName, src, dst, srcFullName, dstFullName)}
 {indent}}}{nsClose}
 ";
             }
@@ -113,7 +113,7 @@ using System.Linq;
 {indent}        return dst;
 {indent}    }}
 
-{BuildPublicMapMethod(indent, publicName, methodName, src, dst)}
+{BuildPublicMapMethod(indent, publicName, methodName, src, dst, srcFullName, dstFullName)}
 {indent}}}{nsClose}
 ";
         }
@@ -125,10 +125,10 @@ using System.Linq;
             string publicName,
             string methodName,
             INamedTypeSymbol src,
-            INamedTypeSymbol dst)
+            INamedTypeSymbol dst,
+            string srcFullName,
+            string dstFullName)
         {
-            var srcFullName = src.ToDisplayString();
-            var dstFullName = dst.ToDisplayString();
             return $@"{indent}    /// <summary>Maps <see cref=""{src.GetDocumentationCommentId()}""/> to <see cref=""{dst.GetDocumentationCommentId()}""/> by direct assignment, without <c>IMapper</c> dispatch.</summary>
 {indent}    public static {dstFullName} {publicName}({srcFullName} src)
 {indent}    {{
@@ -229,12 +229,6 @@ using System.Linq;
         }
 
 
-        /// <summary>Returns the hint name for the factory method file.</summary>
-        public static string BuildFactoryFileName(INamedTypeSymbol profileClass, INamedTypeSymbol src, INamedTypeSymbol dst)
-        {
-            return $"{profileClass.Name}.{PairNames.For(src, dst)}.Factory.g.cs";
-        }
-
         /// <summary>Emits the [ModuleInitializer] file that registers a profile class's maps.</summary>
         /// <remarks>One file per profile class; one Register call per (src, dst) pair.</remarks>
         public static string EmitModuleInitializer(
@@ -280,17 +274,6 @@ using System.Linq;
 {indent}    }}
 {indent}}}{nsClose}
 ";
-        }
-
-        /// <summary>Returns the hint name for the ModuleInitializer file.</summary>
-        public static string BuildModuleInitializerFileName(INamedTypeSymbol profileClass)
-        {
-            return $"{profileClass.Name}.ModuleInit.g.cs";
-        }
-
-        public static string BuildFileName(INamedTypeSymbol profileClass, INamedTypeSymbol src, INamedTypeSymbol dst)
-        {
-            return $"{profileClass.Name}.{PairNames.For(src, dst)}.g.cs";
         }
 
         // ── assignment building ──────────────────────────────────────────────

@@ -55,7 +55,7 @@ public class MapperGeneratorAdvancedTests
         var result = GeneratorTestHelper.RunGenerator(NestedTypeSource);
 
         var mapTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("OrderProfile.Order_To_OrderDto.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.OrderProfile-MyApp.Order-MyApp.OrderDto.g.cs"));
 
         mapTree.Should().NotBeNull("Order_To_OrderDto file must be generated");
 
@@ -72,7 +72,7 @@ public class MapperGeneratorAdvancedTests
         var result = GeneratorTestHelper.RunGenerator(NestedTypeSource);
 
         var mapTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("OrderProfile.Order_To_OrderDto.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.OrderProfile-MyApp.Order-MyApp.OrderDto.g.cs"));
 
         mapTree.Should().NotBeNull();
         var sourceText = mapTree!.ToString();
@@ -116,7 +116,7 @@ public class MapperGeneratorAdvancedTests
 
         var (result, outputCompilation) = GeneratorTestHelper.RunGeneratorWithCompilation(source);
 
-        var mapTree = result.GeneratedTrees.Single(t => t.FilePath.EndsWith("WalletProfile.Wallet_To_WalletDto.g.cs"));
+        var mapTree = result.GeneratedTrees.Single(t => t.FilePath.EndsWith("MyApp.WalletProfile-MyApp.Wallet-MyApp.WalletDto.g.cs"));
         mapTree.ToString().Should().Contain("if (src.Price is not null)",
             "the nested struct is assigned only when the class source is not null");
         outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Should().BeEmpty();
@@ -146,7 +146,7 @@ public class MapperGeneratorAdvancedTests
         var result = GeneratorTestHelper.RunGenerator(source);
 
         var mapTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("OrderOnlyProfile.Order_To_OrderDto.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.OrderOnlyProfile-MyApp.Order-MyApp.OrderDto.g.cs"));
 
         mapTree.Should().NotBeNull();
         var sourceText = mapTree!.ToString();
@@ -195,7 +195,7 @@ public class MapperGeneratorAdvancedTests
         var result = GeneratorTestHelper.RunGenerator(ListCollectionSource);
 
         var mapTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("CartProfile.Cart_To_CartDto.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.CartProfile-MyApp.Cart-MyApp.CartDto.g.cs"));
 
         mapTree.Should().NotBeNull("Cart_To_CartDto file must be generated");
 
@@ -239,7 +239,7 @@ public class MapperGeneratorAdvancedTests
         var result = GeneratorTestHelper.RunGenerator(source);
 
         var mapTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("PrimitiveListProfile.Src_To_Dst.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.PrimitiveListProfile-MyApp.Src-MyApp.Dst.g.cs"));
 
         mapTree.Should().NotBeNull();
         var sourceText = mapTree!.ToString();
@@ -286,7 +286,7 @@ public class MapperGeneratorAdvancedTests
         var result = GeneratorTestHelper.RunGenerator(ArrayCollectionSource);
 
         var mapTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("DocumentProfile.Document_To_DocumentDto.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.DocumentProfile-MyApp.Document-MyApp.DocumentDto.g.cs"));
 
         mapTree.Should().NotBeNull("Document_To_DocumentDto file must be generated");
 
@@ -329,7 +329,7 @@ public class MapperGeneratorAdvancedTests
         var result = GeneratorTestHelper.RunGenerator(source);
 
         var mapTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("PrimitiveArrayProfile.Src_To_Dst.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.PrimitiveArrayProfile-MyApp.Src-MyApp.Dst.g.cs"));
 
         mapTree.Should().NotBeNull();
         var sourceText = mapTree!.ToString();
@@ -379,7 +379,7 @@ public class MapperGeneratorAdvancedTests
         var result = GeneratorTestHelper.RunGenerator(source);
 
         var mapTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("UserIgnoreProfile.UserSrc_To_UserDst.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.UserIgnoreProfile-MyApp.UserSrc-MyApp.UserDst.g.cs"));
 
         mapTree.Should().NotBeNull("UserSrc_To_UserDst file must be generated");
 
@@ -446,7 +446,7 @@ public class MapperGeneratorAdvancedTests
         var result = GeneratorTestHelper.RunGenerator(source);
 
         var mapTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("AltIgnoreProfile.Src_To_Dst.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MyApp.AltIgnoreProfile-MyApp.Src-MyApp.Dst.g.cs"));
 
         mapTree.Should().NotBeNull();
         var sourceText = mapTree!.ToString();

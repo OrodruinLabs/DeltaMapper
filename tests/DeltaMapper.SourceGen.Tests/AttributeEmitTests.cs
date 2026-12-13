@@ -40,7 +40,7 @@ public class AttributeEmitTests
         var result = GeneratorTestHelper.RunGenerator(IgnoreMemberSource);
 
         var mapFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderProfile.Order_To_OrderDto.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.OrderProfile-MyApp.Order-MyApp.OrderDto.g.cs"));
 
         mapFile.Should().NotBeNull("the map method file must be generated");
 
@@ -56,7 +56,7 @@ public class AttributeEmitTests
         var result = GeneratorTestHelper.RunGenerator(IgnoreMemberSource);
 
         var factoryFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("OrderProfile.Order_To_OrderDto.Factory.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.OrderProfile-MyApp.Order-MyApp.OrderDto-Factory.g.cs"));
 
         factoryFile.Should().NotBeNull("the factory method file must be generated");
 
@@ -93,7 +93,7 @@ public class AttributeEmitTests
         var result = GeneratorTestHelper.RunGenerator(NullSubstituteStringSource);
 
         var mapFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("ProductProfile.Product_To_ProductDto.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.ProductProfile-MyApp.Product-MyApp.ProductDto.g.cs"));
 
         mapFile.Should().NotBeNull("the map method file must be generated");
 
@@ -108,7 +108,7 @@ public class AttributeEmitTests
         var result = GeneratorTestHelper.RunGenerator(NullSubstituteStringSource);
 
         var factoryFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("ProductProfile.Product_To_ProductDto.Factory.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.ProductProfile-MyApp.Product-MyApp.ProductDto-Factory.g.cs"));
 
         factoryFile.Should().NotBeNull("the factory method file must be generated");
 
@@ -144,7 +144,7 @@ public class AttributeEmitTests
         var result = GeneratorTestHelper.RunGenerator(NullSubstituteIntSource);
 
         var mapFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("ItemProfile.Item_To_ItemDto.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.ItemProfile-MyApp.Item-MyApp.ItemDto.g.cs"));
 
         mapFile.Should().NotBeNull();
 
@@ -184,7 +184,7 @@ public class AttributeEmitTests
         var result = GeneratorTestHelper.RunGenerator(MapMemberSource);
 
         var mapFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("CustomerProfile.Customer_To_CustomerDto.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.CustomerProfile-MyApp.Customer-MyApp.CustomerDto.g.cs"));
 
         mapFile.Should().NotBeNull("the map method file must be generated");
 
@@ -201,7 +201,7 @@ public class AttributeEmitTests
         var result = GeneratorTestHelper.RunGenerator(MapMemberSource);
 
         var factoryFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("CustomerProfile.Customer_To_CustomerDto.Factory.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.CustomerProfile-MyApp.Customer-MyApp.CustomerDto-Factory.g.cs"));
 
         factoryFile.Should().NotBeNull("the factory method file must be generated");
 
@@ -249,7 +249,7 @@ public class AttributeEmitTests
         var result = GeneratorTestHelper.RunGenerator(CombinedSource);
 
         var mapFile = result.GeneratedTrees
-            .FirstOrDefault(t => t.FilePath.Contains("CombinedProfile.Source_To_Dest.g.cs"));
+            .FirstOrDefault(t => t.FilePath.Contains("MyApp.CombinedProfile-MyApp.Source-MyApp.Dest.g.cs"));
 
         mapFile.Should().NotBeNull();
 

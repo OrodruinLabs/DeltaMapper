@@ -36,7 +36,7 @@ public class ModuleInitializerEmitTests
 
         result.GeneratedTrees
             .Select(t => Path.GetFileName(t.FilePath))
-            .Should().Contain("UserProfile.ModuleInit.g.cs",
+            .Should().Contain("MyApp.UserProfile-ModuleInit.g.cs",
                 "the generator must emit a ModuleInitializer file for each profile class");
     }
 
@@ -46,7 +46,7 @@ public class ModuleInitializerEmitTests
         var result = GeneratorTestHelper.RunGenerator(FlatPocoSource);
 
         var initTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile.ModuleInit.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile-ModuleInit.g.cs"));
 
         initTree.Should().NotBeNull("the ModuleInitializer file must be generated");
 
@@ -61,7 +61,7 @@ public class ModuleInitializerEmitTests
         var result = GeneratorTestHelper.RunGenerator(FlatPocoSource);
 
         var initTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile.ModuleInit.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile-ModuleInit.g.cs"));
 
         initTree.Should().NotBeNull();
 
@@ -76,7 +76,7 @@ public class ModuleInitializerEmitTests
         var result = GeneratorTestHelper.RunGenerator(FlatPocoSource);
 
         var initTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile.ModuleInit.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile-ModuleInit.g.cs"));
 
         initTree.Should().NotBeNull();
 
@@ -91,7 +91,7 @@ public class ModuleInitializerEmitTests
         var result = GeneratorTestHelper.RunGenerator(FlatPocoSource);
 
         var initTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile.ModuleInit.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile-ModuleInit.g.cs"));
 
         initTree.Should().NotBeNull();
 
@@ -106,7 +106,7 @@ public class ModuleInitializerEmitTests
         var result = GeneratorTestHelper.RunGenerator(FlatPocoSource);
 
         var initTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile.ModuleInit.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("UserProfile-ModuleInit.g.cs"));
 
         initTree.Should().NotBeNull();
 
@@ -138,7 +138,7 @@ public class ModuleInitializerEmitTests
         var result = GeneratorTestHelper.RunGenerator(source);
 
         var initTree = result.GeneratedTrees
-            .SingleOrDefault(t => t.FilePath.EndsWith("MultiProfile.ModuleInit.g.cs"));
+            .SingleOrDefault(t => t.FilePath.EndsWith("MultiProfile-ModuleInit.g.cs"));
 
         initTree.Should().NotBeNull("one ModuleInitializer file must be emitted for MultiProfile");
 

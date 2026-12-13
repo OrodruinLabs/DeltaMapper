@@ -164,17 +164,17 @@ namespace DeltaMapper.SourceGen
             foreach (var (src, dst) in pairs)
             {
                 var source = EmitHelper.EmitMapMethod(info.ProfileClass, properties, src, dst, pairs, info.Config);
-                var hintName = EmitHelper.BuildFileName(info.ProfileClass, src, dst);
+                var hintName = HintNames.Map(info.ProfileClass, src, dst);
                 context.AddSource(hintName, source);
 
                 var factorySource = EmitHelper.EmitFactoryMethod(info.ProfileClass, properties, src, dst, pairs, info.Config);
-                var factoryHintName = EmitHelper.BuildFactoryFileName(info.ProfileClass, src, dst);
+                var factoryHintName = HintNames.Factory(info.ProfileClass, src, dst);
                 context.AddSource(factoryHintName, factorySource);
             }
 
             // Emit one ModuleInitializer file per profile class (covers all pairs)
             var initSource = EmitHelper.EmitModuleInitializer(info.ProfileClass, pairs);
-            var initHintName = EmitHelper.BuildModuleInitializerFileName(info.ProfileClass);
+            var initHintName = HintNames.ModuleInitializer(info.ProfileClass);
             context.AddSource(initHintName, initSource);
         }
     }
