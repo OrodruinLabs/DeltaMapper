@@ -17,6 +17,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A generated map gives the `[NullSubstitute]` value for a null source member whose type differs from its destination's only by nullability (`int?` into `int`, `bool?` into `bool`, a nullable enum into its enum), as `Map` does.
 - The generated factory (`Map<Source>To<Destination>`, and `Mapper.Map<TSource, TDestination>` without middleware) fills the `init`-only members of a destination that has an accessible parameterless constructor, through an object initializer (`new Dto { Id = src.Id }`). Nested destinations and collection elements are built by their factories, so their `init`-only members are filled too.
+- `Map` of a null source member into a non-nullable value member whose `NullSubstitute` value is null gives `default`.
 
 ---
 

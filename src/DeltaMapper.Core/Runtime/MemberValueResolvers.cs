@@ -55,7 +55,7 @@ internal static class MemberValueResolvers
 
             case MemberMapKind.NullSubstitute:
             {
-                var substitute = member.Configuration!.NullSubstituteValue;
+                var substitute = member.Configuration!.NullSubstituteValue ?? DefaultForNull(member.Type);
                 if (member.Source == null)
                     return (_, _) => substitute;
                 var read = BuildReader(member.SourceTypeRoot(), member.Source);
@@ -164,7 +164,7 @@ internal static class MemberValueResolvers
             {
                 // Convert.ChangeType doesn't support Nullable<T>, so unwrap to underlying type
                 var targetType = Nullable.GetUnderlyingType(memberType) ?? memberType;
-                var defaultValue = Activator.CreateInstance(memberType);
+                var defaultValue = DefaultForNull(memberType);
                 return (src, _) =>
                 {
                     var value = read(src);
@@ -187,7 +187,7 @@ internal static class MemberValueResolvers
 
             case ConversionKind.NullableToValue:
             {
-                var defaultValue = Activator.CreateInstance(memberType);
+                var defaultValue = DefaultForNull(memberType);
                 return (src, _) => read(src) ?? defaultValue;
             }
 
@@ -230,6 +230,10 @@ internal static class MemberValueResolvers
                 return (src, _) => read(src);
         }
     }
+
+    /// <summary>The default of a non-nullable value type: what a null becomes there; null for any other type.</summary>
+    private static object? DefaultForNull(Type type) =>
+        IsNonNullableValueType(type) ? Activator.CreateInstance(type) : null;
 
     private static Type SourceTypeRoot(this MemberPlan member) => member.Source!.Properties[0].DeclaringType!;
 
