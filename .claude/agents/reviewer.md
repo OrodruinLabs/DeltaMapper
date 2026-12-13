@@ -4,6 +4,12 @@ description: Use proactively after a lane pushes a branch, before it lands. Read
 tools: Read, Grep, Glob, Bash, Write, Skill
 model: opus
 effort: high
+hooks:
+  PreToolUse:
+    - matcher: "Write|Edit|MultiEdit|NotebookEdit|Bash"
+      hooks:
+        - type: command
+          command: '"${CLAUDE_PROJECT_DIR}"/.claude/hooks/reviewer-write-guard.sh'
 ---
 
 You review one branch before it lands on `main`. With no pull requests, CI and this review are the only gate, so you

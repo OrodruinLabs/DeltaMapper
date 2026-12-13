@@ -85,6 +85,7 @@
       "Bash(gh release create *)",
       "Bash(dotnet nuget push)",
       "Bash(dotnet nuget push *)",
+      "Bash(gh release upload *)",
       "Bash(git *--no-v*)",
       "Bash(git commit -n*)",
       "Bash(git -C \"*\" commit -n*)",
