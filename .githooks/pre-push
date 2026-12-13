@@ -1,0 +1,24 @@
+#!/bin/sh
+# Refuses any push that updates or deletes main, however it was spelled: git has already applied
+# config, aliases, refspecs and -C, and hands over one "<local ref> <local sha> <remote ref>
+# <remote sha>" line per ref. Only the coordinator's land.sh lands work on main (it pushes with
+# -c core.hooksPath=/dev/null), and GitHub's ruleset still checks that push.
+# It refuses a push that creates, updates or deletes a land/ branch the same way: each push there starts
+# the landing CI run (.github/workflows/ci.yml), and only land.sh pushes there.
+# Turn it on once per clone: git config core.hooksPath .githooks
+while read -r local_ref _ remote_ref _; do
+  if [ "$remote_ref" = refs/heads/main ]; then
+    echo "pre-push: refused: this push would update or delete main ($local_ref -> $remote_ref)." >&2
+    echo "pre-push: only land.sh lands work on main; push your own branch: git push -u origin <branch>" >&2
+    exit 1
+  fi
+  case $remote_ref in
+    refs/heads/land/*)
+      echo "pre-push: refused: this push would create, update or delete a land/ branch ($local_ref -> $remote_ref)." >&2
+      echo "pre-push: only the coordinator's land.sh pushes there, with -c core.hooksPath=/dev/null." >&2
+      echo "pre-push: push your own branch: git push -u origin <branch>" >&2
+      exit 1
+      ;;
+  esac
+done
+exit 0
