@@ -1,9 +1,6 @@
 namespace DeltaMapper;
 
-/// <summary>
-/// A registered map, as resolved at configuration build: how the destination is built and how each
-/// of its members is bound. Returned by <see cref="MapperConfiguration.GetTypeMaps"/>; read-only.
-/// </summary>
+/// <summary>A registered map as resolved at build; returned by <see cref="MapperConfiguration.GetTypeMaps"/>.</summary>
 public sealed class TypeMapInfo
 {
     internal TypeMapInfo(
@@ -32,25 +29,18 @@ public sealed class TypeMapInfo
     /// <summary>The map's destination type.</summary>
     public Type DestinationType { get; }
 
-    /// <summary>Which members <see cref="MapperConfiguration.AssertConfigurationIsValid"/> checks for this map.</summary>
+    /// <summary>Which members <see cref="MapperConfiguration.AssertConfigurationIsValid"/> checks.</summary>
     public MemberList MemberValidation { get; }
 
     /// <summary>True when the destination is built through a constructor with parameters.</summary>
     public bool UsesConstructor { get; }
 
-    /// <summary>
-    /// False when BeforeMap, AfterMap, ConstructUsing or a member Condition is set, which a projection
-    /// cannot express. True does not guarantee the projection builds: a member may still need a
-    /// conversion a query cannot run (see <see cref="MapperConfiguration.GetProjection(Type, Type)"/>).
-    /// </summary>
+    /// <summary>False when BeforeMap, AfterMap, ConstructUsing or a Condition is set (not projectable).</summary>
+    /// <remarks>True can still fail to build: <see cref="MapperConfiguration.GetProjection(Type, Type)"/>.</remarks>
     public bool IsProjectable { get; }
 
-    /// <summary>
-    /// True when BeforeMap, AfterMap or ConstructUsing is set. That code can write any destination member
-    /// from any source member without showing in <see cref="MemberMapInfo.SourcePaths"/>, so a member of such a
-    /// map may be filled from a source member its entry does not list, whatever its
-    /// <see cref="MemberMapInfo.Kind"/>.
-    /// </summary>
+    /// <summary>True when BeforeMap, AfterMap or ConstructUsing is set.</summary>
+    /// <remarks>That code can fill any member without showing in <see cref="MemberMapInfo.SourcePaths"/>.</remarks>
     public bool RunsCustomCode { get; }
 
     /// <summary>Names of the source members given to IncludeMembers, in precedence order.</summary>

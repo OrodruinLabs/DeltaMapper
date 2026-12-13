@@ -7,11 +7,7 @@ namespace DeltaMapper.Runtime;
 /// <summary>Materializes mapped collections and dictionaries for the compiled member resolvers.</summary>
 internal static class CollectionMaterializer
 {
-    /// <summary>
-    /// Maps a source collection to a destination collection, applying element-level mapping
-    /// when source and destination element types differ.
-    /// Returns null when sourceCollection is null.
-    /// </summary>
+    /// <summary>Maps a source collection to a destination collection; null in, null out.</summary>
     internal static object? MapCollection(
         object? sourceCollection,
         Type srcElementType,

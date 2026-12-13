@@ -4,16 +4,12 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DeltaMapper;
 
-/// <summary>
-/// Extension methods for registering DeltaMapper in the DI container.
-/// </summary>
+/// <summary>Extension methods for registering DeltaMapper in the DI container.</summary>
 public static class ServiceCollectionExtensions
 {
     extension(IServiceCollection services)
     {
-        /// <summary>
-        /// Registers DeltaMapper services: MapperConfiguration (singleton) and IMapper (singleton).
-        /// </summary>
+        /// <summary>Registers DeltaMapper services: MapperConfiguration (singleton) and IMapper (singleton).</summary>
         public IServiceCollection AddDeltaMapper(Action<MapperConfigurationBuilder> configure)
         {
             ArgumentNullException.ThrowIfNull(services);

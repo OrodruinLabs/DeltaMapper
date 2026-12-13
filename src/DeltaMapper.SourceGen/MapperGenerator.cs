@@ -6,10 +6,7 @@ using System.Collections.Generic;
 
 namespace DeltaMapper.SourceGen
 {
-    /// <summary>
-    /// Roslyn incremental source generator that emits compile-time mapping code
-    /// for profiles decorated with <c>[GenerateMap]</c>.
-    /// </summary>
+    /// <summary>Incremental source generator that emits mapping code for <c>[GenerateMap]</c> profiles.</summary>
     [Generator]
     public sealed class MapperGenerator : IIncrementalGenerator
     {
@@ -58,8 +55,7 @@ namespace DeltaMapper.SourceGen
             }
             if (!isPartial) return null;
 
-            // Extract [GenerateMap(typeof(Src), typeof(Dst))] attributes —
-            // capture raw AttributeData and the syntax location for diagnostics.
+            // Extract the [GenerateMap] attributes, keeping the raw AttributeData and syntax location for diagnostics.
             var rawAttributes = new List<(AttributeData Data, Location Location)>();
 
             foreach (var attr in classSymbol.GetAttributes())
@@ -120,7 +116,7 @@ namespace DeltaMapper.SourceGen
                 }
                 else if (attrFullName == MapMemberAttributeSource.AttributeName)
                 {
-                    // MapMemberAttribute(Type sourceType, Type destinationType, string destinationMember, string sourceMember)
+                    // MapMemberAttribute(sourceType, destinationType, destinationMember, sourceMember)
                     if (args.Length == 4
                         && args[0].Value is INamedTypeSymbol mapSrc
                         && args[1].Value is INamedTypeSymbol mapDst
@@ -137,9 +133,7 @@ namespace DeltaMapper.SourceGen
 
         private static void Execute(SourceProductionContext context, MappingInfo info)
         {
-            // Resolve types, report DM002 for unresolvable/error type arguments, and build
-            // the valid-pairs list.  Each valid pair carries its attribute location so
-            // DM001 can point back to the [GenerateMap] attribute site.
+            // Resolve types, report DM002 for unresolvable ones, and keep valid pairs with their attribute location.
             var validMappings = new List<(INamedTypeSymbol Src, INamedTypeSymbol Dst, Location Location)>();
 
             foreach (var (attr, location) in info.RawAttributes)
@@ -149,9 +143,7 @@ namespace DeltaMapper.SourceGen
                     validMappings.Add((pair.Value.Src, pair.Value.Dst, location));
             }
 
-            // Report DM001 for each valid (non-error) pair only.
-            // Invalid pairs already have DM002 reported by ResolveAndValidateTypes.
-            // DM003 and DM004 are reported for companion attribute issues.
+            // Report DM001 for valid pairs only (invalid ones already have DM002), plus DM003 and DM004 for companions.
             foreach (var (src, dst, location) in validMappings)
             {
                 MappingAnalyzer.ReportUnmappedProperties(context, src, dst, location, info.Config);

@@ -6,10 +6,7 @@ using DeltaMapper.Projection;
 
 namespace DeltaMapper.Runtime;
 
-/// <summary>
-/// Runtime mapper that executes compiled mapping delegates.
-/// Created via MapperConfiguration.CreateMapper().
-/// </summary>
+/// <summary>Runtime mapper that executes compiled mapping delegates; created by MapperConfiguration.</summary>
 public sealed class Mapper : IMapper
 {
     private static readonly object NoFactory = new();
@@ -143,8 +140,7 @@ public sealed class Mapper : IMapper
         foreach (var prop in props)
             before[prop.Name] = prop.GetValue(destination);
 
-        // Constructor-built types (records, init-only types, classes without a parameterless constructor)
-        // come back as a new instance; the diff compares the destination passed in with what Map returned.
+        // Constructor-built types come back as a new instance; the diff compares the destination with it.
         var result = Map<TSource, TDestination>(source, destination);
 
         var after = new Dictionary<string, object?>(props.Length);
@@ -202,8 +198,7 @@ public sealed class Mapper : IMapper
         if (dstType.IsArray && dstType.GetArrayRank() == 1)
             return true;
 
-        // Check if List<T> is assignable to the destination type
-        // This covers: List<T>, IEnumerable<T>, IReadOnlyList<T>, ICollection<T>, IList<T>
+        // Check List<T> is assignable to the destination: List<T>, IEnumerable<T>, IList<T> and so on.
         var listType = typeof(List<>).MakeGenericType(elementType);
         if (dstType.IsAssignableFrom(listType))
             return true;

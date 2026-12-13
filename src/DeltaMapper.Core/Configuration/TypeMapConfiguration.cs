@@ -1,8 +1,6 @@
 namespace DeltaMapper.Configuration;
 
-/// <summary>
-/// Stores all configuration for a single source-to-destination type pair.
-/// </summary>
+/// <summary>Stores all configuration for a single source-to-destination type pair.</summary>
 internal sealed class TypeMapConfiguration
 {
     public Type SourceType { get; init; } = null!;
@@ -16,8 +14,6 @@ internal sealed class TypeMapConfiguration
     /// <summary>Source members whose own members also feed destination members, in precedence order.</summary>
     public List<System.Reflection.PropertyInfo> IncludedMembers { get; } = [];
 
-    /// <summary>
-    /// Which members to validate for this type map. Defaults to Destination.
-    /// </summary>
+    /// <summary>Which members to validate for this type map. Defaults to Destination.</summary>
     public MemberList MemberValidation { get; set; } = MemberList.Destination;
 }

@@ -3,18 +3,14 @@ namespace DeltaMapper.EFCore;
 using Middleware;
 using Runtime;
 
-/// <summary>
-/// Middleware that detects EF Core Castle.Core proxy entities and skips all collection-typed
-/// properties during mapping to prevent lazy loading triggers. The proxy flag is scoped
-/// per source object, so nested non-proxy objects retain normal collection mapping.
-/// </summary>
+/// <summary>Skips collection properties of EF Core proxy entities during mapping, avoiding lazy loading.</summary>
+/// <remarks>The proxy flag is scoped to each source object; nested non-proxy objects map normally.</remarks>
 internal sealed class EFCoreProxyMiddleware : IMappingMiddleware
 {
     /// <inheritdoc />
     public object Map(object source, Type destType, MapperContext ctx, Func<object> next)
     {
-        // Set the proxy flag based on the current source object so that
-        // nested non-proxy objects correctly re-enable collection mapping.
+        // The flag follows the current source, so nested non-proxy objects map collections normally.
         var wasProxy = ctx.IsProxyMapping;
         ctx.IsProxyMapping = IsProxy(source);
         try
@@ -27,9 +23,7 @@ internal sealed class EFCoreProxyMiddleware : IMappingMiddleware
         }
     }
 
-    /// <summary>
-    /// Detects if the given object is an EF Core Castle.Core dynamic proxy.
-    /// </summary>
+    /// <summary>Detects if the given object is an EF Core Castle.Core dynamic proxy.</summary>
     private static bool IsProxy(object entity)
     {
         var type = entity.GetType();

@@ -2,19 +2,10 @@ using DeltaMapper.Projection;
 
 namespace DeltaMapper.EFCore;
 
-/// <summary>
-/// Extension methods for projecting IQueryable sources using DeltaMapper configuration.
-/// Translates mapping profiles into expression trees that database providers can convert to SQL.
-/// The projection itself is built by <see cref="MapperConfiguration.GetProjection{TSource, TDestination}"/>
-/// in the core package; these methods apply it.
-/// </summary>
+/// <summary>Projects IQueryable sources with the core projection, which database providers translate to SQL.</summary>
 public static class QueryableExtensions
 {
-    /// <summary>
-    /// Projects the queryable source to <typeparamref name="TDst"/> using the mapping
-    /// configuration. The projection is translated to an expression tree that database
-    /// providers can convert to SQL.
-    /// </summary>
+    /// <summary>Projects the queryable source to <typeparamref name="TDst"/> using the mapping configuration.</summary>
     public static IQueryable<TDst> ProjectTo<TSrc, TDst>(
         this IQueryable<TSrc> source, MapperConfiguration config)
     {
@@ -24,10 +15,7 @@ public static class QueryableExtensions
         return source.Select(config.GetProjection<TSrc, TDst>());
     }
 
-    /// <summary>
-    /// Projects the queryable source to <typeparamref name="TDst"/> by inferring the source
-    /// element type from the IQueryable. Convenience overload for common usage patterns.
-    /// </summary>
+    /// <summary>Projects the queryable source to <typeparamref name="TDst"/>, inferring the element type.</summary>
     public static IQueryable<TDst> ProjectTo<TDst>(
         this IQueryable source, MapperConfiguration config)
     {

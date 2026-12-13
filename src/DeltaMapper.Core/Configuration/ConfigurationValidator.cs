@@ -2,10 +2,7 @@ using DeltaMapper.Planning;
 
 namespace DeltaMapper.Configuration;
 
-/// <summary>
-/// Checks resolved member plans against each map's <see cref="MemberList"/> mode. Reads the same plans
-/// Map and ProjectTo use, so validation and execution cannot disagree. Builds no projections.
-/// </summary>
+/// <summary>Checks resolved member plans against each map's <see cref="MemberList"/>; builds no projections.</summary>
 internal static class ConfigurationValidator
 {
     /// <summary>Returns one line per error, in registration order; empty when every map is valid.</summary>
@@ -27,13 +24,8 @@ internal static class ConfigurationValidator
         return errors;
     }
 
-    /// <summary>
-    /// Errors that stop the configuration from building, for maps that use IncludeMembers, in every
-    /// <see cref="MemberList"/> mode: a member more than one source could fill, and a member configured by
-    /// more than one ForMember call. Either would let a value be chosen silently (an included body's over the
-    /// envelope's, or a dropped MapFrom), and neither shows in <c>GetTypeMaps()</c>, so they fail closed at
-    /// build instead of waiting for <c>AssertConfigurationIsValid()</c>.
-    /// </summary>
+    /// <summary>Errors that stop the build for IncludeMembers maps, in every <see cref="MemberList"/> mode.</summary>
+    /// <remarks>An ambiguous member or repeated ForMember calls would otherwise pick a value silently.</remarks>
     internal static IReadOnlyList<string> BuildErrors(IEnumerable<TypeMapPlan> plans)
     {
         var errors = new List<string>();
@@ -85,10 +77,7 @@ internal static class ConfigurationValidator
         }
     }
 
-    /// <summary>
-    /// The source's public readable properties, with each included member replaced by its own
-    /// properties: <c>Body</c> becomes <c>Body.First</c>, <c>Body.Last</c>, ...
-    /// </summary>
+    /// <summary>The source's readable properties, each included member replaced by its own properties.</summary>
     private static IEnumerable<string> RequiredPaths(TypeMapPlan plan)
     {
         var included = plan.IncludedMembers.Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
@@ -110,10 +99,7 @@ internal static class ConfigurationValidator
         return plan.Members.Where(m => m.IsMapped).SelectMany(m => m.GetSourcePaths()).ToList();
     }
 
-    /// <summary>
-    /// A required path is consumed by a path that equals it, reads below it (<c>Customer.Name</c>
-    /// consumes <c>Customer</c>), or reads all of it (<c>Body</c> consumes <c>Body.First</c>).
-    /// </summary>
+    /// <summary>A required path is consumed by an equal path, a path below it, or a path reading all of it.</summary>
     private static bool IsConsumed(string required, List<string> consumed)
         => consumed.Any(c => c.Equals(required, StringComparison.OrdinalIgnoreCase)
                              || c.StartsWith(required + ".", StringComparison.OrdinalIgnoreCase)
@@ -121,12 +107,8 @@ internal static class ConfigurationValidator
 
     // ── Collisions ──────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// A member matched by name from more than one place, at least one of them an included member:
-    /// precedence picks one, but the map is ambiguous to a reader, so it must be stated with ForMember.
-    /// A NullSubstitute member binds the same way, but its call cannot name a source, so it is stated with
-    /// MapFrom and the substitute written as <c>??</c>.
-    /// </summary>
+    /// <summary>A member matched by name from several places, one an included member, must use ForMember.</summary>
+    /// <remarks>A NullSubstitute member binds the same way, so state it with MapFrom and <c>??</c>.</remarks>
     private static void AddCollisionErrors(TypeMapPlan plan, List<string> errors)
     {
         foreach (var member in plan.Members)

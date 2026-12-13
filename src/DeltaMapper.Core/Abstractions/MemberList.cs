@@ -1,8 +1,6 @@
 namespace DeltaMapper;
 
-/// <summary>
-/// Controls which members AssertConfigurationIsValid() checks for a given type map.
-/// </summary>
+/// <summary>Controls which members AssertConfigurationIsValid() checks for a given type map.</summary>
 public enum MemberList
 {
     /// <summary>All destination members must be mapped (default).</summary>
@@ -14,9 +12,6 @@ public enum MemberList
     /// <summary>Skip validation for this map entirely.</summary>
     None,
 
-    /// <summary>
-    /// All destination members must be mapped and all source members consumed: the checks of
-    /// <see cref="Destination"/> and <see cref="Source"/> together.
-    /// </summary>
+    /// <summary>All destination members must be mapped and all source members consumed.</summary>
     Both
 }

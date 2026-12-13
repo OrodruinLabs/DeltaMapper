@@ -5,12 +5,8 @@ using static DeltaMapper.Planning.TypeInspection;
 
 namespace DeltaMapper.Projection;
 
-/// <summary>
-/// Builds the <c>Expression&lt;Func&lt;TSource, TDestination&gt;&gt;</c> projection for a type pair from its
-/// member plan. The result is a pure expression tree that LINQ providers translate (EF Core to SQL).
-/// A destination member with a source the projection cannot express makes the build throw. The one
-/// matched member left out is a self-referential navigation.
-/// </summary>
+/// <summary>Builds the projection expression for a type pair from its member plan.</summary>
+/// <remarks>A destination member whose source the projection cannot express makes the build throw.</remarks>
 internal static class ProjectionBuilder
 {
     private static readonly MethodInfo SelectMethod = typeof(Enumerable).GetMethods()
@@ -53,8 +49,7 @@ internal static class ProjectionBuilder
             }
             else if (CanUseInitializer(plan))
             {
-                // A type with a public parameterless constructor whose constructor-bound members all have
-                // public setters (init included) projects as new T { ... }: LINQ providers compose on every member.
+                // A type with a parameterless constructor and public setters projects as new T { ... }.
                 construction = Expression.New(plan.DestinationType);
                 foreach (var parameter in plan.ConstructorParameters)
                 {
@@ -164,11 +159,8 @@ internal static class ProjectionBuilder
             }
         }
 
-        /// <summary>
-        /// A member Map has no conversion for (or only a type converter, which a query cannot run), as 1.2.0 projected it:
-        /// a numeric or enum pair is cast, and a struct source with a registered map to a struct or class destination is
-        /// built as a nested object. Any other pair is refused.
-        /// </summary>
+        /// <summary>Unconvertible by Map: numeric and enum pairs are cast, structs with a map are nested.</summary>
+        /// <remarks>Any other pair is refused, as in 1.2.0.</remarks>
         private Expression? CastOrNestStruct(TypeMapPlan plan, MemberPlan member, Expression access)
         {
             var sourceType = member.SourceValueType!;
@@ -213,8 +205,7 @@ internal static class ProjectionBuilder
             var construction = ConstructPair(plan, member, pair, ConvertIfNeeded(access, sourceType));
             var typed = ConvertIfNeeded(construction, member.Type);
 
-            // A null source object gives a null destination object, as Map does. Neither a destination
-            // nor a source that cannot hold null needs the guard.
+            // A null source object gives a null destination, as Map does; a type that cannot hold null needs no guard.
             if (IsNonNullableValueType(member.Type) || IsNonNullableValueType(access.Type))
                 return typed;
             return Expression.Condition(
@@ -305,13 +296,11 @@ internal static class ProjectionBuilder
             if (sameValues && sourceNames.Length == destinationNames.Count)
                 return ConvertIfNeeded(access, member.Type);
 
-            // [Flags]: combined values have no single name, so a by-name chain cannot express them. ProjectTo
-            // falls back to the numeric conversion, as 1.2.0 did.
+            // [Flags] values have no single name, so ProjectTo falls back to the numeric conversion, as in 1.2.0.
             if (sourceEnum.IsDefined(typeof(FlagsAttribute), false) || destinationEnum.IsDefined(typeof(FlagsAttribute), false))
                 return ConvertIfNeeded(access, member.Type);
 
-            // A conditional chain over each distinct source value, mapped by the name Map would use. A source
-            // name the destination lacks stays on the default: null, or the undefined marker.
+            // A conditional chain over each source value, by the name Map uses; an unknown name stays default.
             var resultType = destinationNullable ? member.Type : destinationEnum;
             var value = access.Type == sourceEnum ? access : Expression.Property(access, "Value");
             Expression chain = destinationNullable
@@ -350,10 +339,7 @@ internal static class ProjectionBuilder
 
         private static decimal NumericValue(object value) => System.Convert.ToDecimal(value);
 
-        /// <summary>
-        /// A value that is not a member of <paramref name="enumType"/>: -1 when the underlying type is signed
-        /// and -1 is unused, else the highest unused value of the underlying type.
-        /// </summary>
+        /// <summary>A value outside <paramref name="enumType"/>: -1 when possible, else the highest unused.</summary>
         private static object UndefinedMarker(Type enumType)
         {
             var defined = Enum.GetValues(enumType).Cast<object>().Select(v => System.Convert.ToDecimal(v)).ToHashSet();
@@ -397,10 +383,7 @@ internal static class ProjectionBuilder
         private static string Name(Type? type) => type == null ? "?" : Nullable.GetUnderlyingType(type) is { } u ? u.Name + "?" : type.Name;
     }
 
-    /// <summary>
-    /// Rewrites all references to one parameter to use a different expression.
-    /// Used to rebind MapFrom lambda parameters to the projection's source.
-    /// </summary>
+    /// <summary>Rewrites references to one parameter to another expression.</summary>
     private sealed class ParameterRewriter(ParameterExpression oldParam, Expression newExpr) : ExpressionVisitor
     {
         protected override Expression VisitParameter(ParameterExpression node)

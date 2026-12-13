@@ -1,8 +1,6 @@
 namespace DeltaMapper;
 
-/// <summary>
-/// Describes the kind of change that occurred on a mapped property.
-/// </summary>
+/// <summary>Describes the kind of change that occurred on a mapped property.</summary>
 public enum ChangeKind
 {
     /// <summary>The property value differs between the before and after snapshots.</summary>

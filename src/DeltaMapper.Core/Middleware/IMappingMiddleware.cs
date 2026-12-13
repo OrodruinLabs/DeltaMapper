@@ -2,14 +2,10 @@ using DeltaMapper.Runtime;
 
 namespace DeltaMapper.Middleware;
 
-/// <summary>
-/// Defines a middleware component that can intercept and transform mapping operations.
-/// </summary>
+/// <summary>Defines a middleware component that can intercept and transform mapping operations.</summary>
 public interface IMappingMiddleware
 {
-    /// <summary>
-    /// Intercepts a mapping operation. Call next() to continue the pipeline.
-    /// </summary>
+    /// <summary>Intercepts a mapping operation. Call next() to continue the pipeline.</summary>
     /// <param name="source">The source object being mapped.</param>
     /// <param name="destType">The destination type.</param>
     /// <param name="ctx">The per-call mapping context.</param>

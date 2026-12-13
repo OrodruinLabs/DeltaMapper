@@ -2,9 +2,7 @@ using System.Linq.Expressions;
 
 namespace DeltaMapper.Projection;
 
-/// <summary>
-/// Applies a projection lambda to an <see cref="IQueryable"/> whose element type is known only at run time.
-/// </summary>
+/// <summary>Applies a projection lambda to an <see cref="IQueryable"/> with a runtime element type.</summary>
 internal static class QueryableProjection
 {
     internal static IQueryable Select(IQueryable source, LambdaExpression projection)

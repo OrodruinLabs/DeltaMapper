@@ -2,10 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace DeltaMapper.Runtime;
 
-/// <summary>
-/// Tracks per-call mapping state including circular reference detection.
-/// Created fresh for each top-level Map() call.
-/// </summary>
+/// <summary>Per-call mapping state, including circular reference detection; created for each top-level Map.</summary>
 public sealed class MapperContext
 {
     internal MapperConfiguration Config { get; }
@@ -14,38 +11,25 @@ public sealed class MapperContext
 
     internal MapperContext(MapperConfiguration config) => Config = config;
 
-    /// <summary>
-    /// When true, the current mapping source is an EF Core proxy entity.
-    /// Collection navigation properties should be skipped to prevent lazy loading.
-    /// </summary>
+    /// <summary>True when the mapping source is an EF Core proxy, so collection navigations are skipped.</summary>
     internal bool IsProxyMapping { get; set; }
 
-    /// <summary>
-    /// Attempts to retrieve a previously mapped destination for the given source object
-    /// and destination type. Uses reference equality for source identity comparison.
-    /// The destination type is included in the key so the same source object can be
-    /// mapped to multiple destination types without cache collisions.
-    /// </summary>
+    /// <summary>Retrieves a previously mapped destination, keyed by source identity and destination type.</summary>
+    /// <remarks>The destination type is in the key so one source can map to several destination types.</remarks>
     internal bool TryGetMapped(object source, Type destType, out object? mapped)
     {
         if (_visited is null) { mapped = null; return false; }
         return _visited.TryGetValue((source, destType), out mapped);
     }
 
-    /// <summary>
-    /// Registers a source-to-destination mapping for circular reference detection.
-    /// </summary>
+    /// <summary>Registers a source-to-destination mapping for circular reference detection.</summary>
     internal void Register(object source, Type destType, object dest)
     {
         _visited ??= new Dictionary<(object, Type), object>(SourceTypeKeyComparer.Instance);
         _visited[(source, destType)] = dest;
     }
 
-    /// <summary>
-    /// Marks a source object as being built into a constructor type. A constructor-built destination
-    /// exists only once its arguments are mapped, so a cycle that reaches the same source again
-    /// before then has no instance to share; it is reported instead of recursing without end.
-    /// </summary>
+    /// <summary>Marks a source as being built into a constructor type, so a cycle back to it is reported.</summary>
     internal void BeginConstruction(object source, Type destType)
     {
         _constructing ??= new HashSet<(object, Type)>(SourceTypeKeyComparer.Instance);
@@ -61,9 +45,7 @@ public sealed class MapperContext
     /// <summary>Ends <see cref="BeginConstruction"/> for the source object.</summary>
     internal void EndConstruction(object source, Type destType) => _constructing?.Remove((source, destType));
 
-    /// <summary>
-    /// Equality comparer for (object, Type) keys that uses reference equality for the source object.
-    /// </summary>
+    /// <summary>Equality comparer for (object, Type) keys that uses reference equality for the source object.</summary>
     private sealed class SourceTypeKeyComparer : IEqualityComparer<(object, Type)>
     {
         internal static readonly SourceTypeKeyComparer Instance = new();

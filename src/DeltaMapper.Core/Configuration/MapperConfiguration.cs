@@ -9,9 +9,7 @@ using DeltaMapper.Runtime;
 
 namespace DeltaMapper;
 
-/// <summary>
-/// Holds compiled mapping configuration. Created at startup, immutable after construction.
-/// </summary>
+/// <summary>Holds compiled mapping configuration. Created at startup, immutable after construction.</summary>
 public sealed class MapperConfiguration
 {
     private readonly FrozenDictionary<(Type, Type), CompiledMap> _registry;
@@ -37,10 +35,7 @@ public sealed class MapperConfiguration
         _typeMaps = new Lazy<IReadOnlyList<TypeMapInfo>>(BuildTypeMaps);
     }
 
-    /// <summary>
-    /// Internal parameterless constructor for creating an empty configuration.
-    /// Used by MapperContext tests and middleware pipeline tests.
-    /// </summary>
+    /// <summary>Creates an empty configuration.</summary>
     internal MapperConfiguration()
     {
         _registry = new Dictionary<(Type, Type), CompiledMap>().ToFrozenDictionary();
@@ -51,9 +46,7 @@ public sealed class MapperConfiguration
         _typeMaps = new Lazy<IReadOnlyList<TypeMapInfo>>(BuildTypeMaps);
     }
 
-    /// <summary>
-    /// Creates a MapperConfiguration by scanning profiles and compiling all mappings.
-    /// </summary>
+    /// <summary>Creates a MapperConfiguration by scanning profiles and compiling all mappings.</summary>
     public static MapperConfiguration Create(Action<MapperConfigurationBuilder> configure)
     {
         var builder = new MapperConfigurationBuilder();
@@ -61,9 +54,7 @@ public sealed class MapperConfiguration
         return builder.Build();
     }
 
-    /// <summary>
-    /// Creates an IMapper instance from this configuration.
-    /// </summary>
+    /// <summary>Creates an IMapper instance from this configuration.</summary>
     public IMapper CreateMapper() => new Mapper(this);
 
     internal bool HasMiddleware => _hasMiddleware;
@@ -88,8 +79,7 @@ public sealed class MapperConfiguration
         if (ctx.TryGetMapped(source, dstType, out var cached))
             return cached!;
 
-        // Compiled maps (with hooks/middleware) take precedence over source-generated delegates
-        // so that BeforeMap/AfterMap and other pipeline behaviours are honoured when explicitly configured.
+        // Compiled maps take precedence over source-generated delegates, so BeforeMap and AfterMap apply.
         if (_registry.TryGetValue((srcType, dstType), out var compiledMap))
             return compiledMap.Execute(source, existingDest, ctx);
 
@@ -108,32 +98,19 @@ public sealed class MapperConfiguration
 
     internal bool HasMap(Type srcType, Type dstType) => _registry.ContainsKey((srcType, dstType));
 
-    /// <summary>
-    /// Returns the resolved member plan for the given pair (the last registration wins), or null.
-    /// </summary>
+    /// <summary>Returns the resolved member plan for the given pair (the last registration wins), or null.</summary>
     internal TypeMapPlan? GetPlan(Type srcType, Type dstType)
     {
         _plans.TryGetValue((srcType, dstType), out var plan);
         return plan;
     }
 
-    /// <summary>
-    /// Returns the projection expression for a registered map, for use with
-    /// <see cref="Queryable.Select{TSource, TResult}(IQueryable{TSource}, Expression{Func{TSource, TResult}})"/>.
-    /// The expression is built once per type pair and cached; it is immutable and safe to share.
-    /// Throws <see cref="DeltaMapperException"/> when no map is registered, or when the map has a member
-    /// a projection cannot express (BeforeMap, AfterMap, ConstructUsing, Condition, a nested or element type
-    /// without a map, a dictionary that needs conversion, a type converter on a pair with no other conversion, or a
-    /// pair that is neither numeric, enum nor a struct with a map and has no conversion). A numeric or enum pair
-    /// that <c>Map</c> does not convert is cast, as in 1.2.0. A failed build is not cached.
-    /// </summary>
+    /// <summary>Returns the cached, immutable projection expression of a registered map; safe to share.</summary>
+    /// <remarks>Throws <see cref="DeltaMapperException"/> when the map is missing or a member cannot project.</remarks>
     public Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>()
         => (Expression<Func<TSource, TDestination>>)GetProjection(typeof(TSource), typeof(TDestination));
 
-    /// <summary>
-    /// Returns the projection expression for a registered map. The result is an
-    /// <c>Expression&lt;Func&lt;TSource, TDestination&gt;&gt;</c>; see <see cref="GetProjection{TSource, TDestination}"/>.
-    /// </summary>
+    /// <summary>Returns the projection expression of a registered map for the given types.</summary>
     public LambdaExpression GetProjection(Type sourceType, Type destinationType)
     {
         ArgumentNullException.ThrowIfNull(sourceType);
@@ -144,10 +121,8 @@ public sealed class MapperConfiguration
             this);
     }
 
-    /// <summary>
-    /// Every registered map, one per source and destination pair (reverse maps included), with how each
-    /// destination member is bound. Built once on first call; the same read-only list is returned after.
-    /// </summary>
+    /// <summary>Every registered map, reverse maps included, with how each destination member is bound.</summary>
+    /// <remarks>Built once on first call; the same read-only list is returned after.</remarks>
     public IReadOnlyList<TypeMapInfo> GetTypeMaps() => _typeMaps.Value;
 
     private IReadOnlyList<TypeMapInfo> BuildTypeMaps() => _planList.Select(ToInfo).ToArray();
@@ -157,9 +132,7 @@ public sealed class MapperConfiguration
         var configuration = plan.Configuration;
         var members = plan.Members.Select(m =>
         {
-            // A member no source value can reach is Unmapped: Map assigns it nothing (a constructor parameter
-            // gets its fallback) and validation reports it. Its SourcePaths still list the source member its name
-            // matched, which ProjectTo reads.
+            // A member no source value can reach is Unmapped: Map assigns it nothing and validation reports it.
             var kind = m.IsMapped ? m.Kind : MemberMapKind.Unmapped;
             return new MemberMapInfo(
                 m.Name,
@@ -188,16 +161,8 @@ public sealed class MapperConfiguration
             members);
     }
 
-    /// <summary>
-    /// Validates registered type maps according to each map's MemberList mode.
-    /// MemberList.Destination (default): all destination members must be mapped.
-    /// MemberList.Source: all source properties must be consumed; an included member counts by its own properties.
-    /// MemberList.Both: both checks.
-    /// MemberList.None: skip validation entirely.
-    /// Maps that use IncludeMembers are already checked when the configuration is built: a member more than one
-    /// source could fill, or a member configured by more than one ForMember call, stops the build.
-    /// Throws DeltaMapperException listing every error. Builds no projections.
-    /// </summary>
+    /// <summary>Validates registered maps by their <see cref="MemberList"/> mode; throws listing every error.</summary>
+    /// <remarks>IncludeMembers maps are already checked at build; no projections are built.</remarks>
     public void AssertConfigurationIsValid()
     {
         var errors = ConfigurationValidator.Validate(_planList);
@@ -207,10 +172,7 @@ public sealed class MapperConfiguration
         }
     }
 
-    /// <summary>
-    /// Called by MapperConfigurationBuilder.Build() to create the final immutable configuration.
-    /// <paramref name="plans"/> holds one plan per (source, destination) pair, in registration order of the pairs.
-    /// </summary>
+    /// <summary>Creates the final immutable configuration from one plan per source and destination pair.</summary>
     internal static MapperConfiguration CreateFromBuilder(
         Dictionary<(Type, Type), CompiledMap> maps,
         IReadOnlyList<IMappingMiddleware> middlewares,

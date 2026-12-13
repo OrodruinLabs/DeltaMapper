@@ -11,27 +11,20 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
     public bool HasNullSubstitute { get; private set; }
     public Func<object, bool>? ConditionPredicate { get; private set; }
 
-    /// <summary>
-    /// Source paths the MapFrom expression reads, such as "Body.PersonId": every longest member-access
-    /// chain rooted at the lambda's parameter. Used for MemberList.Source validation tracking.
-    /// </summary>
+    /// <summary>Source paths the MapFrom expression reads: its longest member-access chains.</summary>
     public List<string> ReferencedSourcePaths { get; } = [];
 
-    /// <summary>
-    /// True when the MapFrom expression uses its parameter outside a member-access chain, such as
-    /// <c>s =&gt; Describe(s)</c> or <c>s.GetTitle()</c>: it can read any member of the source.
-    /// </summary>
+    /// <summary>True when the MapFrom expression uses its parameter outside a member-access chain.</summary>
+    /// <remarks>Such a lambda, like <c>s =&gt; Describe(s)</c>, can read any member of the source.</remarks>
     public bool ReadsWholeSource { get; private set; }
 
-    /// <summary>Source paths the Condition predicate reads, collected the same way as <see cref="ReferencedSourcePaths"/>.</summary>
+    /// <summary>Source paths the Condition reads, collected like <see cref="ReferencedSourcePaths"/>.</summary>
     public List<string> ConditionSourcePaths { get; } = [];
 
     /// <summary>True when the Condition predicate uses its parameter outside a member-access chain.</summary>
     public bool ConditionReadsWholeSource { get; private set; }
 
-    /// <summary>
-    /// The original lambda expression from MapFrom(), preserved for ProjectTo expression tree rewriting.
-    /// </summary>
+    /// <summary>The original MapFrom lambda, kept for ProjectTo expression rewriting.</summary>
     public LambdaExpression? SourceExpression { get; private set; }
 
     public void MapFrom<TResult>(Expression<Func<TSrc, TResult>> resolver)
@@ -53,10 +46,8 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
         return collector;
     }
 
-    /// <summary>
-    /// Collects every longest chain of member accesses that starts at the given lambda parameter.
-    /// Members of other parameters (for example the element of a nested Select) are not the source's.
-    /// </summary>
+    /// <summary>Collects every longest member-access chain that starts at the given lambda parameter.</summary>
+    /// <remarks>Members of other parameters, such as a nested Select's element, are not the source's.</remarks>
     private sealed class SourcePathCollector(ParameterExpression root) : ExpressionVisitor
     {
         public List<string> Paths { get; } = [];

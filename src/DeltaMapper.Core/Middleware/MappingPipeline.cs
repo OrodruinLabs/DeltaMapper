@@ -2,16 +2,11 @@ using DeltaMapper.Runtime;
 
 namespace DeltaMapper.Middleware;
 
-/// <summary>
-/// Chains registered middleware components around the core mapping delegate.
-/// When no middleware is registered, the core delegate is invoked directly.
-/// </summary>
+/// <summary>Chains middleware around the core mapping delegate; with none, the delegate runs directly.</summary>
 internal sealed class MappingPipeline(IReadOnlyList<IMappingMiddleware> middlewares)
 {
 
-    /// <summary>
-    /// Executes the mapping through the middleware chain, ending with the core delegate.
-    /// </summary>
+    /// <summary>Executes the mapping through the middleware chain, ending with the core delegate.</summary>
     internal object Execute(object source, Type destType, MapperContext ctx, Func<object> coreDelegate)
     {
         if (middlewares.Count == 0)

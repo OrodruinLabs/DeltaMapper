@@ -2,9 +2,7 @@ using System.Linq.Expressions;
 
 namespace DeltaMapper.Configuration;
 
-/// <summary>
-/// Stores configuration for a single destination member override.
-/// </summary>
+/// <summary>Stores configuration for a single destination member override.</summary>
 internal sealed class MemberConfiguration
 {
     public string DestinationMemberName { get; init; } = null!;
@@ -15,23 +13,18 @@ internal sealed class MemberConfiguration
     public bool HasNullSubstitute { get; set; }
     public Func<object, bool>? ConditionPredicate { get; set; }
 
-    /// <summary>
-    /// Source paths the MapFrom expression reads, such as "Body.PersonId" or "Id": every longest
-    /// member-access chain rooted at the lambda's parameter. Used by MemberList.Source validation.
-    /// </summary>
+    /// <summary>Source paths the MapFrom expression reads: its longest member-access chains.</summary>
     public List<string> ReferencedSourcePaths { get; set; } = [];
 
-    /// <summary>True when the MapFrom lambda uses the source object itself, not only members reached through it.</summary>
+    /// <summary>True when the MapFrom lambda uses the source object itself.</summary>
     public bool ReadsWholeSource { get; set; }
 
-    /// <summary>Source paths the Condition predicate reads, collected the same way as <see cref="ReferencedSourcePaths"/>.</summary>
+    /// <summary>Source paths the Condition reads, collected like <see cref="ReferencedSourcePaths"/>.</summary>
     public List<string> ConditionSourcePaths { get; set; } = [];
 
     /// <summary>True when the Condition predicate uses its parameter outside a member-access chain.</summary>
     public bool ConditionReadsWholeSource { get; set; }
 
-    /// <summary>
-    /// The original lambda expression from MapFrom(), preserved for ProjectTo expression tree rewriting.
-    /// </summary>
+    /// <summary>The original MapFrom lambda, kept for ProjectTo expression rewriting.</summary>
     public LambdaExpression? SourceExpression { get; set; }
 }

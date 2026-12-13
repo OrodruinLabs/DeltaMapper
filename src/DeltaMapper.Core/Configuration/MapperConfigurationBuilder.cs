@@ -5,28 +5,21 @@ using DeltaMapper.Runtime;
 
 namespace DeltaMapper.Configuration;
 
-/// <summary>
-/// Builder for constructing MapperConfiguration. Collects profiles and middleware,
-/// then compiles all type maps into cached delegates at Build() time.
-/// </summary>
+/// <summary>Collects profiles and middleware, then compiles all type maps into cached delegates at Build().</summary>
 public sealed class MapperConfigurationBuilder
 {
     private readonly List<Profile> _profiles = [];
     private readonly List<IMappingMiddleware> _middlewares = [];
     private readonly Dictionary<(Type, Type), Func<object?, object?>> _typeConverters = new();
 
-    /// <summary>
-    /// Adds a mapping profile by type (instantiates via parameterless constructor).
-    /// </summary>
+    /// <summary>Adds a mapping profile by type (instantiates via parameterless constructor).</summary>
     public MapperConfigurationBuilder AddProfile<TProfile>() where TProfile : Profile, new()
     {
         _profiles.Add(new TProfile());
         return this;
     }
 
-    /// <summary>
-    /// Adds an existing mapping profile instance.
-    /// </summary>
+    /// <summary>Adds an existing mapping profile instance.</summary>
     public MapperConfigurationBuilder AddProfile(Profile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
@@ -34,12 +27,8 @@ public sealed class MapperConfigurationBuilder
         return this;
     }
 
-    /// <summary>
-    /// Scans the specified assembly for all concrete Profile subclasses
-    /// with parameterless constructors and adds them to the configuration.
-    /// When <paramref name="includeReferencedAssemblies"/> is <c>true</c>,
-    /// also scans assemblies referenced by the given assembly.
-    /// </summary>
+    /// <summary>Adds every concrete Profile with a parameterless constructor from the assembly.</summary>
+    /// <remarks>With <paramref name="includeReferencedAssemblies"/> true, it scans referenced assemblies too.</remarks>
     public MapperConfigurationBuilder AddProfilesFromAssembly(Assembly assembly, bool includeReferencedAssemblies = false)
     {
         ArgumentNullException.ThrowIfNull(assembly);
@@ -67,11 +56,8 @@ public sealed class MapperConfigurationBuilder
         return this;
     }
 
-    /// <summary>
-    /// Scans the assembly containing <typeparamref name="T"/> for all concrete Profile subclasses.
-    /// When <paramref name="includeReferencedAssemblies"/> is <c>true</c>,
-    /// also scans assemblies referenced by that assembly.
-    /// </summary>
+    /// <summary>Adds every concrete Profile from the assembly containing <typeparamref name="T"/>.</summary>
+    /// <remarks>With <paramref name="includeReferencedAssemblies"/> true, it scans referenced assemblies too.</remarks>
     public MapperConfigurationBuilder AddProfilesFromAssemblyContaining<T>(bool includeReferencedAssemblies = false)
     {
         return AddProfilesFromAssembly(typeof(T).Assembly, includeReferencedAssemblies);
@@ -109,11 +95,7 @@ public sealed class MapperConfigurationBuilder
         }
     }
 
-    /// <summary>
-    /// Registers a global type converter that applies across all maps
-    /// when a source property of type <typeparamref name="TSource"/>
-    /// maps to a destination property of type <typeparamref name="TDest"/>.
-    /// </summary>
+    /// <summary>Registers a global <typeparamref name="TSource"/> to <typeparamref name="TDest"/> converter.</summary>
     public MapperConfigurationBuilder CreateTypeConverter<TSource, TDest>(Func<TSource, TDest> converter)
     {
         ArgumentNullException.ThrowIfNull(converter);
@@ -121,20 +103,15 @@ public sealed class MapperConfigurationBuilder
         return this;
     }
 
-    /// <summary>
-    /// Registers a middleware component in the mapping pipeline.
-    /// </summary>
+    /// <summary>Registers a middleware component in the mapping pipeline.</summary>
     public MapperConfigurationBuilder Use<TMiddleware>() where TMiddleware : IMappingMiddleware, new()
     {
         _middlewares.Add(new TMiddleware());
         return this;
     }
 
-    /// <summary>
-    /// Compiles all registered profiles into an immutable MapperConfiguration.
-    /// Each type map is resolved once into a member plan; the runtime delegates,
-    /// projections and validation are all built from that plan.
-    /// </summary>
+    /// <summary>Compiles all registered profiles into an immutable configuration.</summary>
+    /// <remarks>Each type map resolves once into a plan shared by delegates, projections and validation.</remarks>
     public MapperConfiguration Build()
     {
         List<TypeMapConfiguration> allTypeMaps = [];
@@ -183,10 +160,7 @@ public sealed class MapperConfigurationBuilder
         return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans);
     }
 
-    /// <summary>
-    /// The plan of the last registration for each (source, destination) pair, in registration order of the pairs.
-    /// Later registrations replace earlier ones, as in the compiled registry.
-    /// </summary>
+    /// <summary>The plan of the last registration for each pair, in registration order.</summary>
     private static Dictionary<(Type, Type), TypeMapPlan> LatestPerPair(IEnumerable<TypeMapPlan> plans)
     {
         var latest = new Dictionary<(Type, Type), TypeMapPlan>();

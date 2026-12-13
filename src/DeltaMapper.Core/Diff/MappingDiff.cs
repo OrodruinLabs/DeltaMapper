@@ -1,8 +1,6 @@
 namespace DeltaMapper;
 
-/// <summary>
-/// Holds the mapped result alongside a list of property-level changes detected during the mapping.
-/// </summary>
+/// <summary>Holds the mapped result alongside a list of property-level changes detected during the mapping.</summary>
 /// <typeparam name="T">The destination type produced by the mapping.</typeparam>
 public sealed class MappingDiff<T>
 {

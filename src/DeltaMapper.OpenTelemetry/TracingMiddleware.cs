@@ -4,12 +4,8 @@ using System.Diagnostics;
 using Middleware;
 using Runtime;
 
-/// <summary>
-/// Middleware that emits an <see cref="Activity"/> span for each map run through the pipeline,
-/// enabling OpenTelemetry-compatible distributed tracing. Creates no span when nothing listens.
-/// A failed map records the exception's type; its message is recorded only for a <see cref="DeltaMapperException"/>,
-/// because the message of any other exception can carry the value being mapped.
-/// </summary>
+/// <summary>Emits an <see cref="Activity"/> span for each map in the pipeline; none when nothing listens.</summary>
+/// <remarks>Message kept only for <see cref="DeltaMapperException"/>; others can carry the mapped value.</remarks>
 internal sealed class TracingMiddleware : IMappingMiddleware
 {
     private static readonly ActivitySource Source = new("DeltaMapper");

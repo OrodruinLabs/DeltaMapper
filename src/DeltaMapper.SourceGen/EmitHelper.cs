@@ -12,11 +12,8 @@ namespace DeltaMapper.SourceGen
 
         // ── map method emission ──────────────────────────────────────────────
 
-        /// <summary>
-        /// Emits the partial-class map method for one (src, dst) pair.
-        /// knownPairs lets nested types and collection elements be mapped recursively.
-        /// attrConfig supplies [IgnoreMember]/[NullSubstitute]/[MapMember] overrides.
-        /// </summary>
+        /// <summary>Emits the partial-class map method for one pair; knownPairs enables nested mapping.</summary>
+        /// <remarks>attrConfig supplies the [IgnoreMember], [NullSubstitute] and [MapMember] overrides.</remarks>
         public static string EmitMapMethod(
             INamedTypeSymbol profileClass,
             INamedTypeSymbol src,
@@ -54,12 +51,8 @@ using System.Linq;
 ";
         }
 
-        /// <summary>
-        /// Emits the partial-class factory method for one (src, dst) pair.
-        /// The factory creates a new destination instance AND maps all properties in one call,
-        /// enabling the fast path in Mapper.Map&lt;&gt;() to bypass the pipeline entirely.
-        /// attrConfig supplies [IgnoreMember]/[NullSubstitute]/[MapMember] overrides.
-        /// </summary>
+        /// <summary>Emits the partial-class factory method for one pair: creates the destination and maps it.</summary>
+        /// <remarks>Lets Mapper.Map bypass the pipeline; attrConfig supplies the attribute overrides.</remarks>
         public static string EmitFactoryMethod(
             INamedTypeSymbol profileClass,
             INamedTypeSymbol src,
@@ -139,11 +132,8 @@ using System.Linq;
 ";
         }
 
-        /// <summary>
-        /// Tries to build object initializer lines (Prop = src.Prop,) for simple flat types.
-        /// Returns null if any property requires control flow (nested, collection, etc.).
-        /// attrConfig supplies [IgnoreMember]/[NullSubstitute]/[MapMember] overrides.
-        /// </summary>
+        /// <summary>Builds initializer lines for simple flat types; null if a property needs control flow.</summary>
+        /// <remarks>attrConfig supplies the [IgnoreMember], [NullSubstitute] and [MapMember] overrides.</remarks>
         private static string? TryBuildInitializerLines(
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
@@ -190,8 +180,7 @@ using System.Linq;
 
                 if (nullSub is not null)
                 {
-                    // NullSubstitute requires same-type; complex/collection falls back to two-step.
-                    // Nullable<T> is permitted (valid ?? operand, same type, struct).
+                    // NullSubstitute needs the same type (a nullable struct is allowed); other types use two steps.
                     if (!SymbolEqualityComparer.Default.Equals(srcProp.Type, dstProp.Type))
                         return null;
 
@@ -241,11 +230,8 @@ using System.Linq;
             return $"{profileClass.Name}.{src.Name}_To_{dst.Name}.Factory.g.cs";
         }
 
-        /// <summary>
-        /// Emits a single file containing the [ModuleInitializer] method that registers
-        /// all mappings from the given profile class with GeneratedMapRegistry.
-        /// One file per profile class; one Register call per (src, dst) pair.
-        /// </summary>
+        /// <summary>Emits the [ModuleInitializer] file that registers a profile class's maps.</summary>
+        /// <remarks>One file per profile class; one Register call per (src, dst) pair.</remarks>
         public static string EmitModuleInitializer(
             INamedTypeSymbol profileClass,
             IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> mappings)
@@ -376,9 +362,7 @@ using System.Linq;
 
                 if (nullSub is not null)
                 {
-                    // Emit dst.Prop = src.Prop ?? defaultValue; for same-type non-collection properties.
-                    // Nullable<T> structs are permitted (same type, valid ?? operand).
-                    // Block only for arrays, list types, and non-nullable complex classes/structs.
+                    // Emit dst.Prop = src.Prop ?? default for same-type properties, but not arrays, lists or complex.
                     bool isNullableValueType = dstProp.Type is INamedTypeSymbol ntNullable
                         && ntNullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
                     bool isComplexNonNullable = !isNullableValueType
@@ -507,10 +491,7 @@ using System.Linq;
 
         // ── attribute config helpers ─────────────────────────────────────────
 
-        /// <summary>
-        /// Returns true if the named destination property should be skipped for the given (src, dst) pair
-        /// due to an [IgnoreMember] attribute on the profile class.
-        /// </summary>
+        /// <summary>True when an [IgnoreMember] on the profile class skips the property for the pair.</summary>
         private static bool IsAttrIgnored(
             AttributeConfig config,
             INamedTypeSymbol src,
@@ -529,10 +510,7 @@ using System.Linq;
             return false;
         }
 
-        /// <summary>
-        /// Returns the first matching <see cref="NullSubstituteConfig"/> for the given (src, dst, member) triple,
-        /// or null if none is configured.
-        /// </summary>
+        /// <summary>Returns the first <see cref="NullSubstituteConfig"/> for the (src, dst, member), or null.</summary>
         private static NullSubstituteConfig? FindNullSubstitute(
             AttributeConfig config,
             INamedTypeSymbol src,
@@ -551,10 +529,7 @@ using System.Linq;
             return null;
         }
 
-        /// <summary>
-        /// Returns the first matching <see cref="MapMemberConfig"/> for the given (src, dst, destinationMember) triple,
-        /// or null if none is configured.
-        /// </summary>
+        /// <summary>Returns the first <see cref="MapMemberConfig"/> for the (src, dst, member), or null.</summary>
         private static MapMemberConfig? FindMapMember(
             AttributeConfig config,
             INamedTypeSymbol src,
@@ -573,10 +548,7 @@ using System.Linq;
             return null;
         }
 
-        /// <summary>
-        /// Formats a constant value as a valid C# literal for use in generated code.
-        /// Strings get double quotes, chars get single quotes, null becomes "null".
-        /// </summary>
+        /// <summary>Formats a constant as a C# literal: strings and chars quoted, null as "null".</summary>
         internal static string FormatConstantLiteral(object? value)
         {
             if (value is null)

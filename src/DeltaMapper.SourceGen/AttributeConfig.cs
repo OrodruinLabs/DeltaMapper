@@ -3,9 +3,7 @@ using System.Collections.Generic;
 
 namespace DeltaMapper.SourceGen
 {
-    /// <summary>
-    /// Aggregates all companion attribute configs parsed from a profile class.
-    /// </summary>
+    /// <summary>Aggregates all companion attribute configs parsed from a profile class.</summary>
     internal sealed class AttributeConfig
     {
         public List<IgnoreMemberConfig> Ignores { get; } = new List<IgnoreMemberConfig>();
@@ -13,9 +11,7 @@ namespace DeltaMapper.SourceGen
         public List<MapMemberConfig> MapMembers { get; } = new List<MapMemberConfig>();
     }
 
-    /// <summary>
-    /// Parsed data from a single <c>[IgnoreMember(sourceType, destinationType, memberName)]</c> attribute.
-    /// </summary>
+    /// <summary>Parsed data from one <c>[IgnoreMember(sourceType, destinationType, memberName)]</c>.</summary>
     internal sealed class IgnoreMemberConfig
     {
         public INamedTypeSymbol SourceType { get; }
@@ -36,9 +32,7 @@ namespace DeltaMapper.SourceGen
         }
     }
 
-    /// <summary>
-    /// Parsed data from a single <c>[NullSubstitute(sourceType, destinationType, memberName, value)]</c> attribute.
-    /// </summary>
+    /// <summary>Parsed data from one <c>[NullSubstitute(sourceType, destinationType, memberName, value)]</c>.</summary>
     internal sealed class NullSubstituteConfig
     {
         public INamedTypeSymbol SourceType { get; }
@@ -62,9 +56,7 @@ namespace DeltaMapper.SourceGen
         }
     }
 
-    /// <summary>
-    /// Parsed data from a single <c>[MapMember(sourceType, destinationType, destinationMember, sourceMember)]</c> attribute.
-    /// </summary>
+    /// <summary>Parsed data from one <c>[MapMember]</c>: its types, destinationMember and sourceMember.</summary>
     internal sealed class MapMemberConfig
     {
         public INamedTypeSymbol SourceType { get; }

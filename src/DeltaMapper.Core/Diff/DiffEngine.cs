@@ -3,16 +3,10 @@ using System.Reflection;
 
 namespace DeltaMapper.Diff;
 
-/// <summary>
-/// Compares before/after property snapshots and returns a list of detected changes.
-/// Supports flat (primitive + string) and nested (dot-notation) comparison.
-/// </summary>
+/// <summary>Compares before and after property snapshots, recursing into complex values by dot-notation key.</summary>
 internal static class DiffEngine
 {
-    /// <summary>
-    /// Types considered "simple" for diff purposes: primitives, string, decimal,
-    /// DateTime, DateTimeOffset, Guid, enums, and their nullable counterparts.
-    /// </summary>
+    /// <summary>Types compared by value: primitives, string, decimal, date types, Guid, enums and nullables.</summary>
     internal static bool IsSimpleType(Type type)
     {
         var t = Nullable.GetUnderlyingType(type) ?? type;
@@ -25,11 +19,8 @@ internal static class DiffEngine
             || t == typeof(Guid);
     }
 
-    /// <summary>
-    /// Compares two property snapshots and emits a <see cref="PropertyChange"/> for every
-    /// property whose value differs. Properties where both before and after are <see langword="null"/>
-    /// are skipped. Complex (non-simple) property values are recursed into with dot-notation keys.
-    /// </summary>
+    /// <summary>Compares two snapshots and emits a <see cref="PropertyChange"/> for each differing property.</summary>
+    /// <remarks>Properties that are null in both are skipped; complex values are compared recursively.</remarks>
     internal static List<PropertyChange> Compare(
         Dictionary<string, object?> before,
         Dictionary<string, object?> after,
@@ -79,10 +70,7 @@ internal static class DiffEngine
         return changes;
     }
 
-    /// <summary>
-    /// Compares two collections element-by-element by index.
-    /// Added/removed items beyond the shared range are emitted as Added/Removed.
-    /// </summary>
+    /// <summary>Compares two collections element by element by index; extra items are Added or Removed.</summary>
     private static List<PropertyChange> CompareCollection(IList before, IList after, string propertyName)
     {
         var changes = new List<PropertyChange>();
@@ -128,10 +116,7 @@ internal static class DiffEngine
         return changes;
     }
 
-    /// <summary>
-    /// Snapshots all readable public instance properties of the target object.
-    /// This method is flat — it does not recurse into nested objects.
-    /// </summary>
+    /// <summary>Snapshots the readable public instance properties of the target; it does not recurse.</summary>
     internal static Dictionary<string, object?> Snapshot(object target)
     {
         var props = target.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance);

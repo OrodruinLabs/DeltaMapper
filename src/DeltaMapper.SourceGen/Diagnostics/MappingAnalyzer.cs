@@ -5,24 +5,15 @@ using Microsoft.CodeAnalysis;
 
 namespace DeltaMapper.SourceGen.Diagnostics
 {
-    /// <summary>
-    /// Analyzes a [GenerateMap] attribute and reports DM001/DM002/DM003/DM004 diagnostics
-    /// via the supplied <see cref="SourceProductionContext"/>.
-    /// </summary>
+    /// <summary>Analyzes a [GenerateMap] attribute and reports DM001 to DM004 diagnostics.</summary>
     internal static class MappingAnalyzer
     {
         // Attribute short names that mark a destination property as ignored
         private const string IgnoreAttributeShortName = "Ignore";
         private const string IgnoreAttributeAltName = "DeltaMapperIgnore";
 
-        /// <summary>
-        /// Called during the Execute phase.  Reports DM001 for every unmatched,
-        /// non-ignored writable destination property.
-        /// A property is considered matched when a readable source property has the same
-        /// name (case-insensitive) AND a compatible (symbol-equal) type.
-        /// Properties covered by <see cref="AttributeConfig"/> (via [IgnoreMember] or [MapMember])
-        /// are suppressed from DM001.
-        /// </summary>
+        /// <summary>Reports DM001 for each unmatched, non-ignored writable destination property.</summary>
+        /// <remarks>A source property matches by name and type; [IgnoreMember] and [MapMember] suppress it.</remarks>
         public static void ReportUnmappedProperties(
             SourceProductionContext context,
             INamedTypeSymbol src,
@@ -49,9 +40,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
                 if (SymbolEqualityComparer.Default.Equals(mapMember.SourceType, src) &&
                     SymbolEqualityComparer.Default.Equals(mapMember.DestinationType, dst))
                 {
-                    // Only suppress DM001 when the source property actually exists.
-                    // If the source is a typo, ReportIncompatibleMapMembers will emit DM003
-                    // and the destination property should still surface as unmapped (DM001).
+                    // Suppress DM001 only when the source property exists; a typo yields DM003 and DM001 still shows.
                     bool srcExists = srcReadableProps.Any(p =>
                         string.Equals(p.Name, mapMember.SourceMember, StringComparison.OrdinalIgnoreCase));
                     if (srcExists)
@@ -85,10 +74,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
             }
         }
 
-        /// <summary>
-        /// Reports DM003 for each [IgnoreMember] or [NullSubstitute] entry whose memberName
-        /// does not exist as a writable property on the destination type.
-        /// </summary>
+        /// <summary>Reports DM003 for [IgnoreMember] or [NullSubstitute] member missing from the destination.</summary>
         public static void ReportInvalidIgnoreMembers(
             SourceProductionContext context,
             INamedTypeSymbol src,
@@ -140,10 +126,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
             }
         }
 
-        /// <summary>
-        /// Reports DM004 for each [MapMember] entry where the source property type is not
-        /// symbol-equal to the destination property type.
-        /// </summary>
+        /// <summary>Reports DM004 for each [MapMember] whose source and destination property types differ.</summary>
         public static void ReportIncompatibleMapMembers(
             SourceProductionContext context,
             INamedTypeSymbol src,
@@ -208,11 +191,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
             }
         }
 
-        /// <summary>
-        /// Reports DM002 when a constructor argument in [GenerateMap] could not be resolved or
-        /// resolved to an error type (unresolvable typeof expression).
-        /// Returns the resolved (src, dst) pair, or null if either type is invalid.
-        /// </summary>
+        /// <summary>Reports DM002 for an unresolved [GenerateMap] type; returns the (src, dst) pair, or null.</summary>
         public static (INamedTypeSymbol Src, INamedTypeSymbol Dst)? ResolveAndValidateTypes(
             SourceProductionContext context,
             AttributeData attr,

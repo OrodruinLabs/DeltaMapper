@@ -8,10 +8,7 @@ namespace DeltaMapper.Runtime;
 /// <summary>Reads or computes one member's value from the source, or returns nothing to assign.</summary>
 internal delegate object? ValueResolver(object source, MapperContext ctx);
 
-/// <summary>
-/// Builds the runtime map delegate for a <see cref="TypeMapPlan"/>. One value resolver per member,
-/// then one of three assignment styles: constructor argument, init-time SetValue, compiled setter.
-/// </summary>
+/// <summary>Builds the runtime map delegate for a <see cref="TypeMapPlan"/>, one value resolver per member.</summary>
 internal static class TypeMapCompiler
 {
     /// <summary>Returned by a value resolver when nothing should be assigned.</summary>
@@ -170,11 +167,8 @@ internal static class TypeMapCompiler
 
     // ── One value resolver per member ───────────────────────────────────────
 
-    /// <summary>
-    /// Builds the value for a member, or null when the member is not assigned at all.
-    /// <paramref name="nullResult"/> is what a null nested value becomes: null for properties,
-    /// the fallback for constructor parameters (as in 1.2.0).
-    /// </summary>
+    /// <summary>Builds the value for a member, or null when the member is not assigned at all.</summary>
+    /// <remarks>A null nested value becomes <paramref name="nullResult"/>: null or a parameter fallback.</remarks>
     private static ValueResolver? BuildValue(
         MemberPlan member,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
@@ -193,8 +187,7 @@ internal static class TypeMapCompiler
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
         object? nullResult)
     {
-        // Nothing feeds an unmapped member, so it gets no value: a property is left alone and a constructor
-        // parameter gets its fallback. Only a same-named constructor parameter keeps a raw, unconverted value.
+        // An unmapped member gets no value, a parameter its fallback; only a same-named parameter keeps a raw value.
         if (!member.IsMapped)
             return null;
 
@@ -228,9 +221,7 @@ internal static class TypeMapCompiler
 
             case MemberMapKind.IncludedMember when member.Source!.Properties.Count == 2:
             {
-                // An included member's own property: read the included member, then the property, with
-                // the full conversion. A null included member gives no value: Skip for a constructor
-                // parameter (its fallback) and for a non-nullable value type, null for anything else.
+                // An included member's property is read through the included member; a null one gives no value.
                 var readIncluded = CompileGetter(member.Source.Properties[0]);
                 var getter = CompileGetter(member.Source.Properties[1]);
                 var convert = ApplyConversion(member, getter, typeConverters, nullResult);
@@ -248,9 +239,7 @@ internal static class TypeMapCompiler
 
             default:
             {
-                // Flattening, own or through an included member: a null-safe read of the chain;
-                // its conversion is Direct.
-                // A null into a non-nullable value type assigns nothing (1.2.0 behaviour).
+                // Flattening reads the chain null-safely; null into a non-nullable value type assigns nothing (1.2.0).
                 var read = BuildReader(member.SourceTypeRoot(), member.Source!);
                 var isNonNullableValueType = IsNonNullableValueType(member.Type);
                 return (src, _) =>
@@ -391,10 +380,7 @@ internal static class TypeMapCompiler
 
     // ── Readers ─────────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// A getter for a source path. One property: a plain compiled getter. Longer paths: a null-safe
-    /// chain that returns null when any intermediate is null.
-    /// </summary>
+    /// <summary>A getter for a source path: a compiled getter, or a null-safe chain for a longer path.</summary>
     private static Func<object, object?> BuildReader(Type root, SourcePath path)
     {
         if (path.Properties.Count == 1)
@@ -436,11 +422,7 @@ internal static class TypeMapCompiler
         return guard != null ? Expression.Condition(guard, nullConst, innerChain) : innerChain;
     }
 
-    /// <summary>
-    /// Wraps <paramref name="propAccess"/> with a null guard on <paramref name="currentExpr"/>
-    /// when <paramref name="currentType"/> is a reference type, returning <c>null</c> if the
-    /// current object is null, otherwise returning the boxed property value.
-    /// </summary>
+    /// <summary>Guards <paramref name="propAccess"/> with a null check on <paramref name="currentExpr"/>.</summary>
     private static Expression BuildNullSafeAccess(Type currentType, Expression currentExpr, MemberExpression propAccess)
     {
         var boxed = Expression.Convert(propAccess, typeof(object));

@@ -4,11 +4,7 @@ using static DeltaMapper.Planning.TypeInspection;
 
 namespace DeltaMapper.Planning;
 
-/// <summary>
-/// Resolves a type map once, at configuration build, into a <see cref="TypeMapPlan"/>:
-/// which constructor builds the destination and which source feeds each destination member.
-/// Map, ProjectTo, validation and the public map list all read this plan.
-/// </summary>
+/// <summary>Resolves a type map once, at build, into a <see cref="TypeMapPlan"/> shared by Map and ProjectTo.</summary>
 internal static class MemberPlanResolver
 {
     internal static TypeMapPlan Resolve(
@@ -88,10 +84,7 @@ internal static class MemberPlanResolver
                 "Match them to source members by name, configure them with ForMember, or use ConstructUsing.");
         }
 
-        /// <summary>
-        /// A parameter counts as resolved when it has any ForMember (as in 1.2.0), a same-named source
-        /// property of any type (as in 1.2.0), or any other source the plan can convert.
-        /// </summary>
+        /// <summary>Resolved by any ForMember or same-named property (as in 1.2.0), or a convertible source.</summary>
         private static bool Resolves(MemberPlan parameter)
             => parameter.Configuration != null
                || parameter.Kind == MemberMapKind.SourceMember
@@ -240,11 +233,8 @@ internal static class MemberPlanResolver
 
         private static bool CanUnflatten(Type type) => IsComplexType(type) && HasParameterlessConstructor(type);
 
-        /// <summary>
-        /// Every source that could feed <paramref name="name"/> by name: the own property, own flattened path or
-        /// own unflattening (listed by its first source member), then each included member's property or
-        /// flattened path. Own unflattening ranks below included members, so it is listed to report the overlap.
-        /// </summary>
+        /// <summary>Every source that could feed <paramref name="name"/>: own, flattened or included.</summary>
+        /// <remarks>Own unflattening ranks below included members, so it is listed to report the overlap.</remarks>
         private List<SourcePath> Candidates(string name, Type type)
         {
             List<SourcePath> candidates = [];
@@ -280,17 +270,14 @@ internal static class MemberPlanResolver
 
         // ── Conversion order (spec 13.3) ─────────────────────────────────────
 
-        /// <summary>
-        /// The conversion Map applies. <paramref name="projection"/> is the one ProjectTo applies: the conversion
-        /// the pair has without a type converter, or the converter when the pair has no other. The element types
-        /// are those of that converter-free conversion.
-        /// </summary>
+        /// <summary>The conversion Map applies; <paramref name="projection"/> is the one ProjectTo applies.</summary>
+        /// <remarks>ProjectTo uses the conversion without a converter, or the converter if none other exists.</remarks>
         private ConversionKind Classify(
             Type source, Type destination, out ConversionKind projection, out Type? sourceElement, out Type? destinationElement)
         {
             var withoutConverters = ClassifyWithoutConverters(source, destination, out sourceElement, out destinationElement);
 
-            // A type converter ranks above a dictionary, collection or nested map, and below the conversions before them.
+            // A type converter ranks above a dictionary, collection or nested map, and below earlier conversions.
             var converted = typeConverters.ContainsKey((source, destination))
                             && withoutConverters is ConversionKind.Dictionary or ConversionKind.Collection
                                 or ConversionKind.NestedMap or ConversionKind.Incompatible;

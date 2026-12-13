@@ -2,37 +2,26 @@ using System.Reflection;
 
 namespace DeltaMapper.Planning;
 
-/// <summary>
-/// Type predicates and property lookups shared by member planning, the runtime compiler and projection.
-/// </summary>
+/// <summary>Type predicates and property lookups shared by member planning, the compiler and projection.</summary>
 internal static class TypeInspection
 {
     private const BindingFlags PublicInstance = BindingFlags.Public | BindingFlags.Instance;
 
-    /// <summary>
-    /// Public instance properties with a getter of any visibility, excluding indexers: the candidates convention
-    /// matching offers from a source (as in 1.2.0, a <c>{ private get; set; }</c> property still matches).
-    /// <see cref="PropertiesWithPublicGetter"/> is the narrower set.
-    /// </summary>
+    /// <summary>Public instance properties with a getter of any visibility, excluding indexers.</summary>
+    /// <remarks>A private getter matches, as in 1.2.0; <see cref="PropertiesWithPublicGetter"/> is narrower.</remarks>
     internal static PropertyInfo[] MatchableProperties(Type type)
         => PublicProperties(type)
             .Where(p => p.CanRead && p.GetIndexParameters().Length == 0)
             .ToArray();
 
-    /// <summary>
-    /// Public instance properties with a public getter, excluding indexers: the properties
-    /// <c>MemberList.Source</c> validation expects a map to consume. A property with a non-public getter
-    /// is matchable (<see cref="MatchableProperties"/>) but is not required to be consumed, as in 1.2.0.
-    /// </summary>
+    /// <summary>Public instance properties with a public getter, no indexers; MemberList.Source needs these.</summary>
+    /// <remarks>A non-public getter is matchable but not required to be consumed, as in 1.2.0.</remarks>
     internal static IEnumerable<PropertyInfo> PropertiesWithPublicGetter(Type type)
         => PublicProperties(type)
             .Where(p => p.GetGetMethod() != null && p.GetIndexParameters().Length == 0);
 
-    /// <summary>
-    /// Public instance properties, including, for an interface, those inherited from its base interfaces:
-    /// <see cref="Type.GetProperties(BindingFlags)"/> omits them, and they are the interface's own members.
-    /// The most-derived declaration of a name comes first.
-    /// </summary>
+    /// <summary>Public instance properties, including those an interface inherits from its base interfaces.</summary>
+    /// <remarks><see cref="Type.GetProperties(BindingFlags)"/> omits those; the most-derived one comes first.</remarks>
     internal static IEnumerable<PropertyInfo> PublicProperties(Type type)
     {
         var own = type.GetProperties(PublicInstance);
@@ -53,9 +42,7 @@ internal static class TypeInspection
         return all;
     }
 
-    /// <summary>
-    /// Public instance properties with a setter of any visibility, excluding indexers: the members a destination exposes.
-    /// </summary>
+    /// <summary>Public instance properties with a setter of any visibility, excluding indexers.</summary>
     internal static PropertyInfo[] WritableProperties(Type type)
         => type.GetProperties(PublicInstance)
             .Where(p => p.CanWrite && p.GetIndexParameters().Length == 0)
@@ -72,11 +59,8 @@ internal static class TypeInspection
         return null;
     }
 
-    /// <summary>
-    /// Finds the property chain a flattened member name reads, splitting PascalCase greedily:
-    /// for <c>CustomerName</c> on a type with <c>Customer.Name</c>, returns [Customer, Name].
-    /// Returns <c>null</c> when no chain matches.
-    /// </summary>
+    /// <summary>Finds the property chain a flattened name reads, such as [Customer, Name] for CustomerName.</summary>
+    /// <remarks>Splits PascalCase greedily; returns <c>null</c> when no chain matches.</remarks>
     internal static IReadOnlyList<PropertyInfo>? FindFlattenedPath(Type root, string name)
     {
         var path = new List<PropertyInfo>();
@@ -119,10 +103,7 @@ internal static class TypeInspection
         => type.IsValueType
            || type.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, Type.EmptyTypes) != null;
 
-    /// <summary>
-    /// Returns true for types that can be traversed during flattening (reference types and structs
-    /// that are not primitives, strings, or enums).
-    /// </summary>
+    /// <summary>True for types flattening can traverse: not primitives, strings or enums.</summary>
     internal static bool IsTraversableType(Type type)
     {
         return !type.IsPrimitive
@@ -136,12 +117,8 @@ internal static class TypeInspection
         return dstType.IsAssignableFrom(srcType);
     }
 
-    /// <summary>
-    /// Returns true when a flattened leaf property of <paramref name="srcType"/> can be assigned
-    /// to a destination property of <paramref name="dstType"/>. Allows direct assignment,
-    /// same-enum nullability differences, and Nullable&lt;T&gt; ↔ T for value types
-    /// (which the compiled setter handles via boxing/unboxing).
-    /// </summary>
+    /// <summary>True when a flattened <paramref name="srcType"/> assigns to <paramref name="dstType"/>.</summary>
+    /// <remarks>Allows direct assignment, same-enum nullability differences and Nullable T to T.</remarks>
     internal static bool CanAssignFlattenedLeaf(Type srcType, Type dstType)
     {
         if (IsDirectlyAssignable(srcType, dstType))
@@ -150,9 +127,7 @@ internal static class TypeInspection
         if (IsSameEnumNullabilityDiff(srcType, dstType))
             return true;
 
-        // Allow Nullable<T> → T and T → Nullable<T> for value types.
-        // .NET boxing rules mean Nullable<T> boxes to T, and the compiled
-        // setter's Expression.Convert handles the unboxing.
+        // Nullable<T> to T and back is allowed for value types: the compiled setter's Convert handles the unboxing.
         var srcUnderlying = Nullable.GetUnderlyingType(srcType) ?? srcType;
         var dstUnderlying = Nullable.GetUnderlyingType(dstType) ?? dstType;
         return srcType != dstType
@@ -222,11 +197,7 @@ internal static class TypeInspection
         return null;
     }
 
-    /// <summary>
-    /// Defines the safe widening paths for numeric types.
-    /// A mapping is only considered "widening" if the destination type can represent
-    /// all values of the source type without overflow or precision loss.
-    /// </summary>
+    /// <summary>The safe numeric widening paths, which lose no value or precision.</summary>
     private static readonly Dictionary<Type, HashSet<Type>> _wideningMap = new()
     {
         [typeof(byte)] = new() { typeof(short), typeof(ushort), typeof(int), typeof(uint), typeof(long), typeof(ulong), typeof(float), typeof(double), typeof(decimal) },
@@ -240,10 +211,7 @@ internal static class TypeInspection
         [typeof(float)] = new() { typeof(double) },
     };
 
-    /// <summary>
-    /// Returns true when srcType can be safely widened to dstType without overflow or precision loss.
-    /// e.g. int → long, float → double. Handles nullable variants too.
-    /// </summary>
+    /// <summary>True when srcType widens to dstType without overflow or precision loss.</summary>
     internal static bool IsNumericWidening(Type srcType, Type dstType)
     {
         var srcUnderlying = Nullable.GetUnderlyingType(srcType) ?? srcType;
@@ -251,10 +219,7 @@ internal static class TypeInspection
         return _wideningMap.TryGetValue(srcUnderlying, out var targets) && targets.Contains(dstUnderlying);
     }
 
-    /// <summary>
-    /// True when both types, Nullable unwrapped, are numeric (an integer or floating-point primitive, or
-    /// <see cref="decimal"/>) or enum: the pairs a cast converts by value.
-    /// </summary>
+    /// <summary>True when both types, Nullable unwrapped, are numeric or enum: the pairs a cast converts.</summary>
     internal static bool IsNumericOrEnumPair(Type srcType, Type dstType)
         => IsNumericOrEnum(srcType) && IsNumericOrEnum(dstType);
 
@@ -265,10 +230,8 @@ internal static class TypeInspection
         return code is >= TypeCode.SByte and <= TypeCode.Decimal;
     }
 
-    /// <summary>
-    /// True for a user-defined struct: a value type that is not a primitive, an enum, <see cref="decimal"/> or
-    /// <see cref="Nullable{T}"/>. <see cref="IsComplexType"/> is false for it, though a map can be registered for it.
-    /// </summary>
+    /// <summary>True for a user-defined struct: not a primitive, enum, decimal or Nullable.</summary>
+    /// <remarks><see cref="IsComplexType"/> is false for it, though a map can be registered for it.</remarks>
     internal static bool IsComplexStruct(Type type)
         => type.IsValueType
            && !type.IsPrimitive
@@ -285,10 +248,7 @@ internal static class TypeInspection
             && type.IsClass;
     }
 
-    /// <summary>
-    /// Returns true when a MapFrom resolver's return type differs from the destination type
-    /// and needs recursive mapping through a registered type map.
-    /// </summary>
+    /// <summary>True when a MapFrom resolver's return type differs from the destination and needs a map.</summary>
     internal static bool NeedsRecursiveMapping(Type? resolverReturnType, Type destinationType)
     {
         return resolverReturnType != null

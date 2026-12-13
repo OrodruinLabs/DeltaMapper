@@ -5,17 +5,11 @@ using Microsoft.CodeAnalysis;
 
 namespace DeltaMapper.SourceGen
 {
-    /// <summary>
-    /// The one definition of which properties of a mapping's source type the generator reads, shared by the emitter
-    /// and the analyzer so a diagnostic never disagrees with the generated code.
-    /// </summary>
+    /// <summary>The one definition of the source properties the generator reads, for emitter and analyzer.</summary>
     internal static class SourceProperties
     {
-        /// <summary>
-        /// The readable instance properties of a type. An interface's own members include those it inherits from
-        /// its base interfaces, as on the runtime path (<c>TypeInspection.PublicProperties</c>); the most-derived
-        /// declaration of a name comes first.
-        /// </summary>
+        /// <summary>The readable instance properties of a type; an interface includes its base interfaces'.</summary>
+        /// <remarks>The most-derived declaration of a name comes first, as in <c>TypeInspection</c>.</remarks>
         public static IReadOnlyList<IPropertySymbol> GetReadable(INamedTypeSymbol type)
         {
             var declaringTypes = type.TypeKind == TypeKind.Interface
