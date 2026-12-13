@@ -89,7 +89,7 @@ internal static class ConfigurationValidator
                 continue;
             }
 
-            foreach (var inner in TypeInspection.PropertiesWithPublicGetter(property.PropertyType))
+            foreach (var inner in TypeInspection.PropertiesWithPublicGetter(TypeInspection.IncludedType(property)))
                 yield return $"{property.Name}.{inner.Name}";
         }
     }

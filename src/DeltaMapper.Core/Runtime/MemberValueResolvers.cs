@@ -271,11 +271,12 @@ internal static class MemberValueResolvers
     private static Expression BuildChain(Type currentType, Expression currentExpr, IReadOnlyList<PropertyInfo> path, int index)
     {
         var property = path[index];
+        var ownerCanBeNull = !currentType.IsValueType || IsNullableOwner(currentType, property);
         var typedCurrent = currentType.IsValueType ? currentExpr : Expression.Convert(currentExpr, currentType);
-        var propAccess = Expression.Property(typedCurrent, property);
+        var propAccess = Expression.Property(ReadableOwner(typedCurrent, property), property);
 
         if (index == path.Count - 1)
-            return BuildNullSafeAccess(currentType, currentExpr, propAccess);
+            return BuildNullSafeAccess(ownerCanBeNull, currentExpr, propAccess);
 
         var nextType = property.PropertyType;
         var nextExpr = nextType.IsValueType
@@ -287,7 +288,7 @@ internal static class MemberValueResolvers
         var nullConst = Expression.Constant(null, typeof(object));
         Expression? guard = null;
 
-        if (!currentType.IsValueType)
+        if (ownerCanBeNull)
             guard = Expression.Equal(Expression.Convert(currentExpr, typeof(object)), nullConst);
 
         if (!property.PropertyType.IsValueType)
@@ -300,11 +301,11 @@ internal static class MemberValueResolvers
     }
 
     /// <summary>Guards <paramref name="propAccess"/> with a null check on <paramref name="currentExpr"/>.</summary>
-    private static Expression BuildNullSafeAccess(Type currentType, Expression currentExpr, MemberExpression propAccess)
+    private static Expression BuildNullSafeAccess(bool ownerCanBeNull, Expression currentExpr, MemberExpression propAccess)
     {
         var boxed = Expression.Convert(propAccess, typeof(object));
 
-        if (currentType.IsValueType)
+        if (!ownerCanBeNull)
             return boxed;
 
         var nullConst = Expression.Constant(null, typeof(object));

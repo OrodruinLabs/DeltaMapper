@@ -421,7 +421,7 @@ internal static class ProjectionBuilder
         {
             var access = source;
             foreach (var property in path.Properties)
-                access = Expression.Property(access, property);
+                access = Expression.Property(ReadableOwner(access, property), property);
             return access;
         }
 

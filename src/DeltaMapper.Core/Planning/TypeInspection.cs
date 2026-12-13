@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
 using System.Reflection;
 
 namespace DeltaMapper.Planning;
@@ -7,6 +8,19 @@ namespace DeltaMapper.Planning;
 internal static class TypeInspection
 {
     private const BindingFlags PublicInstance = BindingFlags.Public | BindingFlags.Instance;
+    private const string NullableValueName = "Value";
+
+    /// <summary>The type whose properties an included member contributes: a nullable struct gives its struct.</summary>
+    internal static Type IncludedType(PropertyInfo includedMember)
+        => Nullable.GetUnderlyingType(includedMember.PropertyType) ?? includedMember.PropertyType;
+
+    /// <summary>True when <paramref name="owner"/> is a nullable struct of <paramref name="property"/>.</summary>
+    internal static bool IsNullableOwner(Type owner, PropertyInfo property)
+        => Nullable.GetUnderlyingType(owner) == property.DeclaringType;
+
+    /// <summary>The expression <paramref name="property"/> is read from; a nullable struct gives its value.</summary>
+    internal static Expression ReadableOwner(Expression owner, PropertyInfo property)
+        => IsNullableOwner(owner.Type, property) ? Expression.Property(owner, NullableValueName) : owner;
 
     /// <summary>Public instance properties with a getter of any visibility, excluding indexers.</summary>
     /// <remarks>A private getter matches, as in 1.2.0; <see cref="PropertiesWithPublicGetter"/> is narrower.</remarks>

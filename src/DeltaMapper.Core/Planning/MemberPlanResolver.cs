@@ -35,7 +35,7 @@ internal static class MemberPlanResolver
         private readonly PropertyInfo[] _srcProperties = MatchableProperties(typeMap.SourceType);
 
         private readonly (PropertyInfo Member, PropertyInfo[] Properties)[] _included =
-            typeMap.IncludedMembers.Select(m => (m, MatchableProperties(m.PropertyType))).ToArray();
+            typeMap.IncludedMembers.Select(m => (m, MatchableProperties(IncludedType(m)))).ToArray();
 
         public TypeMapPlan Resolve()
         {
@@ -260,7 +260,7 @@ internal static class MemberPlanResolver
             => FindProperty(properties, name) is { } property ? new SourcePath([member, property], member) : null;
 
         private static SourcePath? FlattenedPathIn(PropertyInfo member, string name)
-            => FindFlattenedPath(member.PropertyType, name) is { } path ? new SourcePath([member, .. path], member) : null;
+            => FindFlattenedPath(IncludedType(member), name) is { } path ? new SourcePath([member, .. path], member) : null;
 
         private static bool CanUnflatten(Type type) => IsComplexType(type) && HasParameterlessConstructor(type);
 
