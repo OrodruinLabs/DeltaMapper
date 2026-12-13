@@ -55,6 +55,16 @@ namespace DeltaMapper.SourceGen
         public static bool IsAssignable(ITypeSymbol source, ITypeSymbol destination)
             => SymbolEqualityComparer.Default.Equals(source, destination) || IsConvertible(source, destination);
 
+        /// <summary>True when the value of <paramref name="source"/> is the destination one or widens to it.</summary>
+        /// <remarks>Nullability is ignored on both sides: <c>int?</c> into <c>long</c> holds.</remarks>
+        public static bool IsSameOrWidenedValue(ITypeSymbol source, ITypeSymbol destination)
+        {
+            var sourceValue = Unwrap(source);
+            var destinationValue = Unwrap(destination);
+            return SymbolEqualityComparer.Default.Equals(sourceValue, destinationValue)
+                || IsWidened(sourceValue, destinationValue);
+        }
+
         /// <summary>The expression that reads <paramref name="sourceAccess"/> as the destination type.</summary>
         /// <remarks>A null nullable source read into a non-nullable destination gives its default value.</remarks>
         public static string Read(string sourceAccess, ITypeSymbol source, ITypeSymbol destination)
@@ -63,21 +73,16 @@ namespace DeltaMapper.SourceGen
                 : sourceAccess;
 
         private static bool IsConvertible(ITypeSymbol source, ITypeSymbol destination)
-        {
-            var sourceValue = Unwrap(source);
-            var destinationValue = Unwrap(destination);
+            => IsSameOrWidenedValue(source, destination) && Unwrap(source).IsValueType
+                && !IsNullEnumIntoNonNullableEnum(source, destination);
 
-            if (SymbolEqualityComparer.Default.Equals(sourceValue, destinationValue))
-            {
-                // Only the nullability differs; the runtime throws on a null enum into a non-nullable enum.
-                var nullEnumIntoEnum = IsNullable(source) && !IsNullable(destination)
-                    && sourceValue.TypeKind == TypeKind.Enum;
-                return sourceValue.IsValueType && !nullEnumIntoEnum;
-            }
+        // The runtime throws on a null enum into a non-nullable enum.
+        private static bool IsNullEnumIntoNonNullableEnum(ITypeSymbol source, ITypeSymbol destination)
+            => IsNullable(source) && !IsNullable(destination) && Unwrap(source).TypeKind == TypeKind.Enum;
 
-            return WideningTargets.TryGetValue(sourceValue.SpecialType, out var targets)
+        private static bool IsWidened(ITypeSymbol sourceValue, ITypeSymbol destinationValue)
+            => WideningTargets.TryGetValue(sourceValue.SpecialType, out var targets)
                 && System.Array.IndexOf(targets, destinationValue.SpecialType) >= 0;
-        }
 
         /// <summary>The type inside <c>Nullable&lt;T&gt;</c>, or the type itself.</summary>
         public static ITypeSymbol Unwrap(ITypeSymbol type)

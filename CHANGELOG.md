@@ -20,6 +20,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Map` and `ProjectTo` give `default` for a non-nullable value member whose `NullSubstitute` value is null, when its source member is null or it has no source member.
 - The source generator maps a pair that one profile class declares more than once, and a profile class whose `[GenerateMap]` attributes are spread over several partial declarations.
 - The source generator maps one source type to several destination types that share a simple name within one profile class, through `IMapper`.
+- A generated map gives the `[NullSubstitute]` value for a null source member that widens to its destination's type (`int?` into `long`), as `Map` does.
 
 ---
 

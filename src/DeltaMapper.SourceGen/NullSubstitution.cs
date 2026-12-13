@@ -7,7 +7,7 @@ namespace DeltaMapper.SourceGen
     internal static class NullSubstitution
     {
         /// <summary>The expression <c>src.Member ?? value</c>, or null when the members take no substitute.</summary>
-        /// <remarks>The members may differ only by nullability: <c>int?</c> into <c>int</c> takes it too.</remarks>
+        /// <remarks>A widened pair takes a value of the destination's own type: <c>int?</c> into <c>long</c>.</remarks>
         public static string? Read(IPropertySymbol srcProp, IPropertySymbol dstProp, object? value)
         {
             if (value is null)
@@ -18,23 +18,28 @@ namespace DeltaMapper.SourceGen
             var sourceCanBeNull = source.IsReferenceType || ValueConversion.IsNullable(source);
             var valueType = ValueConversion.Unwrap(destination);
 
-            if (!sourceCanBeNull || !SymbolEqualityComparer.Default.Equals(ValueConversion.Unwrap(source), valueType))
+            if (!sourceCanBeNull || !ValueConversion.IsSameOrWidenedValue(source, destination))
                 return null;
 
             if (valueType is IArrayTypeSymbol || (valueType is INamedTypeSymbol named && IsStructuredType(named)))
                 return null;
 
-            return $"src.{srcProp.Name} ?? {Literal(value, valueType)}";
+            var widened = !SymbolEqualityComparer.Default.Equals(ValueConversion.Unwrap(source), valueType);
+            if (widened && value.GetType().Name != valueType.MetadataName)
+                return null; // `??` would take the literal's type, which may not convert to the destination's
+
+            return $"src.{srcProp.Name} ?? {Literal(value, valueType, widened)}";
         }
 
         private static bool IsStructuredType(INamedTypeSymbol type)
             => TypeShapes.IsComplexType(type) || TypeShapes.IsListType(type);
 
-        /// <summary>The constant as C# source; an enum constant carries its integer, so it is cast back.</summary>
-        private static string Literal(object? value, ITypeSymbol valueType)
+        /// <summary>The constant as C# source, cast to the destination type for an enum and a widened pair.</summary>
+        private static string Literal(object? value, ITypeSymbol valueType, bool widened)
         {
             var literal = EmitHelper.FormatConstantLiteral(value);
-            return valueType.TypeKind == TypeKind.Enum ? $"({valueType.ToDisplayString()})({literal})" : literal;
+            var needsCast = widened || valueType.TypeKind == TypeKind.Enum;
+            return needsCast ? $"({valueType.ToDisplayString()})({literal})" : literal;
         }
     }
 }
