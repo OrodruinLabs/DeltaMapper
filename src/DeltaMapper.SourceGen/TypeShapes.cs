@@ -6,6 +6,8 @@ namespace DeltaMapper.SourceGen
     /// <summary>Classifies member types by how the emitter maps them: collection, nested object or value.</summary>
     internal static class TypeShapes
     {
+        private const int SingleDimension = 1;
+
         /// <summary>True for <c>List&lt;T&gt;</c> and the collection interfaces mapped element by element.</summary>
         public static bool IsListType(INamedTypeSymbol type)
         {
@@ -18,11 +20,24 @@ namespace DeltaMapper.SourceGen
                    fullName == "System.Collections.Generic.IReadOnlyList<T>";
         }
 
-        /// <summary>The element type of an array or a generic that enumerates its type argument, else null.</summary>
-        /// <remarks>A generic counts only if it implements IEnumerable{T} of its argument; a string does not.</remarks>
+        /// <summary>The element type of a 1-D array or an <c>IEnumerable&lt;T&gt;</c>; none for a string.</summary>
+        /// <remarks>A generic enumerating its one argument gives it; else the sole IEnumerable{T}.</remarks>
         public static ITypeSymbol? GetEnumerableElementType(ITypeSymbol type)
         {
-            if (type is IArrayTypeSymbol array) return array.ElementType;
+            if (type.SpecialType == SpecialType.System_String)
+                return null;
+
+            if (GetDeclaredElementType(type) is { } declared)
+                return declared;
+
+            var enumerables = type.AllInterfaces.Where(IsEnumerable).ToList();
+            return enumerables.Count == 1 ? enumerables[0].TypeArguments[0] : null;
+        }
+
+        /// <summary>The element type a 1-D array or a one-type-argument generic states; none otherwise.</summary>
+        private static ITypeSymbol? GetDeclaredElementType(ITypeSymbol type)
+        {
+            if (GetSingleDimensionArrayElementType(type) is { } arrayElement) return arrayElement;
             if (type is not INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } named) return null;
 
             var argument = named.TypeArguments[0];
@@ -31,9 +46,15 @@ namespace DeltaMapper.SourceGen
                 : null;
         }
 
+        /// <summary>The element type of a single-dimension array; none for any other type.</summary>
+        public static ITypeSymbol? GetSingleDimensionArrayElementType(ITypeSymbol type)
+            => type is IArrayTypeSymbol { Rank: SingleDimension } array ? array.ElementType : null;
+
+        private static bool IsEnumerable(INamedTypeSymbol type)
+            => type.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T;
+
         private static bool IsEnumerableOf(INamedTypeSymbol type, ITypeSymbol element)
-            => type.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
-               SymbolEqualityComparer.Default.Equals(type.TypeArguments[0], element);
+            => IsEnumerable(type) && SymbolEqualityComparer.Default.Equals(type.TypeArguments[0], element);
 
         /// <summary>True for a class or struct that is not a primitive, collection, enum or nullable.</summary>
         public static bool IsComplexType(INamedTypeSymbol type)

@@ -48,8 +48,8 @@ namespace DeltaMapper.SourceGen
             if (substitute is not null && NullSubstitution.Read(srcProp, dstProp, substitute.Value) is { } substituted)
                 return new MemberCopy(substituted);
 
-            if (dstType is IArrayTypeSymbol dstArray)
-                return BuildCollectionValue(srcProp, dstProp, dstArray.ElementType, "ToArray", knownPairs);
+            if (TypeShapes.GetSingleDimensionArrayElementType(dstType) is { } dstArrayElement)
+                return BuildCollectionValue(srcProp, dstProp, dstArrayElement, "ToArray", knownPairs);
 
             if (dstType is INamedTypeSymbol dstList && TypeShapes.IsListType(dstList))
                 return BuildCollectionValue(srcProp, dstProp, dstList.TypeArguments[0], "ToList", knownPairs);
