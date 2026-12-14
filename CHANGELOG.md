@@ -9,6 +9,12 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.4] — 2026-12-14
+
+### Fixed
+
+- `IMapper.Map` on a mapper that maps many type pairs keeps one route slot per pair instead of reallocating on each new pair; 1.3.3 could throw past about 30 pairs.
+
 ## [1.3.3] — 2026-12-14
 
 ### Security
@@ -548,7 +554,8 @@ Initial release.
 - On-demand benchmark workflow via `workflow_dispatch`
 - BenchmarkDotNet suite comparing against Mapperly, AutoMapper, and hand-written code
 
-[Unreleased]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.3...HEAD
+[Unreleased]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.4...HEAD
+[1.3.4]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.3...v1.3.4
 [1.3.3]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.0...v1.3.1

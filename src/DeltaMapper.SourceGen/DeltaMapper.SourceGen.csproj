@@ -7,7 +7,7 @@
 
     <!-- NuGet package identity -->
     <PackageId>DeltaMapper.SourceGen</PackageId>
-    <Version>1.3.3</Version>
+    <Version>1.3.4</Version>
     <Authors>Jose Mejia</Authors>
     <Description>Roslyn source generator for DeltaMapper. Attach [GenerateMap] to a partial profile class and get compile-time mapping delegates with zero reflection at runtime. Customize maps with [IgnoreMember], [MapMember], and [NullSubstitute] attributes. Includes DM001/DM002/DM003/DM004/DM005 analyzer diagnostics. MIT licensed.</Description>
     <PackageTags>mapper;source-generator;roslyn;analyzer;dto;diff;patch;net8;net9;net10;csharp</PackageTags>
@@ -18,7 +18,7 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
-    <PackageReleaseNotes>v1.3.3: Map, Patch and generated maps throw a DeltaMapperException on a deeply nested graph instead of overflowing the stack; update DeltaMapper and DeltaMapper.SourceGen. See CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.3.4: fixes IMapper.Map failing on a mapper with many type pairs; see CHANGELOG.md.</PackageReleaseNotes>
     <!-- RS2008: release-tracking manifests are intentionally omitted for this prerelease source generator package -->
     <NoWarn>$(NoWarn);RS2008</NoWarn>
   </PropertyGroup>
