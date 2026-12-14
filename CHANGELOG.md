@@ -9,6 +9,8 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.2] — 2026-12-14
+
 ### Changed
 
 - `IMemberOptions<TSrc>.NullSubstitute` and the generated `[NullSubstitute]` attribute take `object?`, so passing `null` compiles without a nullable warning (CS8625); a null value applies no substitute. A type that implements `IMemberOptions<TSrc>` declares `NullSubstitute(object? value)`.
@@ -19,6 +21,9 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Patch` compares each element of a list or array as it compares a member, so an array element reports `Member[0][1]` instead of `Member[0].SyncRoot[1]`, and a grown one `Member[0][2]` instead of `Member[0].Length`, `Member[0].LongLength` and `Member[0].SyncRoot[2]`.
 - `Patch` reports one `Modified` entry for a member whose value changes to a different kind of collection (a set to a list, or a list to a dictionary or an object); it no longer throws.
 - The source generator reuses the mapping sources it generated before when an edit leaves a profile's generated code unchanged.
+- `Patch` reads each type's snapshot properties once and reuses them on later calls and at nested levels; its entries are unchanged.
+- `Map` builds a constructor or record destination in one compiled delegate and checks constructor recursion only for a destination type that can reach itself.
+- `Patch` reports a changed `TimeSpan`, `DateOnly` or `TimeOnly` member, or its nullable form, as one `Modified` entry at the member, as for `DateTime`, instead of one entry for each of its properties (`Duration.Hours`, `Duration.Ticks`).
 
 ### Fixed
 
@@ -76,6 +81,10 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A struct whose constructor takes a parameter from a source member is built through that constructor, and its other parameters take their declared defaults (`readonly record struct P(int Id, string Name = "x")` from a source with `Id` gives `Id` and `Name` "x"). A struct with `init` members whose constructors take no parameter from the source is built default-initialised, as `new S()` builds it.
 - `Map` and `ProjectTo` build a type whose constructor has a `params` collection parameter (`params List<int>`, `params IEnumerable<int>`) that no source member feeds, giving a new empty collection for each destination; they threw at `Build`. Such a constructor is used only when no other constructor qualifies, a `params` collection a source member or `ForMember` feeds keeps its value, and a `params` span stays unresolved. `MemberMapInfo.HasDefaultValue` is true for the parameter no source feeds.
 - A destination member named for a path through a nullable struct member (`CoreLevel` for a `Core` member of type `Core?` and its `Level`) binds to that path in `Map` and `ProjectTo`, also under an included nullable struct, when it is the only source that feeds the member; it stayed unbound. A null nullable struct on the path, other than the included member itself, gives the member a default: `Map` keeps a destination initializer and `ProjectTo` gives the type's default.
+- `Map` gives a `NullSubstitute` member a non-null nested, collection, dictionary, enum or converted value (a registered type converter) mapped to the member's type, where 1.3.1 threw `InvalidCastException`; a value that is already an instance of the member's type is assigned as before, and a null source still gives the substitute.
+- `ProjectTo` projects a non-null nested, list, interface-declared list or array source into a `NullSubstitute` member, where 1.3.1 threw `ArgumentException` when the projection was built or `InvalidCastException` when the query ran; a null source gives the substitute, and a source the member's type can hold keeps its instance.
+- `Map` and `ProjectTo` convert a non-null source value of a `NullSubstitute` enum member into another enum type by name only for a nullable source enum with a substitute of the member's type, and only when the member is not a non-nullable enum of the source's underlying type; otherwise the value keeps its number, including a non-nullable source of another underlying type. Where 1.3.1 threw `InvalidCastException` in `Map` or `ArgumentException` in `ProjectTo`, they now convert, and every value 1.3.1 gave stays the same. A name the destination enum lacks still throws `DeltaMapperException` in `Map`, and `ProjectTo` gives the member the value it gives without a `NullSubstitute`.
+- `Map` maps a settable `Span<T>` property of a constructor-built destination, where 1.3.1 threw `InvalidProgramException`.
 
 ---
 
@@ -516,7 +525,8 @@ Initial release.
 - On-demand benchmark workflow via `workflow_dispatch`
 - BenchmarkDotNet suite comparing against Mapperly, AutoMapper, and hand-written code
 
-[Unreleased]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.2...HEAD
+[1.3.2]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.1.0...v1.2.0
