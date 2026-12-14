@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
@@ -9,20 +10,26 @@ namespace DeltaMapper.Diff;
 /// <summary>Compares before and after property snapshots, recursing into complex values by dot-notation key.</summary>
 internal static class DiffEngine
 {
-    /// <summary>Value-compared types: primitives, string, decimal, Int128, UInt128, Half, dates, Guid, enums.</summary>
+    private static readonly FrozenSet<Type> ValueComparedTypes = new[]
+    {
+        typeof(string),
+        typeof(decimal),
+        typeof(Int128),
+        typeof(UInt128),
+        typeof(Half),
+        typeof(DateTime),
+        typeof(DateTimeOffset),
+        typeof(TimeSpan),
+        typeof(DateOnly),
+        typeof(TimeOnly),
+        typeof(Guid),
+    }.ToFrozenSet();
+
+    /// <summary>Value-compared: primitives, enums and the types in <see cref="ValueComparedTypes"/>.</summary>
     internal static bool IsSimpleType(Type type)
     {
         var t = Nullable.GetUnderlyingType(type) ?? type;
-        return t.IsPrimitive
-            || t.IsEnum
-            || t == typeof(string)
-            || t == typeof(decimal)
-            || t == typeof(Int128)
-            || t == typeof(UInt128)
-            || t == typeof(Half)
-            || t == typeof(DateTime)
-            || t == typeof(DateTimeOffset)
-            || t == typeof(Guid);
+        return t.IsPrimitive || t.IsEnum || ValueComparedTypes.Contains(t);
     }
 
     /// <summary>Compares two root snapshots and emits a <see cref="PropertyChange"/> for each difference.</summary>
