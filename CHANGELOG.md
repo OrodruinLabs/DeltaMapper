@@ -9,12 +9,9 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added
-
-- A `Dictionary<K, V>` member maps into a `List<TDto>` member element by element when a map from `KeyValuePair<K, V>` to `TDto` is registered, and into a `List<KeyValuePair<K, V>>` member without one.
-
 ### Changed
 
+- `IMemberOptions<TSrc>.NullSubstitute` and the generated `[NullSubstitute]` attribute take `object?`, so passing `null` compiles without a nullable warning (CS8625); a null value applies no substitute. A type that implements `IMemberOptions<TSrc>` declares `NullSubstitute(object? value)`.
 - DM001 also reports an `init`-only destination member that generated code cannot set: one whose setter it cannot call (`private init`).
 - DM001 also reports a destination member that the generated map leaves unmapped when the first source member of that name, in any case, has an incompatible type, or when the first of several `[MapMember]` attributes for it names a missing source member.
 - `Patch` compares a set member (`ISet<T>` or `IReadOnlySet<T>`) by membership: an element only in the source is an `Added` entry and one only in the destination a `Removed` entry, both at the set member's path and matched by `Equals`, instead of a `Member.Count` entry when the count changes. A set of a class without an `Equals` override reports each element as `Removed` and `Added`. Set entries share the member's `PropertyName`, so group changes with `GroupBy`, not `ToDictionary`.
@@ -25,6 +22,9 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `Patch` reports a `Modified` entry when an `Int128`, `UInt128` or `Half` member, or its nullable form, changes; it reported no change before.
+- `Patch` and the diff snapshot no longer throw `TargetParameterCountException` on a destination type that declares an indexer; the indexer is not a diff entry.
+- A `Dictionary<K, V>` member maps into a `List<TDto>` member element by element when a map from `KeyValuePair<K, V>` to `TDto` is registered, and into a `List<KeyValuePair<K, V>>` member without one, where 1.3.1 threw `No mapping registered from 'Dictionary`2' to 'List`1'` for the member.
 - A collection whose destination element is a nullable struct (`List<Pt>` into `PtDto?[]` or `List<PtDto?>`) maps each element through the registered `Pt` to `PtDto` map in `Map`, `ProjectTo` and source-generated maps, and `Map` does the same for the values of a `Dictionary<string, PtDto?>`. A null element of a `Pt?` source gives null.
 - A generated map of a collection member whose destination element type has a nullable type argument (`WrapperDto<string?>` for the registered `WrapperDto<string>`) compiles without a nullability warning (CS8619) when the member is itself nullable.
 - The source generator maps a member whose `[NullSubstitute]` constant it cannot convert to the member's type (an integer on a `string` member, a string on an enum member, a number outside an enum's range, an array, a `typeof`) as it maps one without the attribute, instead of emitting code that does not compile or throwing.
