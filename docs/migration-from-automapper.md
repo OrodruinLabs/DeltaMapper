@@ -42,11 +42,18 @@ dotnet add package DeltaMapper
 
 ## DI registration
 
-**AutoMapper:**
+**AutoMapper 14.x and earlier:**
 
 ```csharp
 // Program.cs
 builder.Services.AddAutoMapper(typeof(UserProfile).Assembly);
+```
+
+**AutoMapper 15.x to 17.x:** every `AddAutoMapper` overload takes the configuration action first, and the action sets `cfg.LicenseKey`:
+
+```csharp
+// Program.cs
+builder.Services.AddAutoMapper(cfg => cfg.LicenseKey = "<key>", typeof(UserProfile).Assembly);
 ```
 
 **DeltaMapper:**
@@ -60,6 +67,10 @@ builder.Services.AddDeltaMapper(cfg =>
     cfg.AddProfilesFromAssemblyContaining<UserProfile>();
 });
 ```
+
+`AddDeltaMapper` takes no license key. Remove the `cfg.LicenseKey` line.
+
+Code that builds the configuration by hand changes the same way. From 15.0 the `MapperConfiguration` constructor takes an `ILoggerFactory` as a second argument (`new MapperConfiguration(cfg => ..., loggerFactory)`). `MapperConfiguration.Create` takes only the configuration action, so drop the logger factory argument.
 
 ---
 
@@ -187,6 +198,13 @@ find . -name "*.cs" -not -path "*/obj/*" \
   -exec sed -i 's/new MapperConfiguration(\(cfg\)/MapperConfiguration.Create(\1/g' {} +
 ```
 
+If you are on AutoMapper 15.x to 17.x, the second command leaves two lines that do not compile. Delete them by hand:
+
+- The `ILoggerFactory` argument after the configuration lambda: `MapperConfiguration.Create(cfg => ..., loggerFactory)` becomes `MapperConfiguration.Create(cfg => ...)`.
+- The `cfg.LicenseKey = ...;` line inside the lambda. `grep -rn "LicenseKey" --include="*.cs" .` lists them.
+
+The command matches a lambda whose parameter name starts with `cfg`; a map built with another name needs the same edit by hand.
+
 Review the diff after running these scripts — edge cases (inline `Profile` subclasses, `IMapper` injected as `AutoMapper.IMapper`, etc.) may need manual attention.
 
 ---
@@ -208,6 +226,7 @@ Review the diff after running these scripts — edge cases (inline `Profile` sub
 | `IMappingAction<Src, Dst>` | Use `BeforeMap` / `AfterMap` hooks |
 | `IValueConverter<TSrcMember, TDstMember>` | Not implemented — use a `MapFrom` resolver |
 | `IValueResolver<Src, Dst, TMember>` | Not implemented — use a `MapFrom` resolver |
+| `Include<TBaseSrc, TBaseDst>()` / `IncludeBase<...>()` / `IncludeAllDerived()` (inheritance maps) | Not implemented. A map applies to its exact source and destination types; a base-type map is not applied to a derived instance. Register a `CreateMap` for each derived pair and state the shared members in each. An interface-typed member or element with no map of its own is mapped with the map of the instance's class |
 | `ProjectTo` parameters and explicit expansion | Not implemented |
 | Global `ForAllMaps` / `ForAllPropertyMaps` | Not supported |
 | Open generics mapping | Not supported |
