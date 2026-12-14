@@ -1,6 +1,4 @@
-using System.Reflection;
 using DeltaMapper.Diff;
-using DeltaMapper.Planning;
 using FluentAssertions;
 using Xunit;
 using static DeltaMapper.UnitTests.TestMappers;
@@ -9,39 +7,52 @@ namespace DeltaMapper.UnitTests;
 
 public class PatchAllocationTests
 {
+    // Measured at 728 B for the Order patch on net10.0, with about 10 percent of margin for the other runtimes.
+    private const long OrderPatchBytesBound = 800;
+
     [Fact]
     public void Patch_NothingChanged_AllocatesNoMoreThanTheMapTheTwoSnapshotsAndTheComparison()
     {
         var mapper = MapperFor(p => p.Add<Order, Order>());
         var source = new Order { Id = 1, Name = "a", Total = 3 };
         var destination = new Order { Id = 1, Name = "a", Total = 3 };
-        var properties = TypeInspection.MatchableProperties(typeof(Order));
+        var layout = SnapshotLayout.For(typeof(Order));
 
         var patched = AllocationMeter.BytesPerCall(() => mapper.Patch(source, destination));
-        var expected = AllocationMeter.BytesPerCall(() => HandWrittenPatch(mapper, properties, source, destination));
+        var expected = AllocationMeter.BytesPerCall(() => HandWrittenPatch(mapper, layout, source, destination));
 
-        patched.Should().BeLessThanOrEqualTo(expected, "the destination's properties are looked up once, not on every call");
+        patched.Should().BeLessThanOrEqualTo(expected, "the properties are read by compiled getters, not looked up");
+        patched.Should().BeLessThanOrEqualTo(OrderPatchBytesBound, "the snapshots are two arrays, not dictionaries");
     }
 
     [Fact]
-    public void Snapshot_OfANestedValue_AllocatesNoMoreThanASnapshotOfPrebuiltProperties()
+    public void Layout_OfAType_IsBuiltOnceAndFoundWithoutAllocating()
     {
-        var nested = new Order { Id = 1, Name = "a", Total = 3 };
-        var properties = TypeInspection.MatchableProperties(typeof(Order));
+        var first = SnapshotLayout.For(typeof(Order));
 
-        var bytesWithLookup = AllocationMeter.BytesPerCall(() => DiffEngine.Snapshot(nested));
-        var bytesWithPrebuilt = AllocationMeter.BytesPerCall(() => DiffEngine.Snapshot(properties, nested));
+        var bytes = AllocationMeter.BytesPerCall(() => SnapshotLayout.For(typeof(Order)));
 
-        bytesWithLookup.Should().BeLessThanOrEqualTo(bytesWithPrebuilt, "a nested value's properties come from the per-type cache");
+        SnapshotLayout.For(typeof(Order)).Should().BeSameAs(first);
+        bytes.Should().Be(0, "a nested value's layout comes from the per-type cache");
     }
 
-    private static MappingDiff<Order> HandWrittenPatch(IMapper mapper, PropertyInfo[] properties, Order source, Order destination)
+    private static MappingDiff<Order> HandWrittenPatch(
+        IMapper mapper,
+        SnapshotLayout layout,
+        Order source,
+        Order destination)
     {
-        var before = DiffEngine.Snapshot(properties, destination);
+        var before = new Snapshot(layout, [destination.Id, destination.Name, destination.Total]);
         var result = mapper.Map(source, destination);
-        var after = DiffEngine.Snapshot(properties, result);
-        return new MappingDiff<Order> { Result = result, Changes = DiffEngine.Compare(before, after, destination, result) };
+        var after = new Snapshot(layout, [result.Id, result.Name, result.Total]);
+        var changes = DiffEngine.Compare(before, after, destination, result);
+        return new MappingDiff<Order> { Result = result, Changes = changes };
     }
 
-    private sealed class Order { public int Id { get; set; } public string Name { get; set; } = ""; public int Total { get; set; } }
+    private sealed class Order
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public int Total { get; set; }
+    }
 }

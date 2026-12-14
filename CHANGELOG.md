@@ -15,6 +15,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A list or array member whose element type is reached only through that member finds a repeated source element by comparing it with the earlier elements, for lists of up to 16 elements, instead of registering each element for the call; a longer list registers each element as before. The collection benchmark's runtime path allocates 568 B against AutoMapper's 712 B in the same run.
 - A self-referencing `List<T>` or `T[]` member, such as a tree of nodes, maps through the same compiled typed loop as other collections. The recursive benchmark's runtime path allocates 10.43 KB against AutoMapper's 10.53 KB in the same run.
 - `IMapper.Map<TSource, TDestination>` on a pair served by generated code resolves the pair through a per-pair static slot instead of a dictionary lookup; a dropped mapper and its configuration stay collectable.
+- `Patch` allocates less: it reads each destination property through a getter compiled once per type and keeps the values in an array; its entries and the exceptions its getters throw are unchanged.
 
 ## [1.3.2] — 2026-12-14
 

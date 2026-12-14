@@ -2,7 +2,6 @@ using System.Collections;
 using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Globalization;
-using System.Reflection;
 using DeltaMapper.Planning;
 
 namespace DeltaMapper.Diff;
@@ -38,11 +37,7 @@ internal static class DiffEngine
     /// <param name="beforeRoot">The root object before the patch; it is not compared again by its properties.</param>
     /// <param name="afterRoot">The root object after the patch; it is not compared again by its properties.</param>
     /// <remarks>Properties that are null in both are skipped; complex values are compared recursively.</remarks>
-    internal static List<PropertyChange> Compare(
-        Dictionary<string, object?> before,
-        Dictionary<string, object?> after,
-        object beforeRoot,
-        object afterRoot)
+    internal static List<PropertyChange> Compare(Snapshot before, Snapshot after, object beforeRoot, object afterRoot)
     {
         var run = new DiffRun();
         run.Enter(beforeRoot, afterRoot, CollectionKind.Properties);
@@ -50,17 +45,16 @@ internal static class DiffEngine
         return run.Changes;
     }
 
-    /// <summary>Compares the members of two snapshots by name, prefixing each path.</summary>
-    private static void CompareMembers(
-        Dictionary<string, object?> before,
-        Dictionary<string, object?> after,
-        string prefix,
-        DiffRun run)
+    /// <summary>Compares the members of two snapshots, by position for one layout and by name otherwise.</summary>
+    private static void CompareMembers(Snapshot before, Snapshot after, string prefix, DiffRun run)
     {
-        foreach (var key in before.Keys)
+        var sameLayout = before.SharesLayoutWith(after);
+
+        for (var position = 0; position < before.Count; position++)
         {
-            after.TryGetValue(key, out var afterValue);
-            CompareValue(prefix + key, before[key], afterValue, run);
+            var name = before.NameAt(position);
+            var afterValue = sameLayout ? after.ValueAt(position) : after.ValueOf(name);
+            CompareValue(prefix + name, before.ValueAt(position), afterValue, run);
         }
     }
 
@@ -122,11 +116,19 @@ internal static class DiffEngine
                 CompareSet((IEnumerable)before, (IEnumerable)after, path, run);
                 break;
             case CollectionKind.Properties:
-                CompareMembers(Snapshot(before), Snapshot(after), path + ".", run);
+                CompareObjects(before, after, path, run);
                 break;
             default:
                 throw new UnreachableException();
         }
+    }
+
+    /// <summary>Compares two objects by their properties, each read through the layout of its own type.</summary>
+    private static void CompareObjects(object before, object after, string path, DiffRun run)
+    {
+        var beforeSnapshot = SnapshotLayout.For(before.GetType()).Read(before);
+        var afterSnapshot = SnapshotLayout.For(after.GetType()).Read(after);
+        CompareMembers(beforeSnapshot, afterSnapshot, path + ".", run);
     }
 
     /// <summary>Compares two lists element by element by index; extra items are Added or Removed.</summary>
@@ -244,21 +246,6 @@ internal static class DiffEngine
     /// <summary>Builds the path of an entry: <c>Member[0]</c> for a position, <c>Member[key]</c> for a key.</summary>
     private static string EntryPath(string path, object entry)
         => string.Create(CultureInfo.InvariantCulture, $"{path}[{entry}]");
-
-    /// <summary>Snapshots the target's readable public properties, indexers excluded; it does not recurse.</summary>
-    internal static Dictionary<string, object?> Snapshot(object target)
-        => Snapshot(TypeInspection.CachedMatchableProperties(target.GetType()), target);
-
-    /// <summary>Snapshots the given properties of the target by name; it does not recurse.</summary>
-    internal static Dictionary<string, object?> Snapshot(PropertyInfo[] properties, object target)
-    {
-        var snapshot = new Dictionary<string, object?>(properties.Length);
-
-        foreach (var property in properties)
-            snapshot[property.Name] = property.GetValue(target);
-
-        return snapshot;
-    }
 
     /// <summary>The changes of one comparison and the object pairs being compared above the current value.</summary>
     private sealed class DiffRun
