@@ -21,6 +21,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Patch` compares a queue, stack, linked list, dictionary key or value collection or other `ICollection<T>` member by position at `Member[i]`, as it compares a list, instead of by its properties (`Member.Count`); a collection's own properties are not compared.
 - `Patch` compares each element of a list or array as it compares a member, so an array element reports `Member[0][1]` instead of `Member[0].SyncRoot[1]`, and a grown one `Member[0][2]` instead of `Member[0].Length`, `Member[0].LongLength` and `Member[0].SyncRoot[2]`.
 - `Patch` reports one `Modified` entry for a member whose value changes to a different kind of collection (a set to a list, or a list to a dictionary or an object); it no longer throws.
+- The source generator reuses the mapping sources it generated before when an edit leaves a profile's generated code unchanged.
 
 ### Fixed
 

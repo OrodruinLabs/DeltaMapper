@@ -10,7 +10,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
         /// <summary>Reports DM001 for each unmatched, non-ignored writable destination property.</summary>
         /// <remarks>A source property matches by name and type; [IgnoreMember] and [MapMember] suppress it.</remarks>
         public static void ReportUnmappedProperties(
-            SourceProductionContext context,
+            List<DiagnosticInfo> diagnostics,
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
@@ -42,21 +42,21 @@ namespace DeltaMapper.SourceGen.Diagnostics
 
                 if (!hasMatch)
                 {
-                    var diagnostic = Diagnostic.Create(
+                    var diagnostic = DiagnosticInfo.Create(
                         DiagnosticDescriptors.UnmappedDestinationProperty,
                         attributeLocation,
                         dstProp.Name,
                         dst.Name,
                         src.Name);
 
-                    context.ReportDiagnostic(diagnostic);
+                    diagnostics.Add(diagnostic);
                 }
             }
         }
 
         /// <summary>Reports DM003 for [IgnoreMember] or [NullSubstitute] member missing from the destination.</summary>
         public static void ReportInvalidIgnoreMembers(
-            SourceProductionContext context,
+            List<DiagnosticInfo> diagnostics,
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
@@ -71,13 +71,13 @@ namespace DeltaMapper.SourceGen.Diagnostics
 
                 if (MappableProperties.FindByName(dstProps, ignore.TargetMember) is null)
                 {
-                    var diagnostic = Diagnostic.Create(
+                    var diagnostic = DiagnosticInfo.Create(
                         DiagnosticDescriptors.IgnoreMemberPropertyNotFound,
                         ignore.Location,
                         ignore.TargetMember,
                         dst.Name);
 
-                    context.ReportDiagnostic(diagnostic);
+                    diagnostics.Add(diagnostic);
                 }
             }
 
@@ -88,20 +88,20 @@ namespace DeltaMapper.SourceGen.Diagnostics
 
                 if (MappableProperties.FindByName(dstProps, nullSub.TargetMember) is null)
                 {
-                    var diagnostic = Diagnostic.Create(
+                    var diagnostic = DiagnosticInfo.Create(
                         DiagnosticDescriptors.IgnoreMemberPropertyNotFound,
                         nullSub.Location,
                         nullSub.TargetMember,
                         dst.Name);
 
-                    context.ReportDiagnostic(diagnostic);
+                    diagnostics.Add(diagnostic);
                 }
             }
         }
 
         /// <summary>Reports DM004 for each [MapMember] whose source and destination property types differ.</summary>
         public static void ReportIncompatibleMapMembers(
-            SourceProductionContext context,
+            List<DiagnosticInfo> diagnostics,
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
@@ -122,44 +122,44 @@ namespace DeltaMapper.SourceGen.Diagnostics
                 // Report DM003 when the source property doesn't exist
                 if (srcProp is null)
                 {
-                    var diagnostic = Diagnostic.Create(
+                    var diagnostic = DiagnosticInfo.Create(
                         DiagnosticDescriptors.IgnoreMemberPropertyNotFound,
                         mapMember.Location,
                         mapMember.SourceMember,
                         src.Name);
-                    context.ReportDiagnostic(diagnostic);
+                    diagnostics.Add(diagnostic);
                     continue;
                 }
 
                 // Report DM003 when the destination property doesn't exist
                 if (dstProp is null)
                 {
-                    var diagnostic = Diagnostic.Create(
+                    var diagnostic = DiagnosticInfo.Create(
                         DiagnosticDescriptors.IgnoreMemberPropertyNotFound,
                         mapMember.Location,
                         mapMember.DestinationMember,
                         dst.Name);
-                    context.ReportDiagnostic(diagnostic);
+                    diagnostics.Add(diagnostic);
                     continue;
                 }
 
                 // A [MapMember] onto a member generated code cannot assign leaves that member unmapped.
                 if (!properties.CanFill(dstProp))
                 {
-                    var diagnostic = Diagnostic.Create(
+                    var diagnostic = DiagnosticInfo.Create(
                         DiagnosticDescriptors.UnmappedDestinationProperty,
                         mapMember.Location,
                         dstProp.Name,
                         dst.Name,
                         src.Name);
-                    context.ReportDiagnostic(diagnostic);
+                    diagnostics.Add(diagnostic);
                     continue;
                 }
 
                 if (PropertyAssignment.Build(
                         srcProp, dstProp, knownPairs, config.FindNullSubstitute(src, dst, dstProp.Name)) is null)
                 {
-                    var diagnostic = Diagnostic.Create(
+                    var diagnostic = DiagnosticInfo.Create(
                         DiagnosticDescriptors.MapMemberTypeIncompatible,
                         mapMember.Location,
                         srcProp.Name,
@@ -169,14 +169,14 @@ namespace DeltaMapper.SourceGen.Diagnostics
                         dst.Name,
                         dstProp.Type.ToDisplayString());
 
-                    context.ReportDiagnostic(diagnostic);
+                    diagnostics.Add(diagnostic);
                 }
             }
         }
 
         /// <summary>Reports DM002 for an unresolved [GenerateMap] type; returns the (src, dst) pair, or null.</summary>
         public static (INamedTypeSymbol Src, INamedTypeSymbol Dst)? ResolveAndValidateTypes(
-            SourceProductionContext context,
+            List<DiagnosticInfo> diagnostics,
             AttributeData attr,
             Location attributeLocation)
         {
@@ -191,20 +191,20 @@ namespace DeltaMapper.SourceGen.Diagnostics
 
             if (srcInvalid)
             {
-                var diag = Diagnostic.Create(
+                var diag = DiagnosticInfo.Create(
                     DiagnosticDescriptors.TypeNotFound,
                     attributeLocation,
                     "source (first argument)");
-                context.ReportDiagnostic(diag);
+                diagnostics.Add(diag);
             }
 
             if (dstInvalid)
             {
-                var diag = Diagnostic.Create(
+                var diag = DiagnosticInfo.Create(
                     DiagnosticDescriptors.TypeNotFound,
                     attributeLocation,
                     "destination (second argument)");
-                context.ReportDiagnostic(diag);
+                diagnostics.Add(diag);
             }
 
             if (srcInvalid || dstInvalid)

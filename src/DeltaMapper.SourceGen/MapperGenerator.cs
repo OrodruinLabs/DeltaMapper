@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Threading;
 
 namespace DeltaMapper.SourceGen
 {
@@ -26,17 +27,36 @@ namespace DeltaMapper.SourceGen
             context.RegisterPostInitializationOutput(ctx =>
                 ctx.AddSource(MapMemberAttributeSource.HintName, MapMemberAttributeSource.Source));
 
-            // 2. Create syntax provider that filters for classes with [GenerateMap]
-            var classDeclarations = context.SyntaxProvider
+            // 2. Analyze and emit each profile where its symbols are live; only text and diagnostics leave
+            var profileOutputs = context.SyntaxProvider
                 .ForAttributeWithMetadataName(
                     GenerateMapAttributeSource.AttributeName,
                     predicate: static (node, _) => node is ClassDeclarationSyntax,
-                    transform: static (ctx, _) => GetMappingInfo(ctx))
-                .Where(static m => m is not null);
+                    transform: static (ctx, cancellationToken) => BuildProfileOutput(ctx, cancellationToken))
+                .WithTrackingName(TrackingNames.ProfileOutput);
 
-            // 3. Register source output
-            context.RegisterSourceOutput(classDeclarations.Collect(),
-                static (spc, infos) => Execute(spc, infos));
+            // 3. Report each profile's diagnostics, and add the files of all profiles under names unique across them
+            var diagnostics = profileOutputs
+                .Select(static (output, _) => output.Diagnostics)
+                .WithTrackingName(TrackingNames.Diagnostics);
+            context.RegisterSourceOutput(diagnostics, static (spc, profileDiagnostics) => ReportDiagnostics(spc, profileDiagnostics));
+
+            var generatedSources = profileOutputs
+                .Select(static (output, _) => output.Stems)
+                .Collect()
+                .WithTrackingName(TrackingNames.GeneratedSources);
+            context.RegisterSourceOutput(generatedSources, static (spc, profiles) => AddSources(spc, profiles));
+        }
+
+        private static ProfileOutput BuildProfileOutput(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
+        {
+            var info = GetMappingInfo(context);
+            if (info is null) return ProfileOutput.None;
+
+            var diagnostics = new List<DiagnosticInfo>();
+            var plan = Analyze(diagnostics, info, cancellationToken);
+            var stems = plan is null ? new List<GeneratedStem>() : Emit(plan, cancellationToken);
+            return new ProfileOutput(new EquatableArray<GeneratedStem>(stems), new EquatableArray<DiagnosticInfo>(diagnostics));
         }
 
         private static MappingInfo? GetMappingInfo(GeneratorAttributeSyntaxContext context)
@@ -163,22 +183,22 @@ namespace DeltaMapper.SourceGen
                 && classDecl.Span.Contains(firstReference.Span);
         }
 
-        /// <summary>Plans every profile first, so one rule can name the files of all of them.</summary>
-        private static void Execute(SourceProductionContext context, ImmutableArray<MappingInfo?> infos)
+        private static void ReportDiagnostics(SourceProductionContext context, EquatableArray<DiagnosticInfo> diagnostics)
         {
-            var plans = infos
-                .OfType<MappingInfo>()
-                .Select(info => Analyze(context, info))
-                .OfType<ProfilePlan>()
-                .ToList();
-            var hintNames = HintNames.Resolve(plans.Select(plan => (plan.Info.ProfileClass, plan.Pairs)));
-
-            foreach (var plan in plans)
-                Emit(context, plan, hintNames[plan.Info.ProfileClass]);
+            foreach (var diagnostic in diagnostics)
+                context.ReportDiagnostic(diagnostic.ToDiagnostic());
         }
 
-        /// <summary>Reports the profile's diagnostics and keeps its pairs; null when no pair is left to emit.</summary>
-        private static ProfilePlan? Analyze(SourceProductionContext context, MappingInfo info)
+        /// <summary>Adds every profile's sources, so one rule can name the files of all of them.</summary>
+        private static void AddSources(SourceProductionContext context, ImmutableArray<EquatableArray<GeneratedStem>> profiles)
+        {
+            var stems = profiles.SelectMany(profileStems => profileStems).ToList();
+            foreach (var (hintName, text) in HintNames.Resolve(stems))
+                context.AddSource(hintName, text);
+        }
+
+        /// <summary>Collects the profile's diagnostics and keeps its pairs; null when none is left to emit.</summary>
+        private static ProfilePlan? Analyze(List<DiagnosticInfo> diagnostics, MappingInfo info, CancellationToken cancellationToken)
         {
             var properties = new MappableProperties(info.Compilation, info.ProfileClass);
 
@@ -188,12 +208,13 @@ namespace DeltaMapper.SourceGen
 
             foreach (var (attr, location) in info.RawAttributes)
             {
-                var pair = MappingAnalyzer.ResolveAndValidateTypes(context, attr, location);
+                cancellationToken.ThrowIfCancellationRequested();
+                var pair = MappingAnalyzer.ResolveAndValidateTypes(diagnostics, attr, location);
                 if (pair is null || PropertyAssignment.HasPair(candidatePairs, pair.Value.Src, pair.Value.Dst)) continue;
 
                 if (!properties.CanConstruct(pair.Value.Dst))
                 {
-                    ReportNotConstructible(context, location, pair.Value, NoCallableConstructor);
+                    ReportNotConstructible(diagnostics, location, pair.Value, NoCallableConstructor);
                     continue;
                 }
 
@@ -201,15 +222,16 @@ namespace DeltaMapper.SourceGen
                 candidates.Add((pair.Value.Src, pair.Value.Dst, location));
             }
 
-            var validMappings = KeepBuildablePairs(context, properties, candidates, info.Config);
+            var validMappings = KeepBuildablePairs(diagnostics, properties, candidates, info.Config, cancellationToken);
             var pairs = new ProfilePairs(validMappings.Select(mapping => (mapping.Src, mapping.Dst)).ToList());
 
             // DM001, DM003 and DM004 cover kept pairs only; a dropped one already has DM002 or DM005.
             foreach (var (src, dst, location) in validMappings)
             {
-                MappingAnalyzer.ReportUnmappedProperties(context, properties, src, dst, pairs, location, info.Config);
-                MappingAnalyzer.ReportInvalidIgnoreMembers(context, properties, src, dst, info.Config);
-                MappingAnalyzer.ReportIncompatibleMapMembers(context, properties, src, dst, pairs, info.Config);
+                cancellationToken.ThrowIfCancellationRequested();
+                MappingAnalyzer.ReportUnmappedProperties(diagnostics, properties, src, dst, pairs, location, info.Config);
+                MappingAnalyzer.ReportInvalidIgnoreMembers(diagnostics, properties, src, dst, info.Config);
+                MappingAnalyzer.ReportIncompatibleMapMembers(diagnostics, properties, src, dst, pairs, info.Config);
             }
 
             return validMappings.Count == 0 ? null : new ProfilePlan(info, properties, pairs);
@@ -218,24 +240,30 @@ namespace DeltaMapper.SourceGen
         /// <summary>Drops pairs whose required members stay unset, repeating until the kept pairs are stable.</summary>
         /// <remarks>Nested members read the kept pairs, so dropping one pair can leave its parent unset too.</remarks>
         private static List<(INamedTypeSymbol Src, INamedTypeSymbol Dst, Location Location)> KeepBuildablePairs(
-            SourceProductionContext context,
+            List<DiagnosticInfo> diagnostics,
             MappableProperties properties,
             List<(INamedTypeSymbol Src, INamedTypeSymbol Dst, Location Location)> candidates,
-            AttributeConfig config)
+            AttributeConfig config,
+            CancellationToken cancellationToken)
         {
             var kept = candidates;
             while (true)
             {
                 var keptPairs = new ProfilePairs(kept.Select(pair => (pair.Src, pair.Dst)).ToList());
-                var unsetByPair = kept
-                    .Select(pair => (Pair: pair, Unset: EmitHelper.UnsetRequiredMembers(properties, pair.Src, pair.Dst, keptPairs, config)))
-                    .Where(judged => judged.Unset.Count > 0)
-                    .ToList();
+                var unsetByPair = new List<((INamedTypeSymbol Src, INamedTypeSymbol Dst, Location Location) Pair, IReadOnlyList<string> Unset)>();
+                foreach (var pair in kept)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var unset = EmitHelper.UnsetRequiredMembers(properties, pair.Src, pair.Dst, keptPairs, config);
+                    if (unset.Count > 0)
+                        unsetByPair.Add((pair, unset));
+                }
+
                 if (unsetByPair.Count == 0)
                     return kept;
 
                 foreach (var (pair, unset) in unsetByPair)
-                    ReportNotConstructible(context, pair.Location, (pair.Src, pair.Dst), UnsetRequiredMembersReason(unset));
+                    ReportNotConstructible(diagnostics, pair.Location, (pair.Src, pair.Dst), UnsetRequiredMembersReason(unset));
 
                 kept = kept.Except(unsetByPair.Select(judged => judged.Pair)).ToList();
             }
@@ -246,30 +274,41 @@ namespace DeltaMapper.SourceGen
                " are not set by generated code, and its constructor is not marked [SetsRequiredMembers]";
 
         private static void ReportNotConstructible(
-            SourceProductionContext context,
+            List<DiagnosticInfo> diagnostics,
             Location location,
             (INamedTypeSymbol Src, INamedTypeSymbol Dst) pair,
             string reason)
-            => context.ReportDiagnostic(Diagnostic.Create(
+            => diagnostics.Add(DiagnosticInfo.Create(
                 DiagnosticDescriptors.DestinationNotConstructible, location, pair.Dst.Name, pair.Src.Name, reason));
 
-        private static void Emit(SourceProductionContext context, ProfilePlan plan, HintNames hintNames)
+        private static List<GeneratedStem> Emit(ProfilePlan plan, CancellationToken cancellationToken)
         {
             var info = plan.Info;
+            var stems = new List<GeneratedStem>();
 
             // Emit one map-method file and one factory file per (src, dst) pair.
             foreach (var (src, dst) in plan.Pairs)
             {
-                var source = EmitHelper.EmitMapMethod(info.ProfileClass, plan.Properties, src, dst, plan.Pairs, info.Config);
-                context.AddSource(hintNames.Map(src, dst), source);
-
+                cancellationToken.ThrowIfCancellationRequested();
+                var mapSource = EmitHelper.EmitMapMethod(info.ProfileClass, plan.Properties, src, dst, plan.Pairs, info.Config);
                 var factorySource = EmitHelper.EmitFactoryMethod(info.ProfileClass, plan.Properties, src, dst, plan.Pairs, info.Config);
-                context.AddSource(hintNames.Factory(src, dst), factorySource);
+                stems.Add(new GeneratedStem(
+                    HintNames.PairKey(info.ProfileClass, src, dst),
+                    HintNames.PairStem(info.ProfileClass, src, dst),
+                    new EquatableArray<GeneratedSource>(new[]
+                    {
+                        new GeneratedSource(HintNames.NoSuffix, mapSource),
+                        new GeneratedSource(HintNames.FactorySuffix, factorySource),
+                    })));
             }
 
             // Emit one ModuleInitializer file per profile class (covers all pairs)
             var initSource = EmitHelper.EmitModuleInitializer(info.ProfileClass, plan.Pairs);
-            context.AddSource(hintNames.ModuleInitializer, initSource);
+            stems.Add(new GeneratedStem(
+                HintNames.ModuleInitializerKey(info.ProfileClass),
+                HintNames.ModuleInitializerStem(info.ProfileClass),
+                new EquatableArray<GeneratedSource>(new[] { new GeneratedSource(HintNames.NoSuffix, initSource) })));
+            return stems;
         }
     }
 

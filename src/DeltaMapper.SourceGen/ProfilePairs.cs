@@ -34,15 +34,13 @@ namespace DeltaMapper.SourceGen
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
         /// <summary>Compares pairs by the symbols they hold.</summary>
-        public sealed class Comparer : IEqualityComparer<(INamedTypeSymbol Src, INamedTypeSymbol Dst)>
+        private sealed class Comparer : IEqualityComparer<(INamedTypeSymbol Src, INamedTypeSymbol Dst)>
         {
-            private const int HashMultiplier = 31;
-
             public bool Equals((INamedTypeSymbol Src, INamedTypeSymbol Dst) x, (INamedTypeSymbol Src, INamedTypeSymbol Dst) y)
                 => SymbolEqualityComparer.Default.Equals(x.Src, y.Src) && SymbolEqualityComparer.Default.Equals(x.Dst, y.Dst);
 
             public int GetHashCode((INamedTypeSymbol Src, INamedTypeSymbol Dst) pair)
-                => unchecked(SymbolEqualityComparer.Default.GetHashCode(pair.Src) * HashMultiplier + SymbolEqualityComparer.Default.GetHashCode(pair.Dst));
+                => Hashing.Combine(SymbolEqualityComparer.Default.GetHashCode(pair.Src), SymbolEqualityComparer.Default.GetHashCode(pair.Dst));
         }
     }
 }
