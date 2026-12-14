@@ -5,7 +5,7 @@ using static DeltaMapper.UnitTests.TestMappers;
 
 namespace DeltaMapper.UnitTests;
 
-/// <summary>Pins that one mapper maps many distinct pairs through <see cref="IMapper.Map{TSource, TDestination}(TSource)"/>.</summary>
+/// <summary>Pins that one mapper maps many distinct pairs through <c>IMapper.Map</c>.</summary>
 public class PairRoutesGrowthTests
 {
     private static readonly Type[] Markers =
