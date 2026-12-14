@@ -78,9 +78,9 @@ public class SqliteProjectionTests : IDisposable
         public NullSubstituteNullProfile()
         {
             // Null is passed on purpose: the substitute is a null value.
-            CreateMap<ROrder, SubstitutedRankRec>().ForMember(d => d.Rank, o => o.NullSubstitute(null!));
-            CreateMap<ROrder, SubstitutedWideRankRec>().ForMember(d => d.Rank, o => o.NullSubstitute(null!));
-            CreateMap<ROrder, SubstitutedExtraRec>().ForMember(d => d.Extra, o => o.NullSubstitute(null!));
+            CreateMap<ROrder, SubstitutedRankRec>().ForMember(d => d.Rank, o => o.NullSubstitute(null));
+            CreateMap<ROrder, SubstitutedWideRankRec>().ForMember(d => d.Rank, o => o.NullSubstitute(null));
+            CreateMap<ROrder, SubstitutedExtraRec>().ForMember(d => d.Extra, o => o.NullSubstitute(null));
         }
     }
 

@@ -18,16 +18,15 @@ public class NullSubstituteNullValueTests
     {
         public NullSubstituteProfile()
         {
-            // Null is passed on purpose: the substitute is a null value.
-            CreateMap<Source, SettableDest>().ForMember(d => d.Count, o => o.NullSubstitute(null!));
-            CreateMap<Source, PositionalDest>().ForMember(d => d.Count, o => o.NullSubstitute(null!));
-            CreateMap<Source, NoSourceDest>().ForMember(d => d.Extra, o => o.NullSubstitute(null!));
-            CreateMap<Source, WideDest>().ForMember(d => d.Wide, o => o.NullSubstitute(null!));
-            CreateMap<Source, TokenIntDest>().ForMember(d => d.Token, o => o.NullSubstitute(null!));
-            CreateMap<Source, NameIntDest>().ForMember(d => d.Name, o => o.NullSubstitute(null!));
+            CreateMap<Source, SettableDest>().ForMember(d => d.Count, o => o.NullSubstitute(null));
+            CreateMap<Source, PositionalDest>().ForMember(d => d.Count, o => o.NullSubstitute(null));
+            CreateMap<Source, NoSourceDest>().ForMember(d => d.Extra, o => o.NullSubstitute(null));
+            CreateMap<Source, WideDest>().ForMember(d => d.Wide, o => o.NullSubstitute(null));
+            CreateMap<Source, TokenIntDest>().ForMember(d => d.Token, o => o.NullSubstitute(null));
+            CreateMap<Source, NameIntDest>().ForMember(d => d.Name, o => o.NullSubstitute(null));
             CreateMap<Source, NullableDest>()
-                .ForMember(d => d.Count, o => o.NullSubstitute(null!))
-                .ForMember(d => d.Name, o => o.NullSubstitute(null!));
+                .ForMember(d => d.Count, o => o.NullSubstitute(null))
+                .ForMember(d => d.Name, o => o.NullSubstitute(null));
         }
     }
 

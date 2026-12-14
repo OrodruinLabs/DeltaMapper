@@ -92,7 +92,7 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
         IsIgnored = true;
     }
 
-    public void NullSubstitute(object value)
+    public void NullSubstitute(object? value)
     {
         NullSubstituteValue = value;
         HasNullSubstitute = true;

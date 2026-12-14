@@ -36,7 +36,7 @@ public class FlattenedNullSubstituteProjectionTests
     [MemberData(nameof(OuterRows))]
     public void A_flattened_member_whose_substitute_is_null_gives_the_default_on_every_row(Outer source)
     {
-        var config = ConfigurationFor(p => p.Add<Outer, IntDest>().ForMember(d => d.InnerTotal, o => o.NullSubstitute(null!)));
+        var config = ConfigurationFor(p => p.Add<Outer, IntDest>().ForMember(d => d.InnerTotal, o => o.NullSubstitute(null)));
 
         new[] { source }.AsQueryable().Select(config.GetProjection<Outer, IntDest>()).Single().InnerTotal.Should().Be(0);
     }
