@@ -368,4 +368,21 @@ public class CircularReferenceTests : IDisposable
         result.Nodes.Should().HaveCount(2).And.OnlyContain(n => ReferenceEquals(n, result.Main));
         generatedRuns.Should().Be(1, "the node is reached three times and mapped once");
     }
+
+    [Fact]
+    public void Map_NodeHoldingItselfAsADictionaryValue_Terminates_AndTheValueIsTheResult()
+    {
+        const string key = "self";
+        var mapper = MapperFor(p => p.Add<KeyedNode, KeyedNodeDto>());
+        var node = new KeyedNode();
+        node.Children[key] = node;
+
+        var result = mapper.Map<KeyedNode, KeyedNodeDto>(node);
+
+        result.Children.Should().ContainKey(key).WhoseValue.Should().BeSameAs(result);
+    }
+
+    private sealed class KeyedNode { public Dictionary<string, KeyedNode> Children { get; set; } = []; }
+
+    private sealed class KeyedNodeDto { public Dictionary<string, KeyedNodeDto> Children { get; set; } = []; }
 }

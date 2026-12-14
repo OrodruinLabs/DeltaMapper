@@ -8,22 +8,9 @@ internal readonly record struct ChildMap(Type Source, Type Destination, bool IsM
     internal (Type, Type) Pair => (Source, Destination);
 }
 
-/// <summary>The graph of type pairs a map reaches through its nested, collection and dictionary members.</summary>
+/// <summary>The child maps a member calls, the one rule for an edge of the identity analysis graph.</summary>
 internal static class TypeMapGraph
 {
-    /// <summary>The pairs from which a chain of member maps leads back to the same pair.</summary>
-    internal static HashSet<(Type, Type)> PairsOnCycles(IReadOnlyDictionary<(Type, Type), TypeMapPlan> plans)
-    {
-        var edges = plans.ToDictionary(
-            plan => plan.Key,
-            plan => ChildMaps(plan.Value).Select(child => child.Pair).Where(plans.ContainsKey).ToList());
-        return CycleFinder.NodesOnCycles(edges);
-    }
-
-    /// <summary>The maps the members of <paramref name="plan"/> call: the one rule for an edge of the graph.</summary>
-    internal static IEnumerable<ChildMap> ChildMaps(TypeMapPlan plan)
-        => plan.Members.SelectMany(ChildMaps);
-
     /// <summary>The maps <paramref name="member"/> calls; none when its value is copied or converted.</summary>
     internal static IEnumerable<ChildMap> ChildMaps(MemberPlan member)
     {

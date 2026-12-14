@@ -89,7 +89,27 @@ public class RuntimeAllocationTests
         mapped.Should().BeLessThanOrEqualTo(expected, "a boxed struct cannot be found again, so no context records it unless it tracks all");
     }
 
+    [Fact]
+    public void Map_SelfReferencingTree_AllocatesOnlyTheObjectsTheListsTheContextAndOneTrackerEntryPerNode()
+    {
+        var mapper = MapperFor(p => p.Add<ListTreeNode, ListTreeNodeDto>());
+        var tree = BuildTree(TreeDepth);
+        var descendants = AllNodes(tree).Skip(1).ToArray<object>();
+
+        var mapped = AllocationMeter.BytesPerCall(() => mapper.Map<ListTreeNode, ListTreeNodeDto>(tree));
+        var expected = AllocationMeter.BytesPerCall(() => HandWritten(tree))
+            + AllocationMeter.BytesPerCall(() => ContextWithRegistrations(tree, descendants));
+
+        mapped.Should().BeLessThanOrEqualTo(expected + OneOffAllocationBytes, "a list of a cycle's own type loops over typed elements, with no buffer or enumerator");
+    }
+
     private const int PiecesInBasket = 10;
+
+    /// <summary>A one-off allocation in the measured window adds a byte or two to the average.</summary>
+    private const long OneOffAllocationBytes = 8;
+
+    private const int TreeDepth = 2;
+    private const int TreeFanOut = 3;
 
     private static readonly MapperConfiguration EmptyConfiguration = new();
 
@@ -99,6 +119,23 @@ public class RuntimeAllocationTests
         foreach (var piece in basket.Pieces)
             pieces.Add(new PieceDto { Id = piece.Id, Label = piece.Label });
         return new BasketDto { Id = basket.Id, Pieces = pieces };
+    }
+
+    private static ListTreeNode BuildTree(int depth) => new()
+    {
+        Id = depth,
+        Children = depth == 0 ? [] : [.. Enumerable.Range(0, TreeFanOut).Select(_ => BuildTree(depth - 1))],
+    };
+
+    private static List<ListTreeNode> AllNodes(ListTreeNode root)
+        => [root, .. root.Children.SelectMany(AllNodes)];
+
+    private static ListTreeNodeDto HandWritten(ListTreeNode node)
+    {
+        var children = new List<ListTreeNodeDto>(node.Children.Count);
+        foreach (var child in node.Children)
+            children.Add(HandWritten(child));
+        return new ListTreeNodeDto { Id = node.Id, Children = children };
     }
 
     private static ListedOrderDto HandWritten(ListedOrder order)
@@ -137,6 +174,10 @@ public class RuntimeAllocationTests
     private sealed class Basket { public int Id { get; set; } public List<Piece> Pieces { get; set; } = []; }
 
     private sealed class BasketDto { public int Id { get; set; } public List<PieceDto>? Pieces { get; set; } }
+
+    private sealed class ListTreeNode { public int Id { get; set; } public List<ListTreeNode> Children { get; set; } = []; }
+
+    private sealed class ListTreeNodeDto { public int Id { get; set; } public List<ListTreeNodeDto>? Children { get; set; } }
 
     private struct Dot { public int X { get; set; } }
 

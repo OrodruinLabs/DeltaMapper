@@ -16,7 +16,7 @@ public class IdentityAnalysisTests
     private static IdentityAnalysis AnalysisOf(Dictionary<(Type, Type), TypeMapPlan> plans, bool canCallChildrenDirectly)
     {
         var maps = plans.ToDictionary(plan => plan.Key, _ => new CompiledMap());
-        return IdentityAnalysis.For(plans, canCallChildrenDirectly ? InlinableChildren.For(maps, plans) : InlinableChildren.None);
+        return IdentityAnalysis.For(plans, canCallChildrenDirectly ? InlinableChildren.For(maps) : InlinableChildren.None);
     }
 
     private static void AddHolderMaps(MapsProfile p)
@@ -260,6 +260,34 @@ public class IdentityAnalysisTests
         => AnalysisOf(p => p.Add<Holder, HolderRecordDto>())
             .CanReachItself(typeof(HolderRecordDto)).Should().BeFalse();
 
+    [Fact]
+    public void CanReachItself_TypeHoldingADictionaryOfItself_IsReported()
+        => AnalysisOf(p => p.Add<DictionaryNode, DictionaryNodeDto>())
+            .CanReachItself(typeof(DictionaryNodeDto)).Should().BeTrue();
+
+    [Fact]
+    public void CanReachItself_TypeWhoseMapFromMemberClosesTheCycle_IsReported()
+        => AnalysisOf(p => p.Add<ChainLink, ChainLinkDto>().ForMember(d => d.Next, o => o.MapFrom(s => s.Following)))
+            .CanReachItself(typeof(ChainLinkDto)).Should().BeTrue();
+
+    [Theory]
+    [InlineData(typeof(LoopEntryDto), false)]
+    [InlineData(typeof(LoopXDto), true)]
+    [InlineData(typeof(LoopYDto), true)]
+    [InlineData(typeof(LoopExitDto), false)]
+    public void CanReachItself_TypesLeadingIntoOrOutOfACycle_AreNotReportedUnlessOnIt(Type destination, bool expected)
+    {
+        var analysis = AnalysisOf(p =>
+        {
+            p.Add<LoopEntry, LoopEntryDto>();
+            p.Add<LoopX, LoopXDto>();
+            p.Add<LoopY, LoopYDto>();
+            p.Add<LoopExit, LoopExitDto>();
+        });
+
+        analysis.CanReachItself(destination).Should().Be(expected);
+    }
+
     // ── Models ──────────────────────────────────────────────────────────────
 
     private sealed class Leaf { public string Name { get; set; } = ""; }
@@ -285,6 +313,30 @@ public class IdentityAnalysisTests
     private sealed record RingListDto(List<RingListDto> Items);
 
     private sealed record LeafRecordDto(string Name);
+
+    private sealed class LoopEntry { public LoopX? Loop { get; set; } }
+
+    private sealed class LoopEntryDto { public LoopXDto? Loop { get; set; } }
+
+    private sealed class LoopX { public LoopY? Y { get; set; } public LoopExit? Exit { get; set; } }
+
+    private sealed class LoopXDto { public LoopYDto? Y { get; set; } public LoopExitDto? Exit { get; set; } }
+
+    private sealed class LoopY { public LoopX? X { get; set; } }
+
+    private sealed class LoopYDto { public LoopXDto? X { get; set; } }
+
+    private sealed class LoopExit { public string Name { get; set; } = ""; }
+
+    private sealed class LoopExitDto { public string Name { get; set; } = ""; }
+
+    private sealed class DictionaryNode { public Dictionary<string, DictionaryNode> Children { get; set; } = []; }
+
+    private sealed class DictionaryNodeDto { public Dictionary<string, DictionaryNodeDto> Children { get; set; } = []; }
+
+    private sealed class ChainLink { public ChainLink? Following { get; set; } }
+
+    private sealed class ChainLinkDto { public ChainLinkDto? Next { get; set; } }
 
     private sealed class SelfLink { public SelfLink? Next { get; set; } }
 

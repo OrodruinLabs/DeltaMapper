@@ -14,7 +14,7 @@ internal static class TypeMapCompiler
         bool hasMiddleware)
     {
         var maps = plans.ToDictionary(plan => plan.Key, _ => new CompiledMap());
-        var children = hasMiddleware ? InlinableChildren.None : InlinableChildren.For(maps, plans);
+        var children = hasMiddleware ? InlinableChildren.None : InlinableChildren.For(maps);
         var identity = IdentityAnalysis.For(plans, children);
         foreach (var (pair, plan) in plans)
         {
