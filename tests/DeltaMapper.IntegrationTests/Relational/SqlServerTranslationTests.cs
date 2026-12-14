@@ -12,6 +12,9 @@ public class SqlServerTranslationTests : IDisposable
     private readonly SqlServerShapeContext _db = new();
     private static MapperConfiguration Config => RelationalConfig.Instance;
 
+    // EF Core 11's SQL Server provider spells the null default ISNULL; EF Core 8 to 10 spell it COALESCE.
+    private const string RankDefaultedToZero = @"(COALESCE|ISNULL)\(\[o\]\.\[Rank\], 0\)";
+
     public void Dispose() => _db.Dispose();
 
     [Fact]
@@ -99,11 +102,11 @@ public class SqlServerTranslationTests : IDisposable
     }
 
     [Fact]
-    public void NullableToValue_IsCoalesce()
+    public void NullableToValue_IsNullHandledInSql()
     {
         var sql = _db.Orders.ProjectTo<ROrder, RankRec>(Config).ToQueryString();
 
-        sql.Should().Contain("COALESCE");
+        sql.Should().MatchRegex(RankDefaultedToZero);
     }
 
     [Fact]

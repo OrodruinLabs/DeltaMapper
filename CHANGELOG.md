@@ -9,6 +9,10 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The test suite runs on .NET 11; the packages are unchanged.
+
 ## [1.3.3] — 2026-12-14
 
 ### Security

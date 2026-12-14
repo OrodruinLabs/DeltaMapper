@@ -11,7 +11,7 @@
   <a href="https://www.nuget.org/packages/DeltaMapper"><img src="https://img.shields.io/nuget/dt/DeltaMapper.svg" alt="Downloads" /></a>
   <a href="https://github.com/OrodruinLabs/DeltaMapper/actions/workflows/ci.yml"><img src="https://github.com/OrodruinLabs/DeltaMapper/actions/workflows/ci.yml/badge.svg" alt="Build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/.NET-8.0%20%7C%209.0%20%7C%2010.0-512BD4" alt=".NET 8 | 9 | 10" />
+  <img src="https://img.shields.io/badge/.NET-8.0%20%7C%209.0%20%7C%2010.0%20%7C%2011.0-512BD4" alt=".NET 8 | 9 | 10 | 11" />
 </p>
 
 ---
@@ -73,7 +73,7 @@ dotnet add package DeltaMapper.OpenTelemetry      # Activity spans
 
 </details>
 
-Requires .NET 8+ (ships net8.0, net9.0, and net10.0 assets).
+Requires .NET 8+ (ships net8.0, net9.0, and net10.0 assets; tested on .NET 11).
 
 ## Built-in Change Tracking
 
