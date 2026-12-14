@@ -16,14 +16,15 @@ namespace DeltaMapper.SourceGen
         // ── map method emission ──────────────────────────────────────────────
 
         /// <summary>Emits the partial-class map method for one pair; pairs enable nested mapping.</summary>
-        /// <remarks>attrConfig supplies the [IgnoreMember], [NullSubstitute] and [MapMember] overrides.</remarks>
+        /// <remarks>members come from <see cref="MembersOf"/>; checksStack adds the check of a cycle pair.</remarks>
         public static string EmitMapMethod(
             INamedTypeSymbol profileClass,
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
             ProfilePairs pairs,
-            AttributeConfig? attrConfig = null)
+            ResolvedMembers members,
+            bool checksStack)
         {
             var ns = profileClass.ContainingNamespace.IsGlobalNamespace
                 ? null
@@ -32,20 +33,20 @@ namespace DeltaMapper.SourceGen
             var srcFullName = src.ToDisplayString();
             var dstFullName = dst.ToDisplayString();
             var methodName = $"Map_{PairNames.For(src, dst, pairs)}";
-            var members = ResolveMembers(properties.GetWritable(dst).Where(properties.CanFill), properties, src, dst, pairs, attrConfig);
-            var assignmentLines = members
-                .Where(member => properties.CanAssign(member.Destination))
-                .Select(member => PropertyAssignment.AssignmentOf(member.Copy, member.Destination))
-                .ToList();
+            var assignmentLines = AssignmentLines(members.Where(member => properties.CanAssign(member.Destination)));
 
             var indent = ns is not null ? IndentUnit : "";
             var nsOpen = ns is not null ? $"namespace {ns}\n{{\n" : "";
             var nsClose = ns is not null ? "\n}" : "";
 
             var accessibility = profileClass.DeclaredAccessibility.ToString().ToLowerInvariant();
-            var body = assignmentLines.Count == 0
-                ? NoMatchedPropertiesComment
-                : JoinLines(assignmentLines, indent + IndentUnit + IndentUnit);
+            var bodyLines = new List<string>();
+            if (checksStack)
+                bodyLines.AddRange(StackCheck(src, dst));
+            if (assignmentLines.Count == 0)
+                bodyLines.Add(NoMatchedPropertiesComment);
+            bodyLines.AddRange(assignmentLines);
+            var body = JoinLines(bodyLines, indent + IndentUnit + IndentUnit);
             var copyMethods = string.Concat(
                 members
                     .Select(member => member.Copy.Presized)
@@ -66,14 +67,15 @@ using System.Linq;
         }
 
         /// <summary>Emits the partial-class factory method for one pair: creates the destination and maps it.</summary>
-        /// <remarks>Lets Mapper.Map bypass the pipeline; attrConfig supplies the attribute overrides.</remarks>
+        /// <remarks>Lets Mapper.Map bypass the pipeline; members come from <see cref="MembersOf"/>.</remarks>
         public static string EmitFactoryMethod(
             INamedTypeSymbol profileClass,
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
             ProfilePairs pairs,
-            AttributeConfig? attrConfig = null)
+            ResolvedMembers members,
+            bool checksStack)
         {
             var ns = profileClass.ContainingNamespace.IsGlobalNamespace
                 ? null
@@ -95,7 +97,7 @@ using System.Linq;
                 : "\n" + BuildPublicMapMethod(indent, publicName, methodName, src, dst, srcFullName, dstFullName);
 
             // Try object initializer for simple flat types (better JIT inlining)
-            var initLines = TryBuildInitializerLines(properties, src, dst, pairs, attrConfig);
+            var initLines = TryBuildInitializerLines(members);
             if (initLines is not null)
             {
                 var initializer = JoinLines(initLines, indent + IndentUnit + IndentUnit);
@@ -113,16 +115,21 @@ using System.Linq;
 ";
             }
 
-            // Fallback: two-step pattern for complex types (nested/collection with control flow)
-            var assignmentLines = BuildAssignmentLines(
-                properties, p => properties.CanAssignAfterConstruction(dst, p), src, dst, pairs, attrConfig);
-            var initializerLines = BuildTwoStepInitializerLines(properties, src, dst, pairs, attrConfig);
+            // Fallback: two-step pattern for complex types; a pair on a cycle always lands here.
+            var assignmentLines = AssignmentLines(
+                members.Where(member => properties.CanAssignAfterConstruction(dst, member.Destination)));
+            var initializerLines = InitializerValues(properties, dst, members)
+                .Select(initialized => $"{initialized.Property.Name} = {initialized.Value},")
+                .ToList();
             var statementIndent = indent + IndentUnit + IndentUnit;
             var construction = initializerLines.Count == 0
                 ? $"new {dstFullName}()"
                 : $"new {dstFullName}\n{statementIndent}{{\n{statementIndent}{IndentUnit}" +
                   $"{JoinLines(initializerLines, statementIndent + IndentUnit)}\n{statementIndent}}}";
-            var statements = new List<string> { $"var dst = {construction};" };
+            var statements = new List<string>();
+            if (checksStack)
+                statements.AddRange(StackCheck(src, dst));
+            statements.Add($"var dst = {construction};");
             statements.AddRange(assignmentLines);
             if (assignmentLines.Count == 0 && initializerLines.Count == 0)
                 statements.Add(NoMatchedPropertiesComment);
@@ -139,6 +146,28 @@ using System.Linq;
 {publicMethod}
 {indent}}}{nsClose}
 ";
+        }
+
+        /// <summary>The statements that throw when the stack is too low to map one level deeper.</summary>
+        /// <remarks>The message and the type names are the runtime path's, from the shared DeepGraphMessage.</remarks>
+        private static IReadOnlyList<string> StackCheck(INamedTypeSymbol src, INamedTypeSymbol dst)
+        {
+            var message = FormatConstantLiteral(DeltaMapper.Runtime.DeepGraphMessage.ForMap(src.MetadataName, dst.MetadataName));
+            return new[]
+            {
+                "if (!global::System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())",
+                $"{IndentUnit}throw new global::DeltaMapper.DeltaMapperException({message});",
+            };
+        }
+
+        /// <summary>The pairs of the profile that the members map through: the edges of the pair graph.</summary>
+        public static IEnumerable<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> ChildPairs(ResolvedMembers members)
+        {
+            foreach (var member in members)
+            {
+                if (member.Copy.ChildPair is { } child)
+                    yield return child;
+            }
         }
 
         /// <summary>Builds the public entry point that calls the private map method, with its one-line doc.</summary>
@@ -160,68 +189,17 @@ using System.Linq;
 {indent}    }}";
         }
 
-        /// <summary>Builds initializer lines for simple flat types; null if a property needs control flow.</summary>
-        /// <remarks>attrConfig supplies the [IgnoreMember], [NullSubstitute] and [MapMember] overrides.</remarks>
-        private static IReadOnlyList<string>? TryBuildInitializerLines(
-            MappableProperties properties,
-            INamedTypeSymbol src,
-            INamedTypeSymbol dst,
-            ProfilePairs knownPairs,
-            AttributeConfig? attrConfig = null)
+        /// <summary>Builds initializer lines for simple flat types; null if a member needs control flow.</summary>
+        /// <remarks>A flat pair maps every matched member, each as a plain read of its source member.</remarks>
+        private static IReadOnlyList<string>? TryBuildInitializerLines(ResolvedMembers members)
         {
-            var srcProps = properties.GetReadable(src);
-            var dstProps = properties.GetWritable(dst).Where(p => properties.CanFill(p));
+            if (members.Count == 0 || members.SkipsMatchedMember || members.Any(member => !member.Copy.IsPlainRead))
+                return null;
 
-            var lines = new List<string>();
-
-            foreach (var dstProp in dstProps)
-            {
-                if (MatchSource(attrConfig, src, dst, srcProps, dstProp) is not { } match)
-                    continue;
-
-                var srcProp = match.Source;
-
-                // [NullSubstitute]: the substituted read when the rule applies, else the plain copy below
-                if (match.Substitute is not null &&
-                    NullSubstitution.Read(srcProp, dstProp, match.Substitute) is { } substituted)
-                {
-                    lines.Add($"{dstProp.Name} = {substituted},");
-                    continue;
-                }
-
-                // Only support simple same-type assignments for initializer
-                if (!SymbolEqualityComparer.Default.Equals(srcProp.Type, dstProp.Type))
-                    return null; // Not simple -- fall back to two-step
-
-                if (dstProp.Type is INamedTypeSymbol complex && TypeShapes.IsComplexType(complex))
-                    return null; // Nested type -- needs control flow
-
-                if (dstProp.Type is INamedTypeSymbol named && TypeShapes.IsListType(named))
-                    return null; // Collection -- needs control flow
-
-                if (dstProp.Type is IArrayTypeSymbol)
-                    return null; // Array -- needs control flow
-
-                if (PropertyAssignment.BuildInitializerValue(srcProp, dstProp, (src, dst), knownPairs, match.Substitute) is not { } value)
-                    return null;
-
-                lines.Add($"{dstProp.Name} = {value},");
-            }
-
-            return lines.Count == 0 ? null : lines;
-        }
-
-        /// <summary>Builds the two-step factory's initializer lines for members an assignment cannot set.</summary>
-        /// <remarks>Init-only and required members, as in the flat initializer.</remarks>
-        private static IReadOnlyList<string> BuildTwoStepInitializerLines(
-            MappableProperties properties,
-            INamedTypeSymbol src,
-            INamedTypeSymbol dst,
-            ProfilePairs knownPairs,
-            AttributeConfig? attrConfig)
-            => InitializerValues(properties, src, dst, knownPairs, attrConfig)
-                .Select(v => $"{v.Property.Name} = {v.Value},")
+            return members
+                .Select(member => $"{member.Destination.Name} = {PropertyAssignment.InitializerValueOf(member.Copy)},")
                 .ToList();
+        }
 
         /// <summary>The required destination members the initializer leaves unset, by name.</summary>
         /// <remarks>Empty when the pair builds; a member is set when the initializer gives it a value.</remarks>
@@ -232,8 +210,9 @@ using System.Linq;
             ProfilePairs knownPairs,
             AttributeConfig? attrConfig)
         {
+            var members = MembersOf(properties, src, dst, knownPairs, attrConfig);
             var setNames = new HashSet<string>(
-                InitializerValues(properties, src, dst, knownPairs, attrConfig).Select(v => v.Property.Name),
+                InitializerValues(properties, dst, members).Select(v => v.Property.Name),
                 StringComparer.Ordinal);
 
             return properties.GetRequiredMembers(dst)
@@ -242,20 +221,24 @@ using System.Linq;
                 .ToList();
         }
 
-        /// <summary>The initializer-set properties with each value; unmatched ones are skipped.</summary>
+        /// <summary>The members the initializer sets, with each value: init-only and required ones.</summary>
         private static IEnumerable<(IPropertySymbol Property, string Value)> InitializerValues(
             MappableProperties properties,
-            INamedTypeSymbol src,
             INamedTypeSymbol dst,
-            ProfilePairs knownPairs,
-            AttributeConfig? attrConfig)
-            => ResolveMembers(properties.GetInitializable(dst), properties, src, dst, knownPairs, attrConfig)
+            ResolvedMembers members)
+        {
+            var initializable = new HashSet<IPropertySymbol>(properties.GetInitializable(dst), SymbolEqualityComparer.Default);
+            return members
+                .Where(member => initializable.Contains(member.Destination))
                 .Select(member => (member.Destination, PropertyAssignment.InitializerValueOf(member.Copy)));
+        }
 
-        /// <summary>The destination members the generator sets, each with how its source feeds it.</summary>
-        /// <remarks>The one loop over members: skipped ones (ignored, unmatched, mismatched) are left out.</remarks>
-        private static IReadOnlyList<(IPropertySymbol Destination, PropertyAssignment.MemberCopy Copy)> ResolveMembers(
-            IEnumerable<IPropertySymbol> destinations,
+        private static List<string> AssignmentLines(IEnumerable<(IPropertySymbol Destination, PropertyAssignment.MemberCopy Copy)> members)
+            => members.Select(member => PropertyAssignment.AssignmentOf(member.Copy, member.Destination)).ToList();
+
+        /// <summary>The members of a pair that generated code sets, each with how its source feeds it.</summary>
+        /// <remarks>Every emitter reads this one list; CanFill covers both ways to set a member.</remarks>
+        public static ResolvedMembers MembersOf(
             MappableProperties properties,
             INamedTypeSymbol src,
             INamedTypeSymbol dst,
@@ -264,17 +247,20 @@ using System.Linq;
         {
             var srcProps = properties.GetReadable(src);
             var members = new List<(IPropertySymbol, PropertyAssignment.MemberCopy)>();
+            var skipsMatchedMember = false;
 
-            foreach (var dstProp in destinations)
+            foreach (var dstProp in properties.GetWritable(dst).Where(properties.CanFill))
             {
                 if (MatchSource(attrConfig, src, dst, srcProps, dstProp) is not { } match)
                     continue;
 
                 if (PropertyAssignment.Resolve(match.Source, dstProp, (src, dst), knownPairs, match.Substitute) is { } copy)
                     members.Add((dstProp, copy));
+                else
+                    skipsMatchedMember = true;
             }
 
-            return members;
+            return new ResolvedMembers(members, skipsMatchedMember);
         }
 
         /// <summary>The lines of the private method that copies a List or array member, sized once.</summary>
@@ -397,17 +383,6 @@ using System.Linq;
         }
 
         // ── assignment building ──────────────────────────────────────────────
-
-        private static IReadOnlyList<string> BuildAssignmentLines(
-            MappableProperties properties,
-            Func<IPropertySymbol, bool> canSet,
-            INamedTypeSymbol src,
-            INamedTypeSymbol dst,
-            ProfilePairs knownPairs,
-            AttributeConfig? attrConfig = null)
-            => ResolveMembers(properties.GetWritable(dst).Where(canSet), properties, src, dst, knownPairs, attrConfig)
-                .Select(member => PropertyAssignment.AssignmentOf(member.Copy, member.Destination))
-                .ToList();
 
         /// <summary>Formats a constant as a C# literal: strings and chars quoted and escaped, null as "null".</summary>
         internal static string FormatConstantLiteral(object? value)

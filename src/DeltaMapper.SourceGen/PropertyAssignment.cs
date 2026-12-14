@@ -37,16 +37,6 @@ namespace DeltaMapper.SourceGen
         private static bool IsNonNullableValueType(ITypeSymbol type)
             => type.IsValueType && !ValueConversion.IsNullable(type);
 
-        /// <summary>The value an object initializer gives the destination property, or null if skipped.</summary>
-        /// <remarks>As <see cref="Build"/>, except that an initializer gives a struct member default.</remarks>
-        public static string? BuildInitializerValue(
-            IPropertySymbol srcProp,
-            IPropertySymbol dstProp,
-            (INamedTypeSymbol Src, INamedTypeSymbol Dst) pair,
-            ProfilePairs knownPairs,
-            NullSubstituteConfig? substitute)
-            => Resolve(srcProp, dstProp, pair, knownPairs, substitute) is { } copy ? InitializerValueOf(copy) : null;
-
         /// <summary>The value an object initializer gives the destination property from a resolved copy.</summary>
         public static string InitializerValueOf(MemberCopy copy)
             => copy.NonNullAccess is { } access ? NullOrForgiven(access, copy) : copy.Value;
@@ -63,7 +53,7 @@ namespace DeltaMapper.SourceGen
             var srcName = srcProp.Name;
 
             if (substitute is not null && NullSubstitution.Read(srcProp, dstProp, substitute) is { } substituted)
-                return new MemberCopy(substituted);
+                return new MemberCopy(substituted, plainRead: true);
 
             if (TypeShapes.GetSingleDimensionArrayElementType(dstType) is { } dstArrayElement)
                 return BuildCollectionValue(srcProp, dstProp, dstArrayElement, "ToArray", pair, knownPairs);
@@ -92,7 +82,11 @@ namespace DeltaMapper.SourceGen
             if (ValueConversion.IsAssignable(srcProp.Type, dstType))
             {
                 var read = ValueConversion.Read($"src.{srcName}", srcProp.Type, dstType);
-                return new MemberCopy(ForgiveMember(read, srcProp.Type, dstType, IsNullableReference(srcProp.Type)));
+                var sameType = SymbolEqualityComparer.Default.Equals(srcProp.Type, dstType);
+                var isComplex = dstType is INamedTypeSymbol named && TypeShapes.IsComplexType(named);
+                return new MemberCopy(
+                    ForgiveMember(read, srcProp.Type, dstType, IsNullableReference(srcProp.Type)),
+                    plainRead: sameType && !isComplex);
             }
 
             return null; // type mismatch
@@ -142,12 +136,13 @@ namespace DeltaMapper.SourceGen
                     forgiven: presized && mappedElementsDiffer,
                     knownPairs);
 
+                var childPair = (srcNamed, dstNamed);
                 if (presized)
-                    return BuildPresizedCopy(srcProp, dstProp, dstElement, pair, element, knownPairs);
+                    return BuildPresizedCopy(srcProp, dstProp, dstElement, pair, element, childPair, knownPairs);
 
                 var select = ambiguous ? "Select" + TypeArguments(srcElement, dstElement) : "Select";
                 var chain = $".{select}({SelectElementLocal} => {element}).{materialize}()";
-                return new MemberCopy(NullSafeChain(srcProp, dstProp, chain, mappedElementsDiffer));
+                return new MemberCopy(NullSafeChain(srcProp, dstProp, chain, mappedElementsDiffer), childPair: childPair);
             }
 
             return null;
@@ -237,7 +232,7 @@ namespace DeltaMapper.SourceGen
             ProfilePairs knownPairs)
         {
             var create = $"Create_{PairNames.For(srcType, dstType, knownPairs)}(src.{srcName})";
-            return new MemberCopy(create, NonNullAccessOf(srcName, srcType));
+            return new MemberCopy(create, NonNullAccessOf(srcName, srcType), childPair: (srcType, dstType));
         }
 
         /// <summary>The expression that maps <paramref name="local"/> by its factory; null stays null.</summary>
@@ -266,6 +261,7 @@ namespace DeltaMapper.SourceGen
             ITypeSymbol dstElement,
             (INamedTypeSymbol Src, INamedTypeSymbol Dst) pair,
             string element,
+            (INamedTypeSymbol Src, INamedTypeSymbol Dst) childPair,
             ProfilePairs knownPairs)
         {
             var copy = new PresizedCopy(
@@ -277,7 +273,7 @@ namespace DeltaMapper.SourceGen
                 element,
                 ShapeOf(srcProp.Type),
                 ShapeOf(dstProp.Type));
-            return new MemberCopy(copy.Call, presized: copy);
+            return new MemberCopy(copy.Call, presized: copy, childPair: childPair);
         }
 
         private static CollectionShape ShapeOf(ITypeSymbol type)
@@ -312,16 +308,26 @@ namespace DeltaMapper.SourceGen
             /// <summary>The private method <see cref="Value"/> calls; null when it calls none.</summary>
             public PresizedCopy? Presized { get; }
 
+            /// <summary>The pair of the profile the value maps each item through; null when it maps none.</summary>
+            public (INamedTypeSymbol Src, INamedTypeSymbol Dst)? ChildPair { get; }
+
+            /// <summary>True when the value is the same-typed source member read as is.</summary>
+            public bool IsPlainRead { get; }
+
             public MemberCopy(
                 string value,
                 string? nonNullAccess = null,
                 bool forgiveTypeArguments = false,
-                PresizedCopy? presized = null)
+                PresizedCopy? presized = null,
+                (INamedTypeSymbol Src, INamedTypeSymbol Dst)? childPair = null,
+                bool plainRead = false)
             {
                 Value = value;
                 NonNullAccess = nonNullAccess;
                 ForgiveTypeArguments = forgiveTypeArguments;
                 Presized = presized;
+                ChildPair = childPair;
+                IsPlainRead = plainRead;
             }
         }
     }

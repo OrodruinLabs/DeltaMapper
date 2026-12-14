@@ -18,6 +18,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\DeltaMapper.UnitTests\AllocationMeter.cs" Link="AllocationMeter.cs" />
+    <Compile Include="..\DeltaMapper.UnitTests\SmallStack.cs" Link="SmallStack.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\DeltaMapper.SourceGen\DeltaMapper.SourceGen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />

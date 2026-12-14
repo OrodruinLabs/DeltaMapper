@@ -33,14 +33,19 @@ internal sealed class TypeMapExpressionBuilder(
 
     private Type DestinationType => plan.DestinationType;
 
+    /// <summary>True when the map can recurse without end: it reaches itself, or user code may call back.</summary>
+    /// <remarks>User code that calls IMapper.Map enters at a root, so each lap needs a check in its own plan.</remarks>
+    private bool NeedsStackCheck => analysis.CanReachItself(DestinationType) || plan.RunsUserCode;
+
     internal Expression<Func<object, object?, MapperContext, object>> Build()
     {
         List<ParameterExpression> locals = [_typedSource, _destination];
-        List<Expression> body =
-        [
-            Expression.Assign(_typedSource, Expression.Convert(_source, plan.SourceType)),
-            CreateDestination(),
-        ];
+        List<Expression> body = [];
+        if (NeedsStackCheck)
+            body.Add(StackHeadroom.CheckOf(plan.SourceType, DestinationType));
+
+        body.Add(Expression.Assign(_typedSource, Expression.Convert(_source, plan.SourceType)));
+        body.Add(CreateDestination());
         if (_typedDestination != null)
         {
             locals.Add(_typedDestination);

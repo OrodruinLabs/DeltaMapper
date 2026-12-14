@@ -97,6 +97,8 @@ public sealed class MapperConfiguration
 
     private object ExecuteCore(object source, Type srcType, Type dstType, MapperContext ctx, object? existingDest)
     {
+        StackHeadroom.EnsureForMap(srcType, dstType);
+
         // Compiled maps take precedence over source-generated delegates, so BeforeMap and AfterMap apply.
         if (_registry.TryGetValue((srcType, dstType), out var compiledMap))
             return ctx.MapOrReuse(source, dstType, existingDest, compiledMap);

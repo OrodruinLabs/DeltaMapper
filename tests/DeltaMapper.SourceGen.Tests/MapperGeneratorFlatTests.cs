@@ -235,6 +235,33 @@ public class MapperGeneratorFlatTests
     }
 
     [Fact]
+    public void Generator_FactoryMethod_FallsBackToTwoStepWhenAMatchedMemberHasNoCopy()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Person { public int Id { get; set; } public int Age { get; set; } }
+                public class PersonDto { public int Id { get; set; } public string Age { get; set; } = ""; }
+
+                [GenerateMap(typeof(Person), typeof(PersonDto))]
+                public partial class PersonProfile { }
+            }
+            """;
+
+        var result = GeneratorTestHelper.RunGenerator(source);
+
+        var factoryText = result.GeneratedTrees
+            .Single(t => t.FilePath.EndsWith("MyApp.PersonProfile-MyApp.Person-MyApp.PersonDto-Factory.g.cs"))
+            .ToString();
+
+        factoryText.Should().Contain("var dst = new MyApp.PersonDto();");
+        factoryText.Should().Contain("dst.Id = src.Id;");
+        factoryText.Should().NotContain("Age", "the mismatched member is skipped, as before");
+    }
+
+    [Fact]
     public void Generator_FactoryMethod_EmitsPublicStaticMapMethod()
     {
         var result = GeneratorTestHelper.RunGenerator(FlatPocoSource);

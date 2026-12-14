@@ -3,6 +3,7 @@ using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Globalization;
 using DeltaMapper.Planning;
+using DeltaMapper.Runtime;
 
 namespace DeltaMapper.Diff;
 
@@ -97,7 +98,7 @@ internal static class DiffEngine
             return;
         }
 
-        if (!run.Enter(before, after, kind))
+        if (!run.Enter(before, after, kind, path))
             return;
 
         CompareComplexValue(path, before, after, kind, run);
@@ -276,8 +277,10 @@ internal static class DiffEngine
 
         /// <summary>Adds the pair to the path, unless it is already being compared the same way above.</summary>
         /// <returns>True when the pair was added; false when it is already on the path.</returns>
-        internal bool Enter(object before, object after, CollectionKind kind)
+        /// <exception cref="DeltaMapperException">The stack is too low to go deeper.</exception>
+        internal bool Enter(object before, object after, CollectionKind kind, string path)
         {
+            StackHeadroom.EnsureForDiff(rootBefore, path);
             var pair = new ObjectPair(before, after, kind);
             if (IsRoot(before, after, kind) || (_nested?.Contains(pair) ?? false))
                 return false;

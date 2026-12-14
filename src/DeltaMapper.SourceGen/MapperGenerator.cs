@@ -286,12 +286,22 @@ namespace DeltaMapper.SourceGen
             var info = plan.Info;
             var stems = new List<GeneratedStem>();
 
+            // Each pair's members are resolved once; the cycle edges and both emitters read that one list.
+            var members = plan.Pairs
+                .Select(pair => EmitHelper.MembersOf(plan.Properties, pair.Src, pair.Dst, plan.Pairs, info.Config))
+                .ToList();
+            var pairsOnCycles = PairCycles.Find(plan.Pairs, members.Select(EmitHelper.ChildPairs).ToList());
+
             // Emit one map-method file and one factory file per (src, dst) pair.
-            foreach (var (src, dst) in plan.Pairs)
+            for (var position = 0; position < plan.Pairs.Count; position++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var mapSource = EmitHelper.EmitMapMethod(info.ProfileClass, plan.Properties, src, dst, plan.Pairs, info.Config);
-                var factorySource = EmitHelper.EmitFactoryMethod(info.ProfileClass, plan.Properties, src, dst, plan.Pairs, info.Config);
+                var (src, dst) = plan.Pairs[position];
+                var checksStack = pairsOnCycles.Contains(position);
+                var mapSource = EmitHelper.EmitMapMethod(
+                    info.ProfileClass, plan.Properties, src, dst, plan.Pairs, members[position], checksStack);
+                var factorySource = EmitHelper.EmitFactoryMethod(
+                    info.ProfileClass, plan.Properties, src, dst, plan.Pairs, members[position], checksStack);
                 stems.Add(new GeneratedStem(
                     HintNames.PairKey(info.ProfileClass, src, dst),
                     HintNames.PairStem(info.ProfileClass, src, dst),

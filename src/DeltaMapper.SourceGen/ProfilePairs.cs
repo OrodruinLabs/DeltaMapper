@@ -7,15 +7,15 @@ namespace DeltaMapper.SourceGen
     internal sealed class ProfilePairs : IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)>
     {
         private readonly IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> pairs;
-        private readonly Dictionary<(INamedTypeSymbol Src, INamedTypeSymbol Dst), string> methodNames =
-            new Dictionary<(INamedTypeSymbol Src, INamedTypeSymbol Dst), string>(new Comparer());
+        private readonly Dictionary<(INamedTypeSymbol Src, INamedTypeSymbol Dst), (string MethodName, int Position)> entries =
+            new Dictionary<(INamedTypeSymbol Src, INamedTypeSymbol Dst), (string MethodName, int Position)>(new Comparer());
 
         public ProfilePairs(IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> pairs)
         {
             this.pairs = pairs;
             var names = PairNames.Resolve(pairs);
             for (var index = 0; index < pairs.Count; index++)
-                methodNames.Add(pairs[index], names[index]);
+                entries.Add(pairs[index], (names[index], index));
         }
 
         public int Count => pairs.Count;
@@ -24,9 +24,15 @@ namespace DeltaMapper.SourceGen
 
         /// <summary>The <c>{Src}_To_{Dst}</c> name of a pair of this profile.</summary>
         /// <exception cref="ArgumentException">The pair is not one of the profile's pairs.</exception>
-        public string MethodName(INamedTypeSymbol src, INamedTypeSymbol dst)
-            => methodNames.TryGetValue((src, dst), out var name)
-                ? name
+        public string MethodName(INamedTypeSymbol src, INamedTypeSymbol dst) => EntryOf(src, dst).MethodName;
+
+        /// <summary>The position of the pair among the profile's pairs; method names repeat across sources.</summary>
+        /// <exception cref="ArgumentException">The pair is not one of the profile's pairs.</exception>
+        public int PositionOf(INamedTypeSymbol src, INamedTypeSymbol dst) => EntryOf(src, dst).Position;
+
+        private (string MethodName, int Position) EntryOf(INamedTypeSymbol src, INamedTypeSymbol dst)
+            => entries.TryGetValue((src, dst), out var entry)
+                ? entry
                 : throw new ArgumentException($"{src.ToDisplayString()} to {dst.ToDisplayString()} is not a pair of the profile.");
 
         public IEnumerator<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> GetEnumerator() => pairs.GetEnumerator();

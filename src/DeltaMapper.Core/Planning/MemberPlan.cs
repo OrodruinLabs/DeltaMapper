@@ -178,6 +178,10 @@ internal sealed class TypeMapPlan
     /// <summary>True when BeforeMap, AfterMap or ConstructUsing is set: code the plan cannot see into.</summary>
     public bool RunsCustomCode => CustomCodeName != null;
 
+    /// <summary>True when a hook, factory, MapFrom, Condition or converter runs; each may call the mapper.</summary>
+    public bool RunsUserCode => RunsCustomCode || Members.Any(
+        member => member.Kind == MemberMapKind.Explicit || member.HasCondition || member.Conversion == ConversionKind.TypeConverter);
+
     /// <summary>What a projection cannot express, for an error message; null when nothing blocks it.</summary>
     /// <remarks>The first BeforeMap, AfterMap, ConstructUsing or Condition; see <see cref="TypeMapInfo"/>.</remarks>
     public string? ProjectionBlocker
