@@ -50,16 +50,17 @@ namespace DeltaMapper.SourceGen.Diagnostics
             ReportAmbiguousSources();
         }
 
-        /// <summary>Reports DM006 once for each mapped property of either type that is not public.</summary>
+        /// <summary>Reports DM006 once for each mapped property that is not public, on each side of the map.</summary>
         /// <remarks>The runtime mapper uses public properties only; generated code reaches internal ones too.</remarks>
         private void ReportNonPublicMembers()
         {
-            var reported = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+            var reportedSources = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+            var reportedDestinations = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
 
             foreach (var member in _mapped)
             {
-                ReportIfNonPublic(reported, "Source", member.Source, _src);
-                ReportIfNonPublic(reported, "Destination", member.Destination, _dst);
+                ReportIfNonPublic(reportedSources, "Source", member.Source, _src);
+                ReportIfNonPublic(reportedDestinations, "Destination", member.Destination, _dst);
             }
         }
 

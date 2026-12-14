@@ -12,7 +12,7 @@ public class GeneratedExistingDestinationAllocationTests : IDisposable
     private const string Name = "Ada";
     private const int GivenRank = 7;
 
-    // Two snapshots, the MappingDiff and its empty changes list measure 176 B on net8, net9 and net10; 16 B headroom.
+    // Measured 176 B on net8, net9 and net10 for one patch of the generated-only pair; 16 B headroom.
     private const long PatchAllocationCeilingBytes = 192;
 
     public GeneratedExistingDestinationAllocationTests()

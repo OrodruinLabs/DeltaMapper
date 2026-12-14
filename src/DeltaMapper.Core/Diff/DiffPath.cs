@@ -72,7 +72,7 @@ internal readonly struct DiffPath
         }
     }
 
-    /// <summary>Appends this segment: <c>[entry]</c> for an entry, else the member name after a dot.</summary>
+    /// <summary>Appends this segment: <c>[entry]</c> for an entry, else the member name, dotted unless root.</summary>
     private void AppendTo(StringBuilder text)
     {
         if (_entry is not null)

@@ -842,6 +842,31 @@ public class AnalyzerDiagnosticTests
     }
 
     [Fact]
+    public void DM006_ReportsBothSides_WhenATypeMapsOntoItself()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Node { internal string Code { get; set; } = ""; }
+
+                [GenerateMap(typeof(Node), typeof(Node))]
+                public partial class UserProfile { }
+            }
+            """;
+
+        var messages = DiagnosticsWith(source, "DM006")
+            .Where(d => d.Id == "DM006")
+            .Select(d => d.GetMessage())
+            .ToList();
+
+        messages.Should().HaveCount(2, "the source read and the destination write are each a use the runtime mapper lacks")
+            .And.Contain(m => m.StartsWith("Source property"))
+            .And.Contain(m => m.StartsWith("Destination property"));
+    }
+
+    [Fact]
     public void DM006_IsNotReported_WhenOnlyPublicPropertiesAreMapped()
     {
         const string source = """
@@ -1041,7 +1066,7 @@ public class AnalyzerDiagnosticTests
         var diagnostics = DiagnosticsWith(source, "DM008");
 
         diagnostics.Should().ContainSingle(d => d.Id == "DM008").Which.GetMessage()
-            .Should().Contain("Name").And.Contain("name");
+            .Should().Contain("source 'Name'").And.Contain("generated code reads 'name'");
     }
 
     [Fact]
