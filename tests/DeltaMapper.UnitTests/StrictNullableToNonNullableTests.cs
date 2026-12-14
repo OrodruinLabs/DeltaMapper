@@ -196,15 +196,39 @@ public class StrictNullableToNonNullableTests
             rule.Should().NotThrow();
     }
 
-    [Fact]
-    public void NullableToNonNullable_NullableEnumIntoItsEnum_MapThrowsForTheNullSoTheMessageSaysDefaultOrThrows()
+    private sealed record OutcomeCase(bool MapThrows, Func<MapperConfiguration> Build, Action<IMapper> MapANull);
+
+    private static OutcomeCase Outcome<TDestination>(bool mapThrows)
+        => new(mapThrows,
+            () => TestMappers.ConfigurationFor(maps => maps.Add<Reading, TDestination>(MemberList.None)),
+            mapper => mapper.Map<Reading, TDestination>(new Reading()));
+
+    private static readonly Dictionary<string, OutcomeCase> Outcomes = new()
     {
-        var config = ConfigFor<LevelOnly>();
+        ["int? into int"] = Outcome<CountOnly>(false),
+        ["int? into long"] = Outcome<WideCountOnly>(false),
+        ["int? into a constructor parameter"] = Outcome<PositionalTally>(false),
+        ["enum? into its enum"] = Outcome<LevelOnly>(true),
+        ["enum? into another enum by name"] = Outcome<RankOnly>(true),
+    };
+
+    public static TheoryData<string> OutcomeNames => new(Outcomes.Keys);
+
+    [Theory]
+    [MemberData(nameof(OutcomeNames))]
+    public void NullableToNonNullable_MessageStatesWhatMapDoesForTheNull(string name)
+    {
+        var outcome = Outcomes[name];
+        var config = outcome.Build();
 
         var rule = () => AssertRule(config);
-        var map = () => config.CreateMapper().Map<Reading, LevelOnly>(new Reading());
+        var map = () => outcome.MapANull(config.CreateMapper());
 
-        rule.Should().Throw<DeltaMapperException>().WithMessage("*gives default(T) or throws*");
-        map.Should().Throw<DeltaMapperException>();
+        if (outcome.MapThrows)
+            map.Should().Throw<DeltaMapperException>();
+        else
+            map.Should().NotThrow();
+        rule.Should().Throw<DeltaMapperException>()
+            .WithMessage(outcome.MapThrows ? "*so Map throws for a null*" : "*so Map gives default(*) for a null*");
     }
 }

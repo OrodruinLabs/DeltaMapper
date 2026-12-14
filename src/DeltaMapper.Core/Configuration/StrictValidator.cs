@@ -16,6 +16,10 @@ internal static class StrictValidator
         (ValidationRules.MissingNestedMaps, RegistrationRules.MissingNestedMaps),
         (ValidationRules.DuplicateMemberConfiguration, RegistrationRules.DuplicateMemberConfiguration),
         (ValidationRules.NullSubstituteType, ValueRules.NullSubstituteType),
+        (ValidationRules.ProjectionDiffersFromMap, MatchingRules.ProjectionDiffersFromMap),
+        (ValidationRules.NonPublicAccessors, MatchingRules.NonPublicAccessors),
+        (ValidationRules.StructDestinationCallbacks, MatchingRules.StructDestinationCallbacks),
+        (ValidationRules.CaseCollidingMembers, MatchingRules.CaseCollidingMembers),
     ];
 
     /// <summary>Returns one line per error of the enabled rules; empty when none is enabled or all pass.</summary>

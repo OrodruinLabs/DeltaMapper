@@ -108,6 +108,12 @@ internal sealed class MemberPlan
     public bool IsFedByNameMatch
         => Kind is MemberMapKind.SourceMember or MemberMapKind.Flattened or MemberMapKind.IncludedMember;
 
+    /// <summary>True when a name match, or a NullSubstitute reading the same-named source, binds the source.</summary>
+    public bool ReadsSourceByName => IsFedByNameMatch || (Kind == MemberMapKind.NullSubstitute && Source != null);
+
+    /// <summary>True when a name match feeds the member and no conversion joins the two types.</summary>
+    public bool IsNameMatchWithoutConversion => IsFedByNameMatch && Conversion == ConversionKind.Incompatible;
+
     /// <summary>True when any ForMember, a same-named property or a convertible source feeds the member.</summary>
     public bool IsResolved
         => Configuration != null
@@ -197,9 +203,29 @@ internal sealed class TypeMapPlan
         }
     }
 
-    private string? CustomCodeName =>
-        Configuration.BeforeMapAction != null ? "BeforeMap"
-        : Configuration.AfterMapAction != null ? "AfterMap"
-        : Configuration.CustomFactory != null ? "ConstructUsing"
+    /// <summary>The callbacks the map sets, in the order they run: BeforeMap, then AfterMap.</summary>
+    public IReadOnlyList<string> CallbackNames
+    {
+        get
+        {
+            List<string> names = [];
+            if (HasBeforeMap)
+                names.Add(BeforeMapName);
+            if (HasAfterMap)
+                names.Add(AfterMapName);
+            return names;
+        }
+    }
+
+    private const string BeforeMapName = "BeforeMap";
+    private const string AfterMapName = "AfterMap";
+    private const string ConstructUsingName = "ConstructUsing";
+
+    private bool HasBeforeMap => Configuration.BeforeMapAction != null;
+    private bool HasAfterMap => Configuration.AfterMapAction != null;
+
+    private string? CustomCodeName => HasBeforeMap ? BeforeMapName
+        : HasAfterMap ? AfterMapName
+        : Configuration.CustomFactory != null ? ConstructUsingName
         : null;
 }

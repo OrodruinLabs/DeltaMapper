@@ -179,7 +179,7 @@ internal static class MemberPlanResolver
             var name = parameter.Name!;
             var property = _dstType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .FirstOrDefault(p => p.GetIndexParameters().Length == 0
-                                     && p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                                     && NamesMatch(p.Name, name));
             return ResolveMember(name, parameter.ParameterType, parameter, property, Fallback(parameter));
         }
 
@@ -206,7 +206,7 @@ internal static class MemberPlanResolver
             string name, Type type, ParameterInfo? parameter, PropertyInfo? property, object? fallback)
         {
             var configuration = typeMap.MemberConfigurations
-                .FirstOrDefault(mc => mc.DestinationMemberName.Equals(name, StringComparison.OrdinalIgnoreCase));
+                .FirstOrDefault(mc => NamesMatch(mc.DestinationMemberName, name));
             var candidates = _included.Length == 0 ? [] : Candidates(name, type);
 
             MemberPlan Make(MemberMapKind kind, SourcePath? source = null, ConversionKind conversion = ConversionKind.Direct,

@@ -52,7 +52,13 @@ internal static class TypeInspection
     /// <remarks>A non-public getter is matchable but not required to be consumed, as in 1.2.0.</remarks>
     internal static IEnumerable<PropertyInfo> PropertiesWithPublicGetter(Type type)
         => PublicProperties(type)
-            .Where(p => p.GetGetMethod() != null && p.GetIndexParameters().Length == 0);
+            .Where(p => HasPublicGetter(p) && p.GetIndexParameters().Length == 0);
+
+    /// <summary>True when the property has a getter that is public.</summary>
+    internal static bool HasPublicGetter(PropertyInfo property) => property.GetGetMethod() != null;
+
+    /// <summary>True when the property has a setter that is not public, which Map still writes through.</summary>
+    internal static bool HasNonPublicSetter(PropertyInfo property) => property.CanWrite && property.GetSetMethod() == null;
 
     /// <summary>Public instance properties, including those an interface inherits from its base interfaces.</summary>
     /// <remarks><see cref="Type.GetProperties(BindingFlags)"/> omits those; the most-derived one comes first.</remarks>
@@ -82,16 +88,16 @@ internal static class TypeInspection
             .Where(p => p.CanWrite && p.GetIndexParameters().Length == 0)
             .ToArray();
 
+    /// <summary>The first property whose name matches <paramref name="name"/>, ignoring case.</summary>
     internal static PropertyInfo? FindProperty(IReadOnlyList<PropertyInfo> properties, string name)
-    {
-        foreach (var property in properties)
-        {
-            if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-                return property;
-        }
+        => FindProperties(properties, name).FirstOrDefault();
 
-        return null;
-    }
+    /// <summary>Every property whose name matches <paramref name="name"/> ignoring case, in declared order.</summary>
+    internal static IEnumerable<PropertyInfo> FindProperties(IReadOnlyList<PropertyInfo> properties, string name)
+        => properties.Where(property => NamesMatch(property.Name, name));
+
+    /// <summary>True when two member names are the same ignoring case: the rule every name match uses.</summary>
+    internal static bool NamesMatch(string first, string second) => first.Equals(second, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Finds the property chain a flattened name reads, such as [Customer, Name] for CustomerName.</summary>
     /// <remarks>Splits PascalCase greedily; returns <c>null</c> when no chain matches.</remarks>

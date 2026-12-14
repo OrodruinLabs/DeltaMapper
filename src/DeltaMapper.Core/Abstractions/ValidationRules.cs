@@ -28,6 +28,18 @@ public enum ValidationRules
     /// <summary>A map has more than one ForMember call for a member; only the first is used.</summary>
     DuplicateMemberConfiguration = 64,
 
+    /// <summary>ProjectTo casts, nests or refuses a member that Map converts another way or not at all.</summary>
+    ProjectionDiffersFromMap = 128,
+
+    /// <summary>A name match reads a getter or writes a setter that is not public.</summary>
+    NonPublicAccessors = 256,
+
     /// <summary>A <c>NullSubstitute</c> value has a type the member cannot hold, so Map throws for a null.</summary>
-    NullSubstituteType = 512
+    NullSubstituteType = 512,
+
+    /// <summary>BeforeMap or AfterMap runs on a struct destination, which the callback receives as a copy.</summary>
+    StructDestinationCallbacks = 1024,
+
+    /// <summary>Member names that differ only by case, so a name match has more than one candidate.</summary>
+    CaseCollidingMembers = 2048
 }
