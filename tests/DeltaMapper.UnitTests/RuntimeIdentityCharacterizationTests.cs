@@ -277,6 +277,8 @@ public class RuntimeIdentityCharacterizationTests
         RepeatShape.FirstAndLast(AboveInListBoundLength),
         RepeatShape.TwoMiddlePositions(BelowInListBoundLength),
         RepeatShape.TwoMiddlePositions(AboveInListBoundLength),
+        RepeatShape.FirstAndLast(RepeatedElementScan.LongestListScannedForRepeats),
+        RepeatShape.FirstAndLast(RepeatedElementScan.LongestListScannedForRepeats + 1),
     ];
 
     public static TheoryData<string, MapMembers, RepeatShape> OnlyEdgeIsOneCollectionMember()

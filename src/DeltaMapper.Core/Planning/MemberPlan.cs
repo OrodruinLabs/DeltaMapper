@@ -140,6 +140,9 @@ internal sealed class MemberPlan
 
     public bool HasCondition => Configuration?.ConditionPredicate != null;
 
+    /// <summary>True when the member copies its source value as it is: no ForMember, no condition.</summary>
+    public bool IsPlainCopy => Kind == MemberMapKind.SourceMember && !HasCondition;
+
     public bool IsMapped => Kind switch
     {
         MemberMapKind.Unmapped => false,

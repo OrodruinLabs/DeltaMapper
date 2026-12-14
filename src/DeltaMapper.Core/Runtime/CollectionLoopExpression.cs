@@ -9,7 +9,11 @@ internal static class CollectionLoopExpression
 {
     /// <summary>The new collection, each element mapped by <paramref name="mapElement"/> from a loop local.</summary>
     /// <remarks>A null source gives null; a list is walked by its enumerator, so a change mid-copy throws.</remarks>
-    internal static Expression Copy(Expression source, Type destinationType, Func<Expression, Expression> mapElement)
+    internal static Expression Copy(
+        Expression source,
+        Type destinationType,
+        Func<Expression, Expression> mapElement,
+        InListRepeats? repeats = null)
     {
         var items = Expression.Variable(source.Type, "items");
         var count = Expression.Variable(typeof(int), "count");
@@ -18,6 +22,10 @@ internal static class CollectionLoopExpression
         var walk = ItemWalk.Of(items, index, count);
         var item = Expression.Variable(walk.Current.Type, "item");
         var done = Expression.Label("done");
+        var mapped = mapElement(item);
+        var element = repeats == null
+            ? mapped
+            : new RepeatedElementScan(repeats, new ListLoop(items, result, index, count)).Wrap(mapped, item);
 
         var loop = Expression.Loop(
             Expression.IfThenElse(
@@ -25,7 +33,7 @@ internal static class CollectionLoopExpression
                 Expression.Block(
                     [item],
                     Expression.Assign(item, walk.Current),
-                    Store(result, index, mapElement(item)),
+                    Store(result, index, element),
                     Expression.PreIncrementAssign(index)),
                 Expression.Break(done)),
             done);

@@ -1,3 +1,5 @@
+using DeltaMapper.Runtime;
+
 namespace DeltaMapper.Planning;
 
 /// <summary>When a map records the destination it builds, so a later map of the same source can reuse it.</summary>
@@ -23,29 +25,33 @@ internal sealed class IdentityAnalysis
 
     private readonly HashSet<Type> _mayRepeat;
     private readonly HashSet<Type> _onCycles;
+    private readonly HashSet<Type> _repeatOnlyInTheirList;
 
-    private IdentityAnalysis(HashSet<Type> mayRepeat, HashSet<Type> onCycles)
+    private IdentityAnalysis(HashSet<Type> mayRepeat, HashSet<Type> onCycles, HashSet<Type> repeatOnlyInTheirList)
     {
         _mayRepeat = mayRepeat;
         _onCycles = onCycles;
+        _repeatOnlyInTheirList = repeatOnlyInTheirList;
     }
 
     /// <summary>One member of a map calling the map of <see cref="Child"/>.</summary>
     /// <param name="Parent">The destination type of the map holding the member.</param>
     /// <param name="Child">The map the member calls.</param>
     /// <param name="IsOpaque">True when the member is a MapFrom, or its map runs custom code or a constructor.</param>
-    private readonly record struct Call(Type Parent, ChildMap Child, bool IsOpaque);
+    /// <param name="IsClassListCopy">True when the member is a typed list copy of class elements.</param>
+    private readonly record struct Call(Type Parent, ChildMap Child, bool IsOpaque, bool IsClassListCopy);
 
-    /// <summary>Analyses the latest plan of every pair.</summary>
-    /// <remarks>Repeats: on a cycle, from a collection, opaque code or no map, twice, or below a repeat.</remarks>
-    internal static IdentityAnalysis For(IReadOnlyDictionary<(Type, Type), TypeMapPlan> plans)
+    /// <summary>Analyses each pair's latest plan; a list scans only for <paramref name="children"/> it calls.</summary>
+    /// <remarks>Repeats: cycle, collection bar a lone list, opaque code, no map, two calls, repeating parent.</remarks>
+    internal static IdentityAnalysis For(IReadOnlyDictionary<(Type, Type), TypeMapPlan> plans, InlinableChildren children)
     {
         var calls = plans.Values.SelectMany(CallsOf).ToList();
         var mayRepeat = DestinationsAnEdgeCanRepeat(calls, plans);
         var onCycles = DestinationsOnCycles(calls);
         mayRepeat.UnionWith(onCycles);
         SpreadToChildren(mayRepeat, calls.ToLookup(call => call.Parent));
-        return new IdentityAnalysis(mayRepeat, onCycles);
+        var repeatOnlyInTheirList = DestinationsRepeatingOnlyInTheirList(calls, children, mayRepeat);
+        return new IdentityAnalysis(mayRepeat, onCycles, repeatOnlyInTheirList);
     }
 
     /// <summary>The registration and the construction guard the map of the plan needs.</summary>
@@ -55,9 +61,13 @@ internal sealed class IdentityAnalysis
     /// <summary>When the map of the pair records its destination.</summary>
     /// <remarks>A struct source is boxed afresh on each read, so only a tracking context can find it again.</remarks>
     internal IdentityRegistration RegistrationFor(Type sourceType, Type destinationType)
-        => !sourceType.IsValueType && _mayRepeat.Contains(destinationType)
+        => !sourceType.IsValueType && _mayRepeat.Contains(destinationType) && !RepeatsOnlyInItsList(destinationType)
             ? IdentityRegistration.Always
             : IdentityRegistration.WhenTrackingAll;
+
+    /// <summary>True when the destination type can repeat only inside the one typed list copy to it.</summary>
+    /// <remarks>The list copy finds a repeat among its own elements; a tracking context still records it.</remarks>
+    internal bool RepeatsOnlyInItsList(Type destinationType) => _repeatOnlyInTheirList.Contains(destinationType);
 
     /// <summary>True when a chain of member maps leads from the destination type back to itself.</summary>
     /// <remarks>A pair with no plan is a leaf: generated maps, ConstructUsing, hooks, MapFrom get no context.</remarks>
@@ -67,7 +77,11 @@ internal sealed class IdentityAnalysis
     {
         var planIsOpaque = plan.RunsCustomCode || plan.Constructor != null;
         return plan.Members.SelectMany(member => TypeMapGraph.ChildMaps(member).Select(child =>
-            new Call(plan.DestinationType, child, planIsOpaque || member.Kind == MemberMapKind.Explicit)));
+            new Call(
+                plan.DestinationType,
+                child,
+                planIsOpaque || member.Kind == MemberMapKind.Explicit,
+                TypedListCopy.IsCopyOfClasses(member))));
     }
 
     private static HashSet<Type> DestinationsAnEdgeCanRepeat(
@@ -76,6 +90,18 @@ internal sealed class IdentityAnalysis
             .GroupBy(call => call.Child.Destination)
             .Where(group => group.Count() >= FewestCallsThatCanRepeat
                             || group.Any(call => call.Child.IsMany || call.IsOpaque || !plans.ContainsKey(call.Child.Pair)))
+            .Select(group => group.Key)
+            .ToHashSet();
+
+    /// <summary>The destinations whose only call is a typed list copy, under a parent that cannot repeat.</summary>
+    /// <remarks>A cycle through the destination enters by that one call, so its parent is on it and repeats.</remarks>
+    private static HashSet<Type> DestinationsRepeatingOnlyInTheirList(
+        List<Call> calls, InlinableChildren children, HashSet<Type> mayRepeat)
+        => calls
+            .GroupBy(call => call.Child.Destination)
+            .Where(group => group.ToArray() is [{ IsClassListCopy: true, IsOpaque: false } call]
+                            && children.TryGet(call.Child.Source, call.Child.Destination, out _)
+                            && !mayRepeat.Contains(call.Parent))
             .Select(group => group.Key)
             .ToHashSet();
 

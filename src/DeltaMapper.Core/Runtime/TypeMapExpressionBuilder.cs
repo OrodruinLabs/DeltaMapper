@@ -12,9 +12,10 @@ namespace DeltaMapper.Runtime;
 internal sealed class TypeMapExpressionBuilder(
     TypeMapPlan plan,
     InlinableChildren children,
-    MapIdentity identity,
+    IdentityAnalysis analysis,
     Func<MemberPlan, ValueResolver?> resolverFor)
 {
+    private readonly MapIdentity _identity = analysis.IdentityOf(plan);
     private readonly ParameterExpression _source = Expression.Parameter(typeof(object), "src");
     private readonly ParameterExpression _existing = Expression.Parameter(typeof(object), "existing");
     private readonly ParameterExpression _ctx = Expression.Parameter(typeof(MapperContext), "ctx");
@@ -93,7 +94,7 @@ internal sealed class TypeMapExpressionBuilder(
         }
 
         body.Add(Expression.Assign(_destination, ConstructorCallExpression.Create(constructor, arguments)));
-        var construction = identity.GuardsConstruction ? GuardConstruction(body) : Expression.Block(body);
+        var construction = _identity.GuardsConstruction ? GuardConstruction(body) : Expression.Block(body);
         return Expression.Block(arguments, construction);
     }
 
@@ -113,7 +114,7 @@ internal sealed class TypeMapExpressionBuilder(
     {
         if (parameter.EmptyCollectionType is { } collectionType)
             return Expression.Convert(Expression.New(collectionType), typeof(object));
-        if (IsPlainCopy(parameter) && parameter.Conversion == ConversionKind.Direct
+        if (parameter.IsPlainCopy && parameter.Conversion == ConversionKind.Direct
             && ConstructorCallExpression.CanBeTyped(parameter.Type))
             return DirectValue(parameter);
 
@@ -130,10 +131,9 @@ internal sealed class TypeMapExpressionBuilder(
 
     private Expression RegisterDestination()
     {
-        Expression register = Expression.Call(_ctx, nameof(MapperContext.Register), null,
-            _source, Expression.Constant(DestinationType, typeof(Type)), _destination);
-        return MapperContext.RecordsOnlyWhenTrackingAll(identity.Registration)
-            ? Expression.IfThen(Expression.Property(_ctx, nameof(MapperContext.TracksAll)), register)
+        var register = ContextExpressions.Register(_ctx, _source, DestinationType, _destination);
+        return MapperContext.RecordsOnlyWhenTrackingAll(_identity.Registration)
+            ? Expression.IfThen(ContextExpressions.TracksAll(_ctx), register)
             : register;
     }
 
@@ -150,12 +150,12 @@ internal sealed class TypeMapExpressionBuilder(
 
     private Expression? MapMember(MemberPlan member)
     {
-        var inline = IsPlainCopy(member)
+        var inline = member.IsPlainCopy
             ? member.Conversion switch
             {
                 ConversionKind.Direct => AssignDirect(member),
                 ConversionKind.NestedMap => AssignNested(member),
-                ConversionKind.Collection => AssignCollection(member),
+                ConversionKind.Collection when TypedListCopy.IsCopy(member) => AssignCollection(member),
                 _ => null,
             }
             : null;
@@ -165,9 +165,6 @@ internal sealed class TypeMapExpressionBuilder(
         var resolver = resolverFor(member);
         return resolver == null ? null : AssignResolved(member, resolver);
     }
-
-    private static bool IsPlainCopy(MemberPlan member)
-        => member is { Kind: MemberMapKind.SourceMember, HasCondition: false };
 
     private Expression WriteMember(MemberPlan member, Expression value)
         => _write(_destination, DestinationMember(member), value);
@@ -229,36 +226,38 @@ internal sealed class TypeMapExpressionBuilder(
 
     private Expression? AssignCollection(MemberPlan member)
     {
-        var sourceElement = member.SourceElementType!;
-        var destinationElement = member.DestinationElementType!;
-        if (!IsListOrArrayOf(member.Source!.Properties[0].PropertyType, sourceElement)
-            || !IsListOrArrayOf(member.Type, destinationElement)
-            || ElementMapperFor(sourceElement, destinationElement) is not { } mapElement)
+        if (ElementMapperFor(member) is not { } element)
             return null;
 
-        var copy = CollectionLoopExpression.Copy(ReadSource(member), member.Type, mapElement);
+        var copy = CollectionLoopExpression.Copy(ReadSource(member), member.Type, element.Map, element.Repeats);
         return Expression.IfThen(
             Expression.Not(Expression.Property(_ctx, nameof(MapperContext.IsProxyMapping))),
             WriteMember(member, copy));
     }
 
-    private static bool IsListOrArrayOf(Type collectionType, Type element)
-        => collectionType == typeof(List<>).MakeGenericType(element) || collectionType == element.MakeArrayType();
+    /// <summary>How the loop maps one element, and how it finds a repeat when only this list can repeat it.</summary>
+    private sealed record ElementMap(Func<Expression, Expression> Map, InListRepeats? Repeats = null);
 
     /// <summary>Maps one element: copied as it is, or through its child map; null when neither applies.</summary>
-    private Func<Expression, Expression>? ElementMapperFor(Type sourceElement, Type destinationElement)
+    private ElementMap? ElementMapperFor(MemberPlan member)
     {
+        var sourceElement = member.SourceElementType!;
+        var destinationElement = member.DestinationElementType!;
         if (IsDirectlyAssignable(sourceElement, destinationElement))
-            return item => item.Type == destinationElement ? item : Expression.Convert(item, destinationElement);
+            return new ElementMap(
+                item => item.Type == destinationElement ? item : Expression.Convert(item, destinationElement));
 
         // A null element of a non-nullable struct list is left to the resolver, which reports it as it always has.
         if (sourceElement.IsValueType || IsNonNullableValueType(destinationElement)
             || !children.TryGet(sourceElement, destinationElement, out var child))
             return null;
 
-        return item => Expression.Condition(
+        Func<Expression, Expression> mapElement = item => Expression.Condition(
             Expression.ReferenceEqual(item, Expression.Constant(null, sourceElement)),
             Expression.Constant(null, destinationElement),
             Expression.Convert(MapThroughChild(item, destinationElement, child), destinationElement));
+        return new ElementMap(
+            mapElement,
+            analysis.RepeatsOnlyInItsList(destinationElement) ? new InListRepeats(_ctx, destinationElement) : null);
     }
 }

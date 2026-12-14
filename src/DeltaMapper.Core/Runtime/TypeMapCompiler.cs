@@ -15,10 +15,10 @@ internal static class TypeMapCompiler
     {
         var maps = plans.ToDictionary(plan => plan.Key, _ => new CompiledMap());
         var children = hasMiddleware ? InlinableChildren.None : InlinableChildren.For(maps, plans);
-        var identity = IdentityAnalysis.For(plans);
+        var identity = IdentityAnalysis.For(plans, children);
         foreach (var (pair, plan) in plans)
         {
-            maps[pair].Bind(Compile(plan, typeConverters, children, identity.IdentityOf(plan)));
+            maps[pair].Bind(Compile(plan, typeConverters, children, identity));
         }
         return maps;
     }
@@ -27,7 +27,7 @@ internal static class TypeMapCompiler
         TypeMapPlan plan,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
         InlinableChildren children,
-        MapIdentity identity)
+        IdentityAnalysis identity)
     {
         var builder = new TypeMapExpressionBuilder(
             plan, children, identity, member => BuildValue(member, typeConverters, NullResultOf(member)));

@@ -63,6 +63,20 @@ public class RuntimeAllocationTests
     }
 
     [Fact]
+    public void Map_ListMemberOfTenElementsReachedOnlyThroughThatList_AllocatesOnlyTheObjectsTheListAndTheContext()
+    {
+        var config = ConfigurationFor(p => { p.Add<Piece, PieceDto>(); p.Add<Basket, BasketDto>(); });
+        var mapper = config.CreateMapper();
+        var basket = new Basket { Id = 1, Pieces = [.. Enumerable.Range(1, PiecesInBasket).Select(i => new Piece { Id = i, Label = "Piece " + i })] };
+
+        var mapped = AllocationMeter.BytesPerCall(() => mapper.Map<Basket, BasketDto>(basket));
+        var expected = AllocationMeter.BytesPerCall(() => HandWritten(basket))
+            + AllocationMeter.BytesPerCall(() => new MapperContext(config));
+
+        mapped.Should().BeLessThanOrEqualTo(expected, "elements that can repeat only within their own list need no identity table");
+    }
+
+    [Fact]
     public void Map_StructSourceWhoseDestinationRepeatsInAList_AllocatesNoMoreThanWhenNothingRepeats()
     {
         var repeating = MapperFor(p => { p.Add<Dot, DotDto>(); p.Add<Trail, TrailDto>(); });
@@ -75,7 +89,17 @@ public class RuntimeAllocationTests
         mapped.Should().BeLessThanOrEqualTo(expected, "a boxed struct cannot be found again, so no context records it unless it tracks all");
     }
 
+    private const int PiecesInBasket = 10;
+
     private static readonly MapperConfiguration EmptyConfiguration = new();
+
+    private static BasketDto HandWritten(Basket basket)
+    {
+        var pieces = new List<PieceDto>(basket.Pieces.Count);
+        foreach (var piece in basket.Pieces)
+            pieces.Add(new PieceDto { Id = piece.Id, Label = piece.Label });
+        return new BasketDto { Id = basket.Id, Pieces = pieces };
+    }
 
     private static ListedOrderDto HandWritten(ListedOrder order)
     {
@@ -105,6 +129,14 @@ public class RuntimeAllocationTests
     private sealed class ListedOrder { public List<Line> Lines { get; set; } = []; }
 
     private sealed class ListedOrderDto { public List<LineDto>? Lines { get; set; } }
+
+    private sealed class Piece { public int Id { get; set; } public string Label { get; set; } = ""; }
+
+    private sealed class PieceDto { public int Id { get; set; } public string Label { get; set; } = ""; }
+
+    private sealed class Basket { public int Id { get; set; } public List<Piece> Pieces { get; set; } = []; }
+
+    private sealed class BasketDto { public int Id { get; set; } public List<PieceDto>? Pieces { get; set; } }
 
     private struct Dot { public int X { get; set; } }
 

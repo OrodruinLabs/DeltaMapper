@@ -1,4 +1,5 @@
 using DeltaMapper.Planning;
+using DeltaMapper.Runtime;
 using DeltaMapper.UnitTests.TestModels;
 using FluentAssertions;
 using Xunit;
@@ -8,7 +9,15 @@ namespace DeltaMapper.UnitTests.Planning;
 public class IdentityAnalysisTests
 {
     private static IdentityRegistration RegistrationOf<TSource, TDestination>(Action<MapsProfile> maps)
-        => IdentityAnalysis.For(PlansFor.Maps(maps)).RegistrationFor(typeof(TSource), typeof(TDestination));
+        => AnalysisOf(maps).RegistrationFor(typeof(TSource), typeof(TDestination));
+
+    private static IdentityAnalysis AnalysisOf(Action<MapsProfile> maps) => AnalysisOf(PlansFor.Maps(maps), canCallChildrenDirectly: true);
+
+    private static IdentityAnalysis AnalysisOf(Dictionary<(Type, Type), TypeMapPlan> plans, bool canCallChildrenDirectly)
+    {
+        var maps = plans.ToDictionary(plan => plan.Key, _ => new CompiledMap());
+        return IdentityAnalysis.For(plans, canCallChildrenDirectly ? InlinableChildren.For(maps, plans) : InlinableChildren.None);
+    }
 
     private static void AddHolderMaps(MapsProfile p)
     {
@@ -28,20 +37,97 @@ public class IdentityAnalysisTests
     [InlineData(typeof(RingC), typeof(RingCDto))]
     public void RegistrationFor_PairOnACycleOfThreePairs_IsAlways(Type source, Type destination)
     {
-        var analysis = IdentityAnalysis.For(PlansFor.Maps(p =>
+        var analysis = AnalysisOf(p =>
         {
             p.Add<RingA, RingADto>();
             p.Add<RingB, RingBDto>();
             p.Add<RingC, RingCDto>();
-        }));
+        });
 
         analysis.RegistrationFor(source, destination).Should().Be(IdentityRegistration.Always);
     }
 
     [Fact]
-    public void RegistrationFor_PairReachedThroughACollection_IsAlways()
-        => RegistrationOf<Leaf, LeafDto>(p => { p.Add<Leaf, LeafDto>(); p.Add<ListHolder, ListHolderDto>(); })
+    public void RegistrationFor_PairReachedThroughAnEnumerableMember_IsAlways()
+        => RegistrationOf<Leaf, LeafDto>(p => { p.Add<Leaf, LeafDto>(); p.Add<EnumerableHolder, EnumerableHolderDto>(); })
             .Should().Be(IdentityRegistration.Always);
+
+    [Fact]
+    public void RegistrationFor_PairReachedByAListMemberAndAnotherMember_IsAlways()
+        => RegistrationOf<Leaf, LeafDto>(p => { p.Add<Leaf, LeafDto>(); p.Add<ListAndMemberHolder, ListAndMemberHolderDto>(); })
+            .Should().Be(IdentityRegistration.Always);
+
+    [Fact]
+    public void RegistrationFor_TwoNestedLists_InnerElementIsAlwaysAndOuterElementOnlyWhenTrackingAll()
+    {
+        var analysis = AnalysisOf(p =>
+        {
+            p.Add<Tag, TagDto>();
+            p.Add<TagCrate, TagCrateDto>();
+            p.Add<TagShelf, TagShelfDto>();
+        });
+
+        analysis.RegistrationFor(typeof(Tag), typeof(TagDto)).Should().Be(IdentityRegistration.Always);
+        analysis.RegistrationFor(typeof(TagCrate), typeof(TagCrateDto)).Should().Be(IdentityRegistration.WhenTrackingAll);
+    }
+
+    [Fact]
+    public void RegistrationFor_PairReachedByAListMemberWithACondition_IsAlways()
+        => RegistrationOf<Leaf, LeafDto>(p =>
+        {
+            p.Add<Leaf, LeafDto>();
+            p.Add<ListHolder, ListHolderDto>().ForMember(d => d.Items, o => o.Condition(s => s.Items.Count > 0));
+        }).Should().Be(IdentityRegistration.Always);
+
+    [Fact]
+    public void RegistrationFor_ListElementWhoseOwnTypeLeadsBackToTheListParent_IsAlways()
+        => RegistrationOf<Kid, KidDto>(p => { p.Add<Kid, KidDto>(); p.Add<Guardian, GuardianDto>(); })
+            .Should().Be(IdentityRegistration.Always);
+
+    [Fact]
+    public void RegistrationFor_ListElementOfAParentWithCustomCode_IsAlways()
+        => RegistrationOf<Leaf, LeafDto>(p =>
+        {
+            p.Add<Leaf, LeafDto>();
+            p.Add<ListHolder, ListHolderDto>().AfterMap((s, d) => { });
+        }).Should().Be(IdentityRegistration.Always);
+
+    [Fact]
+    public void RegistrationFor_ListElementWithNoMapOfItsOwn_IsAlways()
+        => RegistrationOf<Leaf, LeafDto>(p => p.Add<ListHolder, ListHolderDto>()).Should().Be(IdentityRegistration.Always);
+
+    [Fact]
+    public void RegistrationFor_ListElementWhoseParentCannotCallItsChildrenDirectly_IsAlways()
+    {
+        var plans = PlansFor.Maps(p => { p.Add<Leaf, LeafDto>(); p.Add<ListHolder, ListHolderDto>(); });
+
+        AnalysisOf(plans, canCallChildrenDirectly: false).RegistrationFor(typeof(Leaf), typeof(LeafDto))
+            .Should().Be(IdentityRegistration.Always, "a list copy that falls back to the resolver has no check of its own");
+    }
+
+    [Fact]
+    public void RegistrationFor_ListCopiedFromAnInterfaceTypedMember_IsAlways()
+        => RegistrationOf<Leaf, LeafDto>(p => { p.Add<Leaf, LeafDto>(); p.Add<ReadOnlyListHolder, ReadOnlyListHolderDto>(); })
+            .Should().Be(IdentityRegistration.Always);
+
+    [Fact]
+    public void RegistrationFor_ListCopiedIntoAnInterfaceTypedMember_IsAlways()
+        => RegistrationOf<Leaf, LeafDto>(p => { p.Add<Leaf, LeafDto>(); p.Add<EnumerableDestinationHolder, EnumerableDestinationHolderDto>(); })
+            .Should().Be(IdentityRegistration.Always);
+
+    [Fact]
+    public void RegistrationFor_ClassElementMappedToAStructElement_IsAlways()
+        => RegistrationOf<Leaf, LeafStruct>(p => { p.Add<Leaf, LeafStruct>(); p.Add<StructDestinationHolder, StructDestinationHolderDto>(); })
+            .Should().Be(IdentityRegistration.Always);
+
+    [Fact]
+    public void RepeatsOnlyInItsList_StructElementsOfAList_IsFalse()
+        => AnalysisOf(p => { p.Add<Mark, MarkDto>(); p.Add<MarkedList, MarkedListDto>(); })
+            .RepeatsOnlyInItsList(typeof(MarkDto)).Should().BeFalse();
+
+    [Fact]
+    public void RegistrationFor_PairReachedByAListOfItself_IsAlways()
+        => RegistrationOf<SelfList, SelfListDto>(p => p.Add<SelfList, SelfListDto>()).Should().Be(IdentityRegistration.Always);
 
     [Fact]
     public void RegistrationFor_PairReachedByTwoMembers_IsAlways()
@@ -59,14 +145,14 @@ public class IdentityAnalysisTests
     [Fact]
     public void RegistrationFor_DestinationReachedFromTwoSourcePairs_IsAlways()
     {
-        var analysis = IdentityAnalysis.For(PlansFor.Maps(p =>
+        var analysis = AnalysisOf(p =>
         {
             p.Add<IdentityAnimal, IdentityAnimalDto>();
             p.Add<IdentityDog, IdentityAnimalDto>();
             p.Add<Cage, CageDto>();
             p.Add<Pen, PenDto>();
             p.Add<Zoo, ZooDto>();
-        }));
+        });
 
         analysis.RegistrationFor(typeof(IdentityAnimal), typeof(IdentityAnimalDto)).Should().Be(IdentityRegistration.Always);
         analysis.RegistrationFor(typeof(Cage), typeof(CageDto)).Should().Be(IdentityRegistration.WhenTrackingAll);
@@ -121,6 +207,16 @@ public class IdentityAnalysisTests
         => RegistrationOf<Leaf, LeafDto>(AddHolderMaps).Should().Be(IdentityRegistration.WhenTrackingAll);
 
     [Fact]
+    public void RegistrationFor_PairReachedByOnlyOneListMember_IsOnlyWhenTrackingAll()
+        => RegistrationOf<Leaf, LeafDto>(p => { p.Add<Leaf, LeafDto>(); p.Add<ListHolder, ListHolderDto>(); })
+            .Should().Be(IdentityRegistration.WhenTrackingAll);
+
+    [Fact]
+    public void RegistrationFor_PairReachedByOnlyOneArrayMember_IsOnlyWhenTrackingAll()
+        => RegistrationOf<Leaf, LeafDto>(p => { p.Add<Leaf, LeafDto>(); p.Add<ArrayHolder, ArrayHolderDto>(); })
+            .Should().Be(IdentityRegistration.WhenTrackingAll);
+
+    [Fact]
     public void RegistrationFor_RootReachedByNoMember_IsOnlyWhenTrackingAll()
         => RegistrationOf<Holder, HolderDto>(AddHolderMaps).Should().Be(IdentityRegistration.WhenTrackingAll);
 
@@ -142,26 +238,26 @@ public class IdentityAnalysisTests
     [InlineData(typeof(LeafDto), false)]
     public void CanReachItself_ConstructorTypeOnACycleOfTwo_IsReportedAndAnyOtherTypeIsNot(Type destination, bool expected)
     {
-        var analysis = IdentityAnalysis.For(PlansFor.Maps(p =>
+        var analysis = AnalysisOf(p =>
         {
             p.Add<RingRecord, RingRecordDto>();
             p.Add<RingBack, RingBackDto>();
             p.Add<Leaf, LeafRecordDto>();
             p.Add<Leaf, LeafDto>();
             p.Add<Holder, HolderRecordDto>();
-        }));
+        });
 
         analysis.CanReachItself(destination).Should().Be(expected);
     }
 
     [Fact]
     public void CanReachItself_ConstructorTypeHoldingAListOfItself_IsReported()
-        => IdentityAnalysis.For(PlansFor.Maps(p => p.Add<RingList, RingListDto>()))
+        => AnalysisOf(p => p.Add<RingList, RingListDto>())
             .CanReachItself(typeof(RingListDto)).Should().BeTrue();
 
     [Fact]
     public void CanReachItself_ConstructorTypeWhoseOnlyEdgeGoesToAPairWithNoMap_IsNotReported()
-        => IdentityAnalysis.For(PlansFor.Maps(p => p.Add<Holder, HolderRecordDto>()))
+        => AnalysisOf(p => p.Add<Holder, HolderRecordDto>())
             .CanReachItself(typeof(HolderRecordDto)).Should().BeFalse();
 
     // ── Models ──────────────────────────────────────────────────────────────
@@ -209,6 +305,52 @@ public class IdentityAnalysisTests
     private sealed class ListHolder { public List<Leaf> Items { get; set; } = []; }
 
     private sealed class ListHolderDto { public List<LeafDto> Items { get; set; } = []; }
+
+    private sealed class EnumerableHolder { public IEnumerable<Leaf> Items { get; set; } = []; }
+
+    private sealed class EnumerableHolderDto { public List<LeafDto> Items { get; set; } = []; }
+
+    private sealed class ArrayHolder { public Leaf[] Items { get; set; } = []; }
+
+    private sealed class ArrayHolderDto { public LeafDto[] Items { get; set; } = []; }
+
+    private sealed class ListAndMemberHolder { public List<Leaf> Items { get; set; } = []; public Leaf? Only { get; set; } }
+
+    private sealed class ListAndMemberHolderDto { public List<LeafDto> Items { get; set; } = []; public LeafDto? Only { get; set; } }
+
+    private sealed class SelfList { public List<SelfList> Items { get; set; } = []; }
+
+    private sealed class SelfListDto { public List<SelfListDto> Items { get; set; } = []; }
+
+    private sealed class TagCrate { public List<Tag> Tags { get; set; } = []; }
+
+    private sealed class TagCrateDto { public List<TagDto> Tags { get; set; } = []; }
+
+    private sealed class TagShelf { public List<TagCrate> Crates { get; set; } = []; }
+
+    private sealed class TagShelfDto { public List<TagCrateDto> Crates { get; set; } = []; }
+
+    private sealed class Guardian { public List<Kid> Kids { get; set; } = []; }
+
+    private sealed class GuardianDto { public List<KidDto> Kids { get; set; } = []; }
+
+    private sealed class Kid { public Guardian? Guardian { get; set; } }
+
+    private sealed class KidDto { public GuardianDto? Guardian { get; set; } }
+
+    private sealed class ReadOnlyListHolder { public IReadOnlyList<Leaf> Items { get; set; } = []; }
+
+    private sealed class ReadOnlyListHolderDto { public List<LeafDto> Items { get; set; } = []; }
+
+    private sealed class EnumerableDestinationHolder { public List<Leaf> Items { get; set; } = []; }
+
+    private sealed class EnumerableDestinationHolderDto { public IEnumerable<LeafDto> Items { get; set; } = []; }
+
+    private struct LeafStruct { public string Name { get; set; } }
+
+    private sealed class StructDestinationHolder { public List<Leaf> Items { get; set; } = []; }
+
+    private sealed class StructDestinationHolderDto { public List<LeafStruct> Items { get; set; } = []; }
 
     private sealed class TwoMemberHolder { public Leaf? First { get; set; } public Leaf? Second { get; set; } }
 
