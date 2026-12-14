@@ -147,14 +147,14 @@ internal static class TypeInspection
     }
 
     /// <summary>True when only an object initializer fills the type's members in generated code.</summary>
-    /// <remarks>It has an init-only setter and none that generated code can call (public or internal).</remarks>
+    /// <remarks>An init-only property and no non-init setter that is public, internal or protected internal.</remarks>
     internal static bool IsFilledOnlyByInitializer(Type type)
     {
         var writable = WritableProperties(type);
-        return writable.Any(IsInitOnly) && !writable.Any(IsAssignableByGeneratedCode);
+        return writable.Any(IsInitOnly) && !writable.Any(HasPublicOrInternalNonInitSetter);
     }
 
-    private static bool IsAssignableByGeneratedCode(PropertyInfo property)
+    private static bool HasPublicOrInternalNonInitSetter(PropertyInfo property)
     {
         var setter = property.GetSetMethod(nonPublic: true);
         return setter is { IsPrivate: false, IsFamily: false, IsFamilyAndAssembly: false } && !IsInitOnly(property);

@@ -22,6 +22,9 @@ public class GeneratedExistingDestinationTests
             public class SettableVisit { public int Id { get; set; } public string Label { get; set; } = ""; }
             public class PrivateSetVisit { public int Id { get; private set; } public string Label { get; init; } = ""; }
             public class InternalSetVisit { public int Id { get; internal set; } public string Label { get; init; } = ""; }
+            public class ProtectedSetVisit { public int Id { get; protected set; } public string Label { get; init; } = ""; }
+            public class PrivateProtectedSetVisit { public int Id { get; private protected set; } public string Label { get; init; } = ""; }
+            public class ProtectedInternalSetVisit { public int Id { get; protected internal set; } public string Label { get; init; } = ""; }
             public class OptionalArgumentVisit
             {
                 public OptionalArgumentVisit(int seed = 0) { }
@@ -35,6 +38,9 @@ public class GeneratedExistingDestinationTests
             [GenerateMap(typeof(Visit), typeof(OptionalArgumentVisit))]
             [GenerateMap(typeof(Visit), typeof(PrivateSetVisit))]
             [GenerateMap(typeof(Visit), typeof(InternalSetVisit))]
+            [GenerateMap(typeof(Visit), typeof(ProtectedSetVisit))]
+            [GenerateMap(typeof(Visit), typeof(PrivateProtectedSetVisit))]
+            [GenerateMap(typeof(Visit), typeof(ProtectedInternalSetVisit))]
             public partial class P { }
 
             public class Unrelated { }
@@ -86,7 +92,16 @@ public class GeneratedExistingDestinationTests
                 public static string MapIntoPrivateSet(bool runtime) => MapInto(runtime, new PrivateSetVisit { Label = "old" },
                     (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
 
+                public static string MapIntoPrivateProtectedSet(bool runtime) => MapInto(runtime, new PrivateProtectedSetVisit { Label = "old" },
+                    (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
                 public static string MapIntoInternalSet(bool runtime) => MapInto(runtime, new InternalSetVisit { Id = 1, Label = "old" },
+                    (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
+                public static string MapIntoProtectedSet(bool runtime) => MapInto(runtime, new ProtectedSetVisit { Label = "old" },
+                    (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
+                public static string MapIntoProtectedInternalSet(bool runtime) => MapInto(runtime, new ProtectedInternalSetVisit { Id = 1, Label = "old" },
                     (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
 
                 public static string MapIntoMixed(bool runtime) => MapInto(runtime, new MixedVisit { Id = 1, Label = "old" },
@@ -172,20 +187,25 @@ public class GeneratedExistingDestinationTests
         assembly.Call<string>("MyApp.Probe", "MapIntoInitOnlyThroughMiddleware", false).Should().Be("False|(3, VIP)|(1, old)");
     }
 
-    [Fact]
-    public void ADestinationWhoseOnlyNonInitSetterIsPrivate_IsBuiltNew_BecauseGeneratedCodeCannotFillItInPlace()
+    [Theory]
+    [InlineData("MapIntoPrivateSet")]
+    [InlineData("MapIntoProtectedSet")]
+    [InlineData("MapIntoPrivateProtectedSet")]
+    public void ADestinationWhoseOnlyNonInitSetterIsPrivateOrProtectedOrPrivateProtected_IsBuiltNew(string probe)
     {
         var assembly = GeneratorTestHelper.CompileAndLoad(Source);
 
-        assembly.Call<string>("MyApp.Probe", "MapIntoPrivateSet", false).Should().Be("False|(0, VIP)|(0, old)");
+        assembly.Call<string>("MyApp.Probe", probe, false).Should().Be("False|(0, VIP)|(0, old)");
     }
 
-    [Fact]
-    public void ADestinationWithAnInternalSetterAndAnInitOnlyMember_IsFilledInPlace()
+    [Theory]
+    [InlineData("MapIntoInternalSet")]
+    [InlineData("MapIntoProtectedInternalSet")]
+    public void ADestinationWithAnInternalOrProtectedInternalSetterAndAnInitOnlyMember_IsFilledInPlace(string probe)
     {
         var assembly = GeneratorTestHelper.CompileAndLoad(Source);
 
-        assembly.Call<string>("MyApp.Probe", "MapIntoInternalSet", false).Should().Be("True|(3, old)|(3, old)");
+        assembly.Call<string>("MyApp.Probe", probe, false).Should().Be("True|(3, old)|(3, old)");
     }
 
     [Fact]

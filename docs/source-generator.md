@@ -46,7 +46,7 @@ The generated factory fills `init`-only destination members when the destination
 
 A null source class member gives null for every member, also one that a constructor or an initializer sets and one that an existing destination holds, as `Map` does. A `[NullSubstitute]` member gets its substitute, and a non-nullable struct member that is neither `init`-only nor `required` keeps its value.
 
-Mapping into an existing instance of a destination with `init`-only members and no member generated code can set builds a new one and returns it, as it does for a runtime map: use the returned object. Generated code sets a member with a public or internal setter other than `init`; a destination with such a member is filled in place and returned, its `init`-only members left as they were. A member with a private or protected setter does not count.
+Mapping into an existing instance of a destination with `init`-only members and no public property whose setter other than `init` is public, internal or protected internal builds a new one and returns it, as it does for a runtime map: use the returned object. Any other destination is filled in place and the same instance is returned, its `init`-only members left as they were. The mapper reads the declared accessibility of the setter, wherever the profile is declared.
 
 ## Collection members
 
