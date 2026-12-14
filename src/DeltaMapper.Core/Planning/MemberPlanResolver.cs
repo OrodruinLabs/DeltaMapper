@@ -260,15 +260,20 @@ internal static class MemberPlanResolver
                 }
 
                 if (configuration.HasNullSubstitute)
-                    return Make(MemberMapKind.NullSubstitute, SubstituteSource(name, type));
+                    return SubstituteSource(name, type) is { } substituteSource
+                        ? MakeBound(MemberMapKind.NullSubstitute, substituteSource)
+                        : Make(MemberMapKind.NullSubstitute);
             }
 
-            MemberPlan Bound(BoundSource source)
-            {
-                var bound = Make(source.Kind, source.Path, source.Classified.Conversion,
+            MemberPlan MakeBound(MemberMapKind kind, BoundSource source)
+                => Make(kind, source.Path, source.Classified.Conversion,
                     sourceElement: source.Classified.SourceElement,
                     destinationElement: source.Classified.DestinationElement,
                     projection: source.Classified.Projection, nestedSource: source.Classified.NestedSource);
+
+            MemberPlan Bound(BoundSource source)
+            {
+                var bound = MakeBound(source.Kind, source);
                 return parameter is { } declared && TakesDefault(declared) && !bound.IsResolved
                     ? Make(MemberMapKind.Unmapped)
                     : bound;
@@ -329,13 +334,25 @@ internal static class MemberPlanResolver
 
         /// <summary>The source a NullSubstitute reads; none for a flattened leaf that cannot be the member.</summary>
         /// <remarks>An own or included property keeps its 1.3.1 binding; its value may still convert.</remarks>
-        private SourcePath? SubstituteSource(string name, Type type)
-            => FindSource(name, type) is { } source && !IsUnusableFlattenedLeaf(source, type) ? source.Path : null;
+        private BoundSource? SubstituteSource(string name, Type type)
+        {
+            if (FindSource(name, type) is not { } source)
+                return null;
 
-        /// <summary>Numeric widening is allowed: the substitute widens the value, as for an own property.</summary>
-        private static bool IsUnusableFlattenedLeaf(BoundSource source, Type type)
-            => source.Path.IsFlattened && source.Classified.Conversion == ConversionKind.Incompatible
-               && !IsNumericWidening(source.Path.LeafType, type);
+            var leaf = source.Path.LeafType;
+            if (source.Path.IsFlattened && source.Classified.Conversion == ConversionKind.Incompatible)
+                return IsNumericWidening(leaf, type) ? source with { Classified = Classify(leaf, type) } : null;
+
+            return KeepsEnumNumber(source.Classified, leaf, type)
+                ? source with { Classified = source.Classified with { Conversion = ConversionKind.Direct } }
+                : source;
+        }
+
+        /// <summary>An enum into a non-nullable enum of the same underlying type keeps its number.</summary>
+        private static bool KeepsEnumNumber(Classified classified, Type leaf, Type type)
+            => classified.Conversion == ConversionKind.EnumByName
+               && Nullable.GetUnderlyingType(type) is null
+               && Enum.GetUnderlyingType(Nullable.GetUnderlyingType(leaf) ?? leaf) == Enum.GetUnderlyingType(type);
 
         private SourcePath? IncludedProperty(string name)
             => _included.Select(i => PropertyPathIn(i.Member, i.Properties, name)).FirstOrDefault(path => path != null);

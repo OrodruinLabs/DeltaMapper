@@ -54,7 +54,7 @@ internal static class MemberValueResolvers
                 return BuildExplicit(member, nullResult);
 
             case MemberMapKind.NullSubstitute:
-                return BuildNullSubstitute(member);
+                return BuildNullSubstitute(member, typeConverters);
 
             case MemberMapKind.Unflattened:
                 return BuildUnflattened(member);
@@ -118,8 +118,11 @@ internal static class MemberValueResolvers
         }
     }
 
-    /// <summary>The source value, or the substitute for a null, widened to the member type when it widens.</summary>
-    private static ValueResolver BuildNullSubstitute(MemberPlan member)
+    /// <summary>The source value, or the substitute for a null; a value of another type converts.</summary>
+    /// <remarks>A value already of the member's type is assigned unchanged, as on 1.3.1.</remarks>
+    private static ValueResolver BuildNullSubstitute(
+        MemberPlan member,
+        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters)
     {
         var configured = member.Configuration!.NullSubstituteValue;
         var substitute = (configured is null ? null : WidenedToMember(configured, member.Type))
@@ -128,11 +131,14 @@ internal static class MemberValueResolvers
             return (_, _) => substitute;
 
         var read = BuildReader(member.SourceTypeRoot(), member.Source);
-        if (!IsNumericWidening(member.Source.LeafType, member.Type))
-            return (src, _) => read(src) ?? substitute;
-
-        var memberType = member.Type;
-        return (src, _) => read(src) is { } value ? WidenTo(value, memberType) : substitute;
+        var convert = ApplyConversion(member, value => value, typeConverters, nullResult: null);
+        var memberType = Nullable.GetUnderlyingType(member.Type) ?? member.Type;
+        return (src, ctx) => read(src) switch
+        {
+            null => substitute,
+            var value when memberType.IsInstanceOfType(value) => value,
+            var value => convert(value, ctx)
+        };
     }
 
     /// <summary>The value in the member's underlying type when its own type widens to it, else unchanged.</summary>
