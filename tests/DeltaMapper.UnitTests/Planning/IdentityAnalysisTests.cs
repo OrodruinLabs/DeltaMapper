@@ -121,6 +121,16 @@ public class IdentityAnalysisTests
             .Should().Be(IdentityRegistration.Always);
 
     [Fact]
+    public void RegistrationFor_ListElementOfAConstructorParameter_IsAlways()
+        => RegistrationOf<Leaf, LeafDto>(p => { p.Add<Leaf, LeafDto>(); p.Add<ListHolder, ListHolderRecordDto>(); })
+            .Should().Be(IdentityRegistration.Always, "a constructor parameter maps its list through a resolver, with no check of its own");
+
+    [Fact]
+    public void RepeatsOnlyInItsList_ListOfElementsAssignableAsTheyAre_IsFalse()
+        => AnalysisOf(p => { p.Add<Leaf, Leaf>(); p.Add<ListHolder, SameElementListHolder>(); })
+            .RepeatsOnlyInItsList(typeof(Leaf)).Should().BeFalse("the list copies its elements and calls no map");
+
+    [Fact]
     public void RepeatsOnlyInItsList_StructElementsOfAList_IsFalse()
         => AnalysisOf(p => { p.Add<Mark, MarkDto>(); p.Add<MarkedList, MarkedListDto>(); })
             .RepeatsOnlyInItsList(typeof(MarkDto)).Should().BeFalse();
@@ -357,6 +367,10 @@ public class IdentityAnalysisTests
     private sealed class ListHolder { public List<Leaf> Items { get; set; } = []; }
 
     private sealed class ListHolderDto { public List<LeafDto> Items { get; set; } = []; }
+
+    private sealed class SameElementListHolder { public List<Leaf> Items { get; set; } = []; }
+
+    private sealed record ListHolderRecordDto(List<LeafDto> Items);
 
     private sealed class EnumerableHolder { public IEnumerable<Leaf> Items { get; set; } = []; }
 

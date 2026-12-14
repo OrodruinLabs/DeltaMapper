@@ -75,6 +75,28 @@ public class SharedContextTests
     }
 
     [Fact]
+    public void ForCompiledMap_MapThatKeepsNoState_GivesTheSharedReadOnlyContext()
+    {
+        var config = ConfigurationFor(p => p.Add<Leaf, LeafDto>());
+
+        var context = MapperContext.ForCompiledMap(config, MapOf<Leaf, LeafDto>(config));
+
+        context.Should().BeSameAs(config.ReadOnlyContext);
+    }
+
+    [Fact]
+    public void ForCompiledMap_MapThatKeepsState_GivesEachCallItsOwnContext()
+    {
+        var config = ConfigurationFor(p => { p.Add<Leaf, LeafDto>(); p.Add<TwoMemberHolder, TwoMemberHolderDto>(); });
+        var map = MapOf<TwoMemberHolder, TwoMemberHolderDto>(config);
+
+        var first = MapperContext.ForCompiledMap(config, map);
+        var second = MapperContext.ForCompiledMap(config, map);
+
+        first.Should().NotBeSameAs(config.ReadOnlyContext).And.NotBeSameAs(second);
+    }
+
+    [Fact]
     public void Register_OnTheSharedReadOnlyContext_ThrowsNamingTheSourceAndDestinationTypes()
     {
         var shared = MapperContext.ReadOnly(new MapperConfiguration());
@@ -102,6 +124,12 @@ public class SharedContextTests
         var markProxy = () => shared.IsProxyMapping = true;
 
         markProxy.Should().Throw<DeltaMapperException>();
+    }
+
+    private static CompiledMap MapOf<TSource, TDestination>(MapperConfiguration config)
+    {
+        config.TryGetMap(typeof(TSource), typeof(TDestination), out var map);
+        return map ?? throw new InvalidOperationException($"No map for {typeof(TSource).Name} to {typeof(TDestination).Name}.");
     }
 
     private sealed class Leaf { public string Name { get; set; } = ""; }

@@ -13,7 +13,11 @@ public class DirectChildCallTests
         var plan = plans[(typeof(TSource), typeof(TDestination))];
         var member = plan.Members.Single(candidate => candidate.Parameter?.Name == memberName || candidate.Property?.Name == memberName);
         var children = InlinableChildren.For(plans.ToDictionary(entry => entry.Key, _ => new CompiledMap()));
-        return DirectChildCall.Of(member, children)?.Pair;
+        var direct = DirectChildCall.Of(member, children);
+        if (direct is { } child)
+            TypeMapGraph.ChildMaps(member).Select(edge => edge.Pair).Should()
+                .Contain(child.Pair, "a direct call is always an edge of the identity graph");
+        return direct?.Pair;
     }
 
     [Fact]

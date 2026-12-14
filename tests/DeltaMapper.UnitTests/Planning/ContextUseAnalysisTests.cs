@@ -49,6 +49,29 @@ public class ContextUseAnalysisTests
     public void Uses_PairThatRecordsItsDestinationAlways_IsTrue()
         => UsesContext<SelfLink, SelfLinkDto>(p => p.Add<SelfLink, SelfLinkDto>()).Should().BeTrue();
 
+    private static void AddRingMaps(MapsProfile p)
+    {
+        p.Add<RingA, RingADto>();
+        p.Add<RingB, RingBDto>();
+    }
+
+    [Fact]
+    public void Uses_FirstPairOfAMutualPropertyCycle_IsTrue()
+        => UsesContext<RingA, RingADto>(AddRingMaps).Should().BeTrue();
+
+    [Fact]
+    public void Uses_SecondPairOfAMutualPropertyCycle_IsTrue()
+        => UsesContext<RingB, RingBDto>(AddRingMaps).Should().BeTrue();
+
+    [Fact]
+    public void Uses_PairThatHoldsAListOfItself_IsTrue()
+        => UsesContext<SelfList, SelfListDto>(p => p.Add<SelfList, SelfListDto>()).Should().BeTrue();
+
+    [Fact]
+    public void Uses_PairWhoseChildIsOnAPropertyCycle_IsTrue()
+        => UsesContext<RingEntry, RingEntryDto>(p => { AddRingMaps(p); p.Add<RingEntry, RingEntryDto>(); })
+            .Should().BeTrue();
+
     [Fact]
     public void Uses_PairWhoseChildRecordsItsDestinationAlways_IsTrue()
         => UsesContext<TwoMemberHolder, TwoMemberHolderDto>(p => { p.Add<Leaf, LeafDto>(); p.Add<TwoMemberHolder, TwoMemberHolderDto>(); })
@@ -155,6 +178,22 @@ public class ContextUseAnalysisTests
     private sealed class SelfLink { public SelfLink? Next { get; set; } }
 
     private sealed class SelfLinkDto { public SelfLinkDto? Next { get; set; } }
+
+    private sealed class SelfList { public List<SelfList> Next { get; set; } = []; }
+
+    private sealed class SelfListDto { public List<SelfListDto> Next { get; set; } = []; }
+
+    private sealed class RingA { public RingB? Next { get; set; } }
+
+    private sealed class RingADto { public RingBDto? Next { get; set; } }
+
+    private sealed class RingB { public RingA? Next { get; set; } }
+
+    private sealed class RingBDto { public RingADto? Next { get; set; } }
+
+    private sealed class RingEntry { public RingA? Start { get; set; } }
+
+    private sealed class RingEntryDto { public RingADto? Start { get; set; } }
 
     private sealed class RingRecord { public RingBack? Back { get; set; } }
 
