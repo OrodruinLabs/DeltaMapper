@@ -423,7 +423,7 @@ public class InterfaceSourceMemberTests
     {
         var configuration = MapperConfiguration.Create(cfg => cfg.AddProfile<ConcreteMapProfile>());
 
-        var validate = configuration.AssertConfigurationIsValid;
+        Action validate = configuration.AssertConfigurationIsValid;
 
         validate.Should().NotThrow();
     }

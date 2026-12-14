@@ -29,7 +29,7 @@ public sealed class TypeMapInfo
     /// <summary>The map's destination type.</summary>
     public Type DestinationType { get; }
 
-    /// <summary>Which members <see cref="MapperConfiguration.AssertConfigurationIsValid"/> checks.</summary>
+    /// <summary>Which members <see cref="MapperConfiguration.AssertConfigurationIsValid()"/> checks.</summary>
     public MemberList MemberValidation { get; }
 
     /// <summary>True when the destination is built through a constructor with parameters.</summary>

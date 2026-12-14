@@ -199,7 +199,7 @@ public class NullableStructFlatteningTests
 
         config.GetTypeMaps().Single().Members.Single(m => m.DestinationMember == "CoreLevel")
             .Should().Match<MemberMapInfo>(m => m.Kind == MemberMapKind.Unmapped && m.SourcePath == null);
-        var validate = config.AssertConfigurationIsValid;
+        Action validate = config.AssertConfigurationIsValid;
         validate.Should().Throw<DeltaMapperException>().WithMessage("*CoreLevel*");
     }
 

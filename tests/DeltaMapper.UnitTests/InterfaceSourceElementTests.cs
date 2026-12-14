@@ -223,7 +223,7 @@ public class InterfaceSourceElementTests
             maps.Add<Visit, VisitDto>();
         });
 
-        var validate = configuration.AssertConfigurationIsValid;
+        Action validate = configuration.AssertConfigurationIsValid;
 
         validate.Should().NotThrow();
     }

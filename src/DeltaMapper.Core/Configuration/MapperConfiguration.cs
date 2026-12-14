@@ -23,19 +23,22 @@ public sealed class MapperConfiguration
     private readonly ConcurrentDictionary<(Type, Type), bool> _instanceMapCandidates = new();
     private readonly ConcurrentDictionary<Type, bool> _initOnlyDestinations = new();
     private readonly Lazy<IReadOnlyList<TypeMapInfo>> _typeMaps;
+    private readonly StrictInput _strictInput;
 
     private MapperConfiguration(
         FrozenDictionary<(Type, Type), CompiledMap> registry,
         MappingPipeline pipeline,
         bool hasMiddleware,
         IReadOnlyList<TypeMapPlan> planList,
-        FrozenDictionary<(Type, Type), TypeMapPlan> plans)
+        FrozenDictionary<(Type, Type), TypeMapPlan> plans,
+        IReadOnlyList<DuplicateRegistration> duplicateRegistrations)
     {
         _registry = registry;
         _pipeline = pipeline;
         _hasMiddleware = hasMiddleware;
         _planList = planList;
         _plans = plans;
+        _strictInput = new StrictInput(planList, duplicateRegistrations);
         _typeMaps = new Lazy<IReadOnlyList<TypeMapInfo>>(BuildTypeMaps);
         ReadOnlyContext = MapperContext.ReadOnly(this);
     }
@@ -48,6 +51,7 @@ public sealed class MapperConfiguration
         _hasMiddleware = false;
         _planList = [];
         _plans = new Dictionary<(Type, Type), TypeMapPlan>().ToFrozenDictionary();
+        _strictInput = StrictInput.Empty;
         _typeMaps = new Lazy<IReadOnlyList<TypeMapInfo>>(BuildTypeMaps);
         ReadOnlyContext = MapperContext.ReadOnly(this);
     }
@@ -260,9 +264,13 @@ public sealed class MapperConfiguration
 
     /// <summary>Validates registered maps by their <see cref="MemberList"/> mode; throws listing every error.</summary>
     /// <remarks>IncludeMembers maps are already checked at build; no projections are built.</remarks>
-    public void AssertConfigurationIsValid()
+    public void AssertConfigurationIsValid() => AssertConfigurationIsValid(ValidationRules.Default);
+
+    /// <summary>Runs the plain checks plus the opted-in <paramref name="rules"/>; throws listing every error.</summary>
+    /// <remarks>The rules only add errors; what Map and ProjectTo return does not change.</remarks>
+    public void AssertConfigurationIsValid(ValidationRules rules)
     {
-        var errors = ConfigurationValidator.Validate(_planList);
+        List<string> errors = [.. ConfigurationValidator.Validate(_planList), .. StrictValidator.Validate(rules, _strictInput)];
         if (errors.Count > 0)
         {
             throw new DeltaMapperException(ConfigurationValidator.FormatErrors(errors));
@@ -273,7 +281,8 @@ public sealed class MapperConfiguration
     internal static MapperConfiguration CreateFromBuilder(
         Dictionary<(Type, Type), CompiledMap> maps,
         IReadOnlyList<IMappingMiddleware> middlewares,
-        Dictionary<(Type, Type), TypeMapPlan> plans)
+        Dictionary<(Type, Type), TypeMapPlan> plans,
+        IReadOnlyList<DuplicateRegistration> duplicateRegistrations)
         => new(maps.ToFrozenDictionary(), new MappingPipeline(middlewares), middlewares.Count > 0,
-            plans.Values.ToList(), plans.ToFrozenDictionary());
+            plans.Values.ToList(), plans.ToFrozenDictionary(), duplicateRegistrations);
 }
