@@ -88,6 +88,10 @@ public static class QueryableExtensions
 {
     public static IQueryable<TDst> ProjectTo<TSrc, TDst>(this IQueryable<TSrc> source, MapperConfiguration config);
     public static IQueryable<TDst> ProjectTo<TDst>(this IQueryable source, MapperConfiguration config);
+
+    // 1.4.0: with projection parameters (see below)
+    public static IQueryable<TDst> ProjectTo<TSrc, TDst>(this IQueryable<TSrc> source, MapperConfiguration config, IReadOnlyDictionary<string, object?> parameters);
+    public static IQueryable<TDst> ProjectTo<TDst>(this IQueryable source, MapperConfiguration config, IReadOnlyDictionary<string, object?> parameters);
 }
 
 // DeltaMapper (core)
@@ -95,6 +99,10 @@ public sealed class MapperConfiguration
 {
     public Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>();
     public LambdaExpression GetProjection(Type sourceType, Type destinationType);
+
+    // 1.4.0
+    public Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>(IReadOnlyDictionary<string, object?> parameters);
+    public LambdaExpression GetProjection(Type sourceType, Type destinationType, IReadOnlyDictionary<string, object?> parameters);
 }
 
 public interface IMapper
@@ -102,8 +110,24 @@ public interface IMapper
     IQueryable<TDestination> ProjectTo<TSource, TDestination>(IQueryable<TSource> source);
     IQueryable<TDestination> ProjectTo<TDestination>(IQueryable source);
     IQueryable ProjectTo(IQueryable source, Type destinationType);
+
+    // 1.4.0: each of the three above, and GetProjection, also take the parameters dictionary
 }
 ```
+
+### Projection parameters (1.4.0)
+
+A map can declare a value that is fixed per query with `ProjectionParameter.Of<T>(name)` in `MapFrom`, and the call supplies it. The value reaches the query as a member read on a holder, so EF Core sends it as a SQL parameter, not as a literal in the SQL text (checked with SQLite).
+
+```csharp
+CreateMap<Order, OrderDto>()
+    .ForMember(d => d.IsOverdue, o => o.MapFrom(s => s.DueAt < ProjectionParameter.Of<DateTime>("now")));
+
+var values = new Dictionary<string, object?> { ["now"] = DateTime.UtcNow };
+var dtos = await dbContext.Orders.ProjectTo<Order, OrderDto>(config, values).ToListAsync();
+```
+
+The rules, and `TypeMapInfo.ProjectionParameters`, are in the [API reference](api-reference.md#projection-parameters-140).
 
 ### Destination shapes
 
@@ -133,6 +157,7 @@ Verified with the SQL Server provider on EF Core 8, 9 and 10:
 | `ForMember` / `MapFrom` | Yes |
 | `Ignore` | Yes (the member keeps its default) |
 | `NullSubstitute` (null-coalesce) | Yes |
+| Values fixed per query (`ProjectionParameter.Of<T>`) | Yes (1.4.0), supplied as a dictionary |
 | Flattening (`Order.Customer.Name` → `CustomerName`) | Yes |
 | Unflattening (`CustomerName` → `Customer.Name`) | Yes (1.3.0) |
 | `IncludeMembers` | Yes (1.3.0) |

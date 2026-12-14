@@ -46,7 +46,19 @@ The generated factory fills `init`-only destination members when the destination
 
 A null source class member gives null for every member, also one that a constructor or an initializer sets and one that an existing destination holds, as `Map` does. A `[NullSubstitute]` member gets its substitute where the generated map converts the member (see [`[NullSubstitute]`](#nullsubstitute)), and a non-nullable struct member that is neither `init`-only nor `required` keeps its value.
 
-Mapping into an existing instance of a destination with `init`-only members and no public property whose setter other than `init` is public, internal or protected internal builds a new one and returns it, as it does for a runtime map: use the returned object. Any other destination is filled in place and the same instance is returned, its `init`-only members left as they were. The mapper reads the declared accessibility of the setter, wherever the profile is declared.
+Mapping into an existing instance of a destination with `init`-only members and no public property whose setter other than `init` is public, internal or protected internal builds a new one and returns it, as it does for a runtime map: use the returned object. With `FillExistingDestinationsInPlace()`, a runtime map also fills in place a destination that has `init`-only members and such a settable property, as the generated map does. Any other destination is filled in place and the same instance is returned, its `init`-only members left as they were. The mapper reads the declared accessibility of the setter, wherever the profile is declared.
+
+## Flattening
+
+A generated map fills a destination member from a chain of source members, as `Map` does: `InnerTotal` is read from `Inner.Total`, with no configuration. A null link gives null for a reference or nullable member, and a non-nullable value member is not set.
+
+The chain may pass through `internal` properties, which generated code reads; the runtime mapper reads public ones only. Enable [DM006](#off-by-default-140) to find such members. DM001 does not report a member fed by a chain.
+
+One difference remains: for an `init`-only non-nullable value-type member that has a property initializer, a null link gives `default` in a generated map, because an object initializer cannot leave a member out, where `Map` keeps the initializer's value.
+
+## Enum members
+
+A generated map converts a member between two different enum types by name, as `Map` does, with or without `[NullSubstitute]`. A `[Flags]` value converts by the names of its parts. A source value whose name the destination lacks throws `DeltaMapperException`, as `Map` does. The `[NullSubstitute]` rules are those of [Conversions](api-reference.md#conversions) in the API reference. DM001 does not report an enum member that converts.
 
 ## Collection members
 
@@ -132,8 +144,6 @@ public sealed class NullSubstituteAttribute : Attribute
 
 A null `value` applies no substitute.
 
-A generated map does not convert between two different enum types, with or without `[NullSubstitute]`: it reports DM001 and leaves the member unset; map such a pair with `CreateMap`.
-
 ### Multi-pair profiles
 
 Because each attribute takes explicit `(Type sourceType, Type destinationType, ...)` parameters, a single `partial` class can carry customizations for multiple `[GenerateMap]` pairs without ambiguity:
@@ -157,10 +167,28 @@ public partial class AppMappingProfile { }
 | DM004 | Warning | `[MapMember]` source and destination property types are incompatible |
 | DM005 | Error | The destination has no constructor the profile class can call without arguments (one with no parameters or only optional or `params` ones) or has several that compete for that call (a positional record, a private or protected parameterless constructor, two constructors with only optional parameters, or an abstract class), or has a `required` member the generated code leaves unset (a field, or a property that is ignored, has no source member, or has a source member whose type does not convert) and no `[SetsRequiredMembers]` on that constructor; the pair is not generated. Map it with `CreateMap`, which builds it through a constructor |
 
+### Off by default (1.4.0)
+
+DM006 to DM009 are Warnings that are off until you turn them on in `.editorconfig`:
+
+```ini
+[*.cs]
+dotnet_diagnostic.DM006.severity = warning
+```
+
+| Code | Reports |
+|---|---|
+| DM006 | A non-public property the generated map reads or writes, including one on a [flattened](#flattening) chain; the runtime mapper ignores it, so the same pair maps fewer members without the generator |
+| DM007 | `[MapMember]` onto an `init`-only property: the generated map sets it on a new destination and leaves it unchanged on an existing one |
+| DM008 | More than one `[MapMember]` for one destination property (only the first applies), or a source name that matches several properties differing only by case where the one read is not the exact-case match |
+| DM009 | DM001's check for a property the destination inherits from a base type; DM001 keeps reporting the type's own properties |
+
+Each is reported only for a member the generated map really sets.
+
 ## How It Works
 
 1. The generator scans for `[GenerateMap(typeof(Src), typeof(Dst))]` attributes
-2. For each pair, it matches readable source properties to writable destination properties (case-insensitive); it reads and writes the members the profile class can access, inherited ones included, and does not assign inaccessible setters; it sets the `init`-only members of a value-type or non-abstract destination in the factory's object initializer
+2. For each pair, it matches readable source properties to writable destination properties (case-insensitive); it reads and writes the members the profile class can access, inherited ones included, and does not assign inaccessible setters; it also matches a destination member to a chain of source members (flattening); it sets the `init`-only members of a value-type or non-abstract destination in the factory's object initializer
 3. It applies `[IgnoreMember]`, `[MapMember]`, and `[NullSubstitute]` overrides from sibling attributes on the same class
 4. It emits assignment code handling simple types, nested objects, and collections
 5. A `[ModuleInitializer]` static method registers all delegates in `GeneratedMapRegistry` before `Main()` runs

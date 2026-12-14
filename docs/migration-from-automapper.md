@@ -32,11 +32,11 @@ dotnet add package DeltaMapper
 | `config.AssertConfigurationIsValid()` | `config.AssertConfigurationIsValid()` — runtime validation at startup | Throws `DeltaMapperException` with details if any destination property or constructor parameter (including record positional parameters) is unmapped. DM001/DM002 compile-time diagnostics are also available via source generator. |
 | `mapper.Map<T>(src)` | `mapper.Map<T>(src)` | Same signature |
 | `mapper.Map<Src, Dst>(src)` | `mapper.Map<Src, Dst>(src)` | Same signature |
-| `mapper.Map(src, dst)` | `mapper.Map(src, dst)` | Source and destination types inferred at runtime. Semi-generic `mapper.Map<TDest>(src, dst)` also available when source type inference is desired. |
+| `mapper.Map(src, dst)` | `mapper.Map(src, dst)` | Source and destination types inferred at runtime. Semi-generic `mapper.Map<TDest>(src, dst)` also available when source type inference is desired. A class built through a constructor returns a new instance unless the configuration calls `FillExistingDestinationsInPlace()` (1.4.0); see the [API reference](api-reference.md#fillexistingdestinationsinplace-140). |
 | `mapper.Map(src, srcType, dstType)` | `mapper.Map(src, srcType, dstType)` | Same signature |
 | `CreateMap<S,D>(MemberList.None)` | `CreateMap<S,D>(MemberList.None)` | `Destination` (default), `Source` and `None` as in AutoMapper, plus `Both` (checks both sides) |
 | `IncludeMembers(s => s.Inner)` | `IncludeMembers(s => s.Inner)` | AutoMapper takes the first match; DeltaMapper refuses to build a map where the source and an included member could both fill a member, until `ForMember` states which; see the [API reference](api-reference.md#includemembers) |
-| `mapper.ProjectTo<T>(query)` | `mapper.ProjectTo<T>(query)` (1.3.0) | No parameters or member expansion arguments; see [EF Core ProjectTo](#ef-core-projectto) below |
+| `mapper.ProjectTo<T>(query)` | `mapper.ProjectTo<T>(query)` (1.3.0) | Parameters go in a dictionary (1.4.0), with no member expansion arguments; see [EF Core ProjectTo](#ef-core-projectto) below |
 
 ---
 
@@ -162,9 +162,9 @@ var dtos = await mapper.ProjectTo<OrderDto>(dbContext.Orders).ToListAsync();
 var same = await mapper.ProjectTo<Order, OrderDto>(dbContext.Orders).ToListAsync();
 ```
 
-The `DeltaMapper.EFCore` extension methods that take a `MapperConfiguration` (`query.ProjectTo<Order, OrderDto>(config)`) still work. DeltaMapper's `ProjectTo` takes no parameters object and no member-expansion arguments.
+The `DeltaMapper.EFCore` extension methods that take a `MapperConfiguration` (`query.ProjectTo<Order, OrderDto>(config)`) still work. DeltaMapper's `ProjectTo` takes no member-expansion arguments. Since 1.4.0 it takes parameters as a dictionary, not an anonymous object: declare `ProjectionParameter.Of<T>("now")` in a `MapFrom` and pass `new Dictionary<string, object?> { ["now"] = DateTime.UtcNow }`. See [Projection parameters](api-reference.md#projection-parameters-140).
 
-Supported: convention matching, `ForMember`/`MapFrom`, `Ignore`, `NullSubstitute`, flattening, unflattening, `IncludeMembers`, nested objects, collections, records and constructor-only types, and enums mapped by name. `BeforeMap`, `AfterMap`, `ConstructUsing` and `Condition` throw `DeltaMapperException` when the projection is built, as does a type converter on a pair with no other conversion a query can run. See [EF Core Integration](efcore-integration.md) for the full list.
+Supported: convention matching, `ForMember`/`MapFrom`, `Ignore`, `NullSubstitute`, flattening, unflattening, `IncludeMembers`, nested objects, collections, records and constructor-only types, enums mapped by name, and projection parameters (`ProjectionParameter.Of<T>` with an `IReadOnlyDictionary<string, object?>`). `BeforeMap`, `AfterMap`, `ConstructUsing` and `Condition` throw `DeltaMapperException` when the projection is built, as does a type converter on a pair with no other conversion a query can run. See [EF Core Integration](efcore-integration.md) for the full list.
 
 ---
 
@@ -209,11 +209,11 @@ Review the diff after running these scripts — edge cases (inline `Profile` sub
 
 ---
 
-## Feature status as of v1.3.0
+## Feature status as of v1.4.0
 
-| AutoMapper feature | DeltaMapper v1.3.0 status |
+| AutoMapper feature | DeltaMapper v1.4.0 status |
 |---|---|
-| `AssertConfigurationIsValid()` | `config.AssertConfigurationIsValid()` — runtime validation at startup; DM001/DM002 compile-time diagnostics also available via the source generator |
+| `AssertConfigurationIsValid()` | `config.AssertConfigurationIsValid()` — runtime validation at startup; `AssertConfigurationIsValid(ValidationRules.Strict)` adds opt-in rules (1.4.0); DM001/DM002 compile-time diagnostics also available via the source generator |
 | `MemberList.Destination` / `Source` / `None` | Same, plus `MemberList.Both` |
 | `IncludeMembers` | Supported (single level); a member more than one source could fill must be stated with `ForMember` |
 | `ProjectTo<T>()` for EF Core | `mapper.ProjectTo<T>(query)`, or `query.ProjectTo<TSrc, T>(config)` via `DeltaMapper.EFCore` — see [EF Core ProjectTo](#ef-core-projectto) |
@@ -227,7 +227,8 @@ Review the diff after running these scripts — edge cases (inline `Profile` sub
 | `IValueConverter<TSrcMember, TDstMember>` | Not implemented — use a `MapFrom` resolver |
 | `IValueResolver<Src, Dst, TMember>` | Not implemented — use a `MapFrom` resolver |
 | `Include<TBaseSrc, TBaseDst>()` / `IncludeBase<...>()` / `IncludeAllDerived()` (inheritance maps) | Not implemented. A map applies to its exact source and destination types; a base-type map is not applied to a derived instance. Register a `CreateMap` for each derived pair and state the shared members in each. An interface-typed member or element with no map of its own is mapped with the map of the instance's class |
-| `ProjectTo` parameters and explicit expansion | Not implemented |
+| `ProjectTo` parameters | `ProjectionParameter.Of<T>(name)` in `MapFrom`, values passed as a dictionary (1.4.0); no anonymous-object form |
+| `ProjectTo` explicit expansion | Not implemented |
 | Global `ForAllMaps` / `ForAllPropertyMaps` | Not supported |
 | Open generics mapping | Not supported |
 

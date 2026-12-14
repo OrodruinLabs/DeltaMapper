@@ -9,8 +9,22 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `MapperConfigurationBuilder.FillExistingDestinationsInPlace()` makes `Map` and `Patch` onto an existing destination write into the passed instance for a class built through a constructor that has a settable member: the constructor runs only when no instance is passed, a constructor parameter is written to its same-named settable property, and `init`-only members keep the instance's values. A class with no settable member, a class built through a non-public parameterless constructor, a struct and a nested child still come back as new instances. Maps behave as before unless you call it; source-generated maps already fill in place.
+- `MapperConfiguration.AssertConfigurationIsValid(ValidationRules)` runs the plain checks plus the rules you pass, and reports every error in one `DeltaMapperException`. The rules only report: what `Map` and `ProjectTo` return does not change.
+- `ValidationRules`, a `[Flags]` enum with `Default` and twelve rules: `NullableToNonNullable`, `IncompatibleMemberTypes`, `IgnoredConstructorParameter`, `DuplicateMaps`, `EnumMembersMissing`, `MissingNestedMaps`, `DuplicateMemberConfiguration`, `ProjectionDiffersFromMap`, `NonPublicAccessors`, `NullSubstituteType`, `StructDestinationCallbacks` and `CaseCollidingMembers`.
+- `ValidationRules.Strict` combines the twelve rules. It is an enum member, so the compiler copies its value into your assembly, and its set stays fixed in 1.x: a rule added later does not join it.
+- `ProjectionParameter.Of<T>(name)` declares a value fixed per query inside a `MapFrom` expression. `ProjectTo` and `GetProjection` take the values as an `IReadOnlyDictionary<string, object?>`: `MapperConfiguration.GetProjection` and `IMapper.GetProjection` each gain two overloads, `IMapper.ProjectTo` gains three, and `DeltaMapper.EFCore` gains two `ProjectTo` extension methods. EF Core sends the value as a SQL parameter, not as a literal. A missing or mistyped parameter throws a `DeltaMapperException` that names it; `Map` throws `NotSupportedException`. The new `IMapper` members are default interface members.
+- `TypeMapInfo.ProjectionParameters` lists the parameters a map's projection needs, by name and type, including those of nested and element maps.
+- Source generator diagnostics DM006 to DM009, off until you enable them in `.editorconfig` (`dotnet_diagnostic.DM006.severity = warning`). DM006 reports a non-public property that generated code maps and the runtime mapper ignores. DM007 reports `[MapMember]` onto an `init`-only property. DM008 reports several `[MapMember]` attributes for one member, or source members whose names differ only by case. DM009 reports an unmapped property the destination inherits from a base type.
+- The packages ship symbol packages (`.snupkg`) with Source Link.
+
 ### Changed
 
+- A source-generated map converts a member between two different enum types by name, as `Map` does, with or without `[NullSubstitute]`; a `[Flags]` value converts by the names of its parts, and a value whose name the destination lacks throws the same `DeltaMapperException`. In 1.3.x such a member stayed unset and DM001 reported it.
+- A source-generated map fills a destination member from a flattened chain of source members (`InnerTotal` from `Inner.Total`), as `Map` does, through `internal` links too; a null link gives null, and a non-nullable value member is not set. In 1.3.x such a member stayed unset and DM001 reported it. DM001 no longer reports a member fed by a chain. One difference remains: an `init`-only non-nullable value-type member with a property initializer gets `default` in a generated map when a link is null, where `Map` keeps the initializer's value.
+- `MapperConfiguration` has a second `AssertConfigurationIsValid` overload. Code that assigns the method group to `var`, as in `var f = config.AssertConfigurationIsValid;`, no longer compiles (CS8917); declare the delegate type, as in `Action f = config.AssertConfigurationIsValid;`.
 - The test suite runs on .NET 11; the packages are unchanged.
 
 ## [1.3.4] — 2026-12-14

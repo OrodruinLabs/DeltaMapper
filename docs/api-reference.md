@@ -11,6 +11,7 @@ MapperConfiguration config = MapperConfiguration.Create(cfg =>
     cfg.AddProfilesFromAssemblyContaining<UserProfile>(); // scan assembly of T
     cfg.CreateTypeConverter<string, DateTime>(s => DateTime.Parse(s)); // global converter
     cfg.Use<MyLoggingMiddleware>();         // add pipeline middleware
+    cfg.FillExistingDestinationsInPlace();  // opt in (1.4.0): see below
 });
 
 IMapper mapper = config.CreateMapper();
@@ -37,6 +38,36 @@ Maps that use [`IncludeMembers`](#includemembers) get two more checks when the c
 Validation reads the same member plans as `Map` and `ProjectTo`. It does not build projections, so a map used only with `Map` never fails validation because of a projection rule (see [Projections](#projections-projectto-getprojection)).
 
 Call it once at startup, or in a test. Compile-time equivalents DM001, DM002 and DM005 are available for `[GenerateMap]` pairs via the `DeltaMapper.SourceGen` source generator.
+
+### `AssertConfigurationIsValid(ValidationRules)` (1.4.0)
+
+```csharp
+void AssertConfigurationIsValid(ValidationRules rules)
+```
+
+Runs the checks above plus the rules you pass, and throws one `DeltaMapperException` listing every error. The rules only report: what `Map` and `ProjectTo` return does not change, and `AssertConfigurationIsValid()` with no argument checks what it always did. `ValidationRules` is a `[Flags]` enum, so combine rules with `|`:
+
+```csharp
+config.AssertConfigurationIsValid(ValidationRules.DuplicateMaps | ValidationRules.MissingNestedMaps);
+config.AssertConfigurationIsValid(ValidationRules.Strict);
+```
+
+| Rule | Reports |
+|---|---|
+| `NullableToNonNullable` | A `Nullable<T>` source member read by name into a non-nullable value member |
+| `IncompatibleMemberTypes` | A by-name source of a property, or of a constructor parameter with no default, that has no conversion to its type |
+| `IgnoredConstructorParameter` | A constructor parameter with no declared default that is ignored, so it receives `default` |
+| `DuplicateMaps` | A source and destination pair registered more than once; only the last counts. An explicit reverse map beside `ReverseMap()` is not reported |
+| `EnumMembersMissing` | A source enum member with no destination member of its name, so `Map` throws for that value |
+| `MissingNestedMaps` | A nested member, collection element or dictionary entry that maps through a pair with no map |
+| `DuplicateMemberConfiguration` | A map with more than one `ForMember` call for a member; only the first is used |
+| `ProjectionDiffersFromMap` | A member that `ProjectTo` casts, nests or refuses and `Map` converts another way or not at all |
+| `NonPublicAccessors` | A name match that reads a getter or writes a setter that is not public |
+| `NullSubstituteType` | A `NullSubstitute` value of a type the member cannot hold, so `Map` throws for a null |
+| `StructDestinationCallbacks` | `BeforeMap` or `AfterMap` on a struct destination, which the callback receives as a copy |
+| `CaseCollidingMembers` | Member names that differ only by case, so a name match has more than one candidate |
+
+`ValidationRules.Default` (0) adds nothing. `ValidationRules.Strict` is every rule in the table. It is an enum member, so the compiler copies its value into your assembly, and its set is fixed at these twelve rules for all of 1.x: a rule added later does not join `Strict`, so `Strict` checks the same rules after an upgrade. A later rule has its own name.
 
 ## `Profile`
 
@@ -158,6 +189,34 @@ Rules:
 - `ReverseMap()` creates the reverse map without included members.
 - `ProjectTo` supports included members (plain member access in SQL).
 
+## `FillExistingDestinationsInPlace()` (1.4.0)
+
+```csharp
+MapperConfigurationBuilder FillExistingDestinationsInPlace();
+```
+
+By default `Map` and `Patch` onto an existing destination build a new instance for a class that is built through a constructor (see [Constructor selection](#constructor-selection)), and you use the returned object. With this switch on, such a class takes the passed instance instead:
+
+- The constructor runs only when no instance is passed.
+- Each settable member (public or internal, not `init`) and each constructor parameter whose same-named property is settable is written to the instance.
+- `init`-only members keep the instance's values. A `ForMember` on one does not run when an instance is passed.
+- `BeforeMap` and `AfterMap` receive the passed instance, and `Patch` returns it in `Result`.
+- A class with no settable member, such as a positional record or an `init`-only type, still returns a new instance, and so do a class built through a non-public parameterless constructor and a struct.
+- A nested constructed child is built new.
+
+```csharp
+var config = MapperConfiguration.Create(cfg =>
+{
+    cfg.FillExistingDestinationsInPlace();
+    cfg.AddProfile<UserProfile>();
+});
+
+var user = repository.Load(id);           // class with an init Id and a settable Name
+config.CreateMapper().Map(dto, user);     // user.Name changed, user.Id kept, same instance returned
+```
+
+The switch changes nothing else. Source-generated maps already fill a passed instance this way, so it makes the runtime path match them.
+
 ## `IMapper`
 
 ```csharp
@@ -178,6 +237,13 @@ IQueryable ProjectTo(IQueryable source, Type destinationType);
 // 1.3.0: the projection expression ProjectTo applies
 Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>();
 LambdaExpression GetProjection(Type sourceType, Type destinationType);
+
+// 1.4.0: the same five calls with projection parameters (see Projection parameters)
+IQueryable<TDestination> ProjectTo<TSource, TDestination>(IQueryable<TSource> source, IReadOnlyDictionary<string, object?> parameters);
+IQueryable<TDestination> ProjectTo<TDestination>(IQueryable source, IReadOnlyDictionary<string, object?> parameters);
+IQueryable ProjectTo(IQueryable source, Type destinationType, IReadOnlyDictionary<string, object?> parameters);
+Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>(IReadOnlyDictionary<string, object?> parameters);
+LambdaExpression GetProjection(Type sourceType, Type destinationType, IReadOnlyDictionary<string, object?> parameters);
 ```
 
 The `ProjectTo` and `GetProjection` members are default interface members, so an `IMapper` implementation written against 1.2.0 still compiles; calling them on it throws `NotSupportedException`. `GetProjection` on the mapper returns the same cached expression as `MapperConfiguration.GetProjection`, so code that holds only an `IMapper` (a service from dependency injection, for example) can reach it.
@@ -226,6 +292,33 @@ Supported: convention matching, `ForMember`/`MapFrom`, `Ignore`, `NullSubstitute
 
 Refused when the projection is built (throws `DeltaMapperException` naming the map, the member and the reason): `BeforeMap`, `AfterMap`, `ConstructUsing`, `Condition`, a collection element type with no registered map, a nested type with no registered map and no cast to the destination type, a member covered by `CreateTypeConverter` whose pair has no other conversion a query can run, a pair with no registered map and no cast (numeric, enum, operator or reference conversion), and a dictionary needing conversion. A failed build is not cached.
 
+### Projection parameters (1.4.0)
+
+A map can read a value that is fixed per query, such as the current time or a tenant id, and take it from the caller of `ProjectTo`. Declare it in a `MapFrom` expression with `ProjectionParameter.Of<T>(name)`, and supply the values in a dictionary:
+
+```csharp
+CreateMap<Order, OrderDto>()
+    .ForMember(d => d.IsOverdue, o => o.MapFrom(s => s.DueAt < ProjectionParameter.Of<DateTime>("now")));
+
+var values = new Dictionary<string, object?> { ["now"] = DateTime.UtcNow };
+var dtos = await mapper.ProjectTo<Order, OrderDto>(dbContext.Orders, values).ToListAsync();
+```
+
+```csharp
+public static class ProjectionParameter
+{
+    public static T Of<T>(string name);
+}
+```
+
+- The value reaches the query as a member read on a holder object, so a provider such as EF Core sends it as a SQL parameter, not as a literal.
+- The name must be a constant string. A name that is not, or one name used with two types, makes `GetProjection` and `GetTypeMaps` throw `DeltaMapperException`.
+- A parameter declared by a nested or element map is needed by the outer map's projection.
+- A missing parameter, or a value of another type, throws `DeltaMapperException` naming the parameter. A null is valid for a reference or nullable type. A value no map declares is ignored.
+- `Map` cannot evaluate a parameter: it throws `NotSupportedException` naming it.
+- Each call gets its own expression, so concurrent calls share no values. A map with no parameter returns the cached expression, whatever dictionary is passed.
+- `GetTypeMaps()` lists what each map needs in `TypeMapInfo.ProjectionParameters`. The `DeltaMapper.EFCore` extensions take the dictionary too; see [EF Core Integration](efcore-integration.md#api).
+
 `ProjectTo` and `Map` differ on purpose in null intermediates, undefined stored enum values, recursive navigations (which a projection leaves null), numeric, enum, `bool` and `char` casts, operator and downcast casts, and members covered by a type converter (which a projection projects without the converter). See [EF Core Integration](efcore-integration.md) for those, for which operators compose after a projection, and for how to check that every map projects.
 
 ## `GetTypeMaps()`
@@ -247,6 +340,7 @@ public sealed class TypeMapInfo
                                                     // true does not guarantee the projection builds
     public bool RunsCustomCode { get; }             // BeforeMap, AfterMap or ConstructUsing is set
     public IReadOnlyList<string> IncludedMembers { get; }
+    public IReadOnlyDictionary<string, Type> ProjectionParameters { get; } // name to type, nested and element maps included; empty when the map cannot be projected
     public IReadOnlyList<MemberMapInfo> Members { get; } // constructor parameters, then properties
 }
 
@@ -390,6 +484,8 @@ public partial class AppMappingProfile { }
 | DM003 | Warning | Attribute references a property name that does not exist on the declared source or destination type |
 | DM004 | Warning | `[MapMember]` source and destination property types are incompatible |
 | DM005 | Error | The destination has no constructor the profile class can call without arguments or has several that compete for that call, or has a `required` member the generated code leaves unset and no `[SetsRequiredMembers]`; the pair is not generated. Map it with `CreateMap` |
+
+DM006 to DM009 (1.4.0) are off by default. See [Source Generator](source-generator.md#analyzer-diagnostics) for what they report and how to turn them on.
 
 ## How Destination Members Are Resolved
 
@@ -555,7 +651,7 @@ Conditions work alongside `MapFrom` and `NullSubstitute`. The condition is evalu
 
 ## Records and Init-Only Properties
 
-Records, `init`-only types and classes whose properties are set only by a constructor map without configuration. See [Constructor selection](#constructor-selection) for how the constructor is chosen. Constructor parameters and `init` properties get the same conversions as settable properties: flattening, nested maps, collections, numeric widening and type converters. Types built through a constructor (records, `init`-only types and classes without a parameterless constructor) are always constructed new, including when mapping onto an existing instance: use the returned object. `Patch` compares the instance passed in with the new one and returns the new one in `Result`. A cycle that reaches the same source object while its constructor arguments are being mapped throws `DeltaMapperException`; ignore the member that closes the cycle.
+Records, `init`-only types and classes whose properties are set only by a constructor map without configuration. See [Constructor selection](#constructor-selection) for how the constructor is chosen. Constructor parameters and `init` properties get the same conversions as settable properties: flattening, nested maps, collections, numeric widening and type converters. Types built through a constructor (records, `init`-only types and classes without a parameterless constructor) are constructed new, including when mapping onto an existing instance: use the returned object. `Patch` compares the instance passed in with the new one and returns the new one in `Result`. [`FillExistingDestinationsInPlace()`](#fillexistingdestinationsinplace-140) changes that for a class with a settable member. A cycle that reaches the same source object while its constructor arguments are being mapped throws `DeltaMapperException`; ignore the member that closes the cycle.
 
 ```csharp
 public record UserDto(int Id, string Email, string FullName);
