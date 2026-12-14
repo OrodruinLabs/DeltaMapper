@@ -31,6 +31,13 @@ public class GeneratedExistingDestinationTests
                 public int Id { get; set; }
                 public string Label { get; set; } = "";
             }
+            public class VisitOrder { public Visit Visit { get; set; } = new Visit(); public int Number { get; set; } }
+            public class OptionalArgumentOrder
+            {
+                public OptionalArgumentOrder(int seed = 0) { }
+                public int Number { get; set; }
+                public OptionalArgumentVisit Visit { get; set; } = new OptionalArgumentVisit();
+            }
 
             [GenerateMap(typeof(Visit), typeof(InitOnlyVisit))]
             [GenerateMap(typeof(Visit), typeof(MixedVisit))]
@@ -41,6 +48,7 @@ public class GeneratedExistingDestinationTests
             [GenerateMap(typeof(Visit), typeof(ProtectedSetVisit))]
             [GenerateMap(typeof(Visit), typeof(PrivateProtectedSetVisit))]
             [GenerateMap(typeof(Visit), typeof(ProtectedInternalSetVisit))]
+            [GenerateMap(typeof(VisitOrder), typeof(OptionalArgumentOrder))]
             public partial class P { }
 
             public class Unrelated { }
@@ -65,6 +73,7 @@ public class GeneratedExistingDestinationTests
                     CreateMap<Visit, OptionalArgumentVisit>();
                     CreateMap<Visit, InternalSetVisit>();
                     CreateMap<Visit, ProtectedInternalSetVisit>();
+                    CreateMap<VisitOrder, OptionalArgumentOrder>();
                 }
             }
 
@@ -131,6 +140,17 @@ public class GeneratedExistingDestinationTests
 
                 public static string MapIntoProtectedInternalSetFillingInPlace(bool runtime) => MapInto(MapperFor(runtime, fillInPlace: true),
                     new ProtectedInternalSetVisit { Id = 1, Label = "old" }, (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
+                public static string MapIntoOptionalArgumentParentHoldingAChildFillingInPlace(bool runtime)
+                {
+                    var oldChild = new OptionalArgumentVisit { Id = 1, Label = "old" };
+                    var existing = new OptionalArgumentOrder { Visit = oldChild };
+
+                    var result = MapperFor(runtime, fillInPlace: true).Map(new VisitOrder { Visit = Visit(), Number = 9 }, existing);
+
+                    return $"{ReferenceEquals(result, existing)}|{existing.Number}|{ReferenceEquals(existing.Visit, oldChild)}|"
+                        + $"({existing.Visit.Id}, {existing.Visit.Label})|({oldChild.Id}, {oldChild.Label})";
+                }
 
                 public static string MapIntoOptionalArgument(bool runtime) => MapInto(runtime, new OptionalArgumentVisit { Id = 1, Label = "old" },
                     (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
@@ -220,6 +240,16 @@ public class GeneratedExistingDestinationTests
 
         assembly.Call<string>("MyApp.Probe", probe, true).Should().Be(expected);
         assembly.Call<string>("MyApp.Probe", probe, false).Should().Be(expected);
+    }
+
+    [Fact]
+    public void AConstructorBuiltParentFilledInPlace_GetsANewConstructorBuiltChild_AsTheRuntimeMapGivesIt()
+    {
+        const string expected = "True|9|False|(3, VIP)|(1, old)";
+        var assembly = GeneratorTestHelper.CompileAndLoad(Source);
+
+        assembly.Call<string>("MyApp.Probe", "MapIntoOptionalArgumentParentHoldingAChildFillingInPlace", true).Should().Be(expected);
+        assembly.Call<string>("MyApp.Probe", "MapIntoOptionalArgumentParentHoldingAChildFillingInPlace", false).Should().Be(expected);
     }
 
     [Fact]

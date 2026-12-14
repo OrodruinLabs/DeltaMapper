@@ -233,17 +233,26 @@ public class ExistingDestinationInPlaceTests
     }
 
     [Fact]
-    public void Map_ConditionSkipsAConstructorParameterWithASettableProperty_InPlaceKeepsTheOldValueAndNewGetsTheParameterFallback()
+    public void Map_ConditionSkipsAConstructorParameterWithASettableProperty_InPlaceKeepsTheOldValue()
     {
         var mapper = InPlaceMapper(p => p.Add<Visit, ConditionalVisit>()
             .ForMember(d => d.Label, o => o.Condition(_ => false)));
         var existing = new ConditionalVisit("old") { Id = 1 };
 
-        var inPlace = mapper.Map(Source(), existing);
+        var result = mapper.Map(Source(), existing);
+
+        result.Should().BeSameAs(existing);
+        (existing.Id, existing.Label).Should().Be((3, "old"));
+    }
+
+    [Fact]
+    public void Map_ConditionSkipsAConstructorParameterWithASettableProperty_NewInstanceGetsTheParameterFallback()
+    {
+        var mapper = InPlaceMapper(p => p.Add<Visit, ConditionalVisit>()
+            .ForMember(d => d.Label, o => o.Condition(_ => false)));
+
         var built = mapper.Map<ConditionalVisit>(Source());
 
-        inPlace.Should().BeSameAs(existing);
-        (existing.Id, existing.Label).Should().Be((3, "old"));
         built.Id.Should().Be(3);
         built.Label.Should().BeNull();
     }

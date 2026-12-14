@@ -133,7 +133,7 @@ public sealed class Mapper : IMapper
 
         var before = layout.Read(destination);
 
-        // Constructor-built types come back as a new instance; the diff compares the destination with it.
+        // Constructor-built types come back as a new instance unless FillExistingDestinationsInPlace applies.
         var result = Map<TSource, TDestination>(source, destination);
         ArgumentNullException.ThrowIfNull(result);
 

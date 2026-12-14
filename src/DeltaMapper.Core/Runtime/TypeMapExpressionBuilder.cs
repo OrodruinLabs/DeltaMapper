@@ -178,7 +178,7 @@ internal sealed class TypeMapExpressionBuilder(
             if (MapMember(property) is not { } write)
                 continue;
 
-            yield return _fillsInPlace && IsInitOnly(property)
+            yield return _fillsInPlace && HasInitOnlyProperty(property)
                 ? Expression.IfThen(Expression.Not(ExistingIsPassed()), write)
                 : write;
         }
@@ -197,7 +197,7 @@ internal sealed class TypeMapExpressionBuilder(
         }
     }
 
-    private static bool IsInitOnly(MemberPlan member) => member.Property is { } property && TypeInspection.IsInitOnly(property);
+    private static bool HasInitOnlyProperty(MemberPlan member) => member.Property is { } property && TypeInspection.IsInitOnly(property);
 
     private static bool IsSettable(MemberPlan member)
         => member.Property is { } property && HasPublicOrInternalNonInitSetter(property);
