@@ -9,6 +9,8 @@ namespace DeltaMapper.SourceGen
     {
         private const int SingleDimension = 1;
 
+        private const string ListName = "System.Collections.Generic.List<T>";
+
         private const string ReadOnlyCollectionName = "System.Collections.Generic.IReadOnlyCollection<T>";
 
         /// <summary>True for <c>List&lt;T&gt;</c> and the collection interfaces mapped element by element.</summary>
@@ -16,12 +18,20 @@ namespace DeltaMapper.SourceGen
         {
             if (!type.IsGenericType) return false;
             var fullName = type.ConstructedFrom.ToDisplayString();
-            return fullName == "System.Collections.Generic.List<T>" ||
+            return fullName == ListName ||
                    fullName == "System.Collections.Generic.IList<T>" ||
                    fullName == "System.Collections.Generic.IEnumerable<T>" ||
                    fullName == "System.Collections.Generic.ICollection<T>" ||
                    fullName == "System.Collections.Generic.IReadOnlyList<T>";
         }
+
+        /// <summary>True for <c>List&lt;T&gt;</c> itself, not a derived type or an interface it implements.</summary>
+        public static bool IsExactList(ITypeSymbol type)
+            => type is INamedTypeSymbol { IsGenericType: true } named && named.ConstructedFrom.ToDisplayString() == ListName;
+
+        /// <summary>True for <c>List&lt;T&gt;</c> itself or a single-dimension array: a sized collection.</summary>
+        public static bool IsExactListOrArray(ITypeSymbol type)
+            => IsExactList(type) || GetSingleDimensionArrayElementType(type) is not null;
 
         /// <summary>True when a member of the source type is built into this destination element by element.</summary>
         /// <remarks>An IReadOnlyCollection is built only from a different type; the same type is shared.</remarks>

@@ -38,7 +38,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
 
                 bool hasMatch = properties.CanFill(dstProp) &&
                     sourceProp is { } srcProp &&
-                    PropertyAssignment.Build(srcProp, dstProp, knownPairs, config.FindNullSubstitute(src, dst, dstProp.Name)) is not null;
+                    PropertyAssignment.Build(srcProp, dstProp, (src, dst), knownPairs, config.FindNullSubstitute(src, dst, dstProp.Name)) is not null;
 
                 if (!hasMatch)
                 {
@@ -157,7 +157,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
                 }
 
                 if (PropertyAssignment.Build(
-                        srcProp, dstProp, knownPairs, config.FindNullSubstitute(src, dst, dstProp.Name)) is null)
+                        srcProp, dstProp, (src, dst), knownPairs, config.FindNullSubstitute(src, dst, dstProp.Name)) is null)
                 {
                     var diagnostic = DiagnosticInfo.Create(
                         DiagnosticDescriptors.MapMemberTypeIncompatible,

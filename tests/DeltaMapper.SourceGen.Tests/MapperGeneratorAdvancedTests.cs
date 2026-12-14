@@ -190,7 +190,7 @@ public class MapperGeneratorAdvancedTests
         """;
 
     [Fact]
-    public void Generator_ListProperty_EmitsSelectToList()
+    public void Generator_ListProperty_EmitsPresizedListCopy()
     {
         var result = GeneratorTestHelper.RunGenerator(ListCollectionSource);
 
@@ -200,8 +200,11 @@ public class MapperGeneratorAdvancedTests
         mapTree.Should().NotBeNull("Cart_To_CartDto file must be generated");
 
         var sourceText = mapTree!.ToString();
-        sourceText.Should().Contain(".Select(", "collection mapping must use LINQ Select");
-        sourceText.Should().Contain(".ToList()", "List<T> destination must use ToList()");
+        sourceText.Should().Contain("CollectionsMarshal.AsSpan(_items)", "a List source is read as the snapshot 1.3.2 read");
+        sourceText.Should().Contain("new global::System.Collections.Generic.List<global::MyApp.ItemDto>(_source.Length)",
+            "a List<T> source and destination is copied into a list sized once");
+        sourceText.Should().NotContain(" \n", "a blank line of the copy method carries no indent");
+        sourceText.Should().NotContain(".Select(", "the presized copy replaces the LINQ chain");
         sourceText.Should().Contain("Create_Item_To_ItemDto",
             "collection element factory must be called");
     }
@@ -281,7 +284,7 @@ public class MapperGeneratorAdvancedTests
         """;
 
     [Fact]
-    public void Generator_ArrayProperty_EmitsSelectToArray()
+    public void Generator_ArrayProperty_EmitsPresizedArrayCopy()
     {
         var result = GeneratorTestHelper.RunGenerator(ArrayCollectionSource);
 
@@ -291,8 +294,10 @@ public class MapperGeneratorAdvancedTests
         mapTree.Should().NotBeNull("Document_To_DocumentDto file must be generated");
 
         var sourceText = mapTree!.ToString();
-        sourceText.Should().Contain(".Select(", "array mapping must use LINQ Select");
-        sourceText.Should().Contain(".ToArray()", "array destination must use ToArray()");
+        sourceText.Should().Contain("new global::MyApp.TagDto[_source.Length]",
+            "an array source and destination is copied into an array sized once");
+        sourceText.Should().Contain("global::System.Array.Empty<global::MyApp.TagDto>()", "an empty source gives the shared empty array");
+        sourceText.Should().NotContain(".Select(", "the presized copy replaces the LINQ chain");
         sourceText.Should().Contain("Create_Tag_To_TagDto",
             "element factory must be called for arrays");
     }

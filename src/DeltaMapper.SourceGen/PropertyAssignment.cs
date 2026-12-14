@@ -13,12 +13,14 @@ namespace DeltaMapper.SourceGen
         public static string? Build(
             IPropertySymbol srcProp,
             IPropertySymbol dstProp,
+            (INamedTypeSymbol Src, INamedTypeSymbol Dst) pair,
             ProfilePairs knownPairs,
             NullSubstituteConfig? substitute)
-        {
-            if (Resolve(srcProp, dstProp, knownPairs, substitute) is not { } copy)
-                return null;
+            => Resolve(srcProp, dstProp, pair, knownPairs, substitute) is { } copy ? AssignmentOf(copy, dstProp) : null;
 
+        /// <summary>The assignment statement that sets the destination property from a resolved copy.</summary>
+        public static string AssignmentOf(MemberCopy copy, IPropertySymbol dstProp)
+        {
             if (copy.NonNullAccess is not { } access)
                 return $"dst.{dstProp.Name} = {copy.Value};";
 
@@ -37,18 +39,20 @@ namespace DeltaMapper.SourceGen
         public static string? BuildInitializerValue(
             IPropertySymbol srcProp,
             IPropertySymbol dstProp,
+            (INamedTypeSymbol Src, INamedTypeSymbol Dst) pair,
             ProfilePairs knownPairs,
             NullSubstituteConfig? substitute)
-        {
-            if (Resolve(srcProp, dstProp, knownPairs, substitute) is not { } copy)
-                return null;
+            => Resolve(srcProp, dstProp, pair, knownPairs, substitute) is { } copy ? InitializerValueOf(copy) : null;
 
-            return copy.NonNullAccess is { } access ? NullOrForgiven(access, copy) : copy.Value;
-        }
+        /// <summary>The value an object initializer gives the destination property from a resolved copy.</summary>
+        public static string InitializerValueOf(MemberCopy copy)
+            => copy.NonNullAccess is { } access ? NullOrForgiven(access, copy) : copy.Value;
 
-        private static MemberCopy? Resolve(
+        /// <summary>How the source property feeds the destination property, or null when skipped.</summary>
+        public static MemberCopy? Resolve(
             IPropertySymbol srcProp,
             IPropertySymbol dstProp,
+            (INamedTypeSymbol Src, INamedTypeSymbol Dst) pair,
             ProfilePairs knownPairs,
             NullSubstituteConfig? substitute)
         {
@@ -59,10 +63,10 @@ namespace DeltaMapper.SourceGen
                 return new MemberCopy(substituted);
 
             if (TypeShapes.GetSingleDimensionArrayElementType(dstType) is { } dstArrayElement)
-                return BuildCollectionValue(srcProp, dstProp, dstArrayElement, "ToArray", knownPairs);
+                return BuildCollectionValue(srcProp, dstProp, dstArrayElement, "ToArray", pair, knownPairs);
 
             if (dstType is INamedTypeSymbol dstList && TypeShapes.IsBuiltFrom(dstList, srcProp.Type))
-                return BuildCollectionValue(srcProp, dstProp, dstList.TypeArguments[0], "ToList", knownPairs);
+                return BuildCollectionValue(srcProp, dstProp, dstList.TypeArguments[0], "ToList", pair, knownPairs);
 
             // ── nested complex type ──────────────────────────────────────────
             if (dstType is INamedTypeSymbol dstComplex && TypeShapes.IsComplexType(dstComplex))
@@ -98,6 +102,7 @@ namespace DeltaMapper.SourceGen
             IPropertySymbol dstProp,
             ITypeSymbol dstElement,
             string materialize,
+            (INamedTypeSymbol Src, INamedTypeSymbol Dst) pair,
             ProfilePairs knownPairs)
         {
             var srcElement = TypeShapes.GetEnumerableElementType(srcProp.Type);
@@ -121,11 +126,18 @@ namespace DeltaMapper.SourceGen
             {
                 var unwrapsSource = !SymbolEqualityComparer.Default.Equals(srcMapped, srcElement);
                 var castsToNullable = !SymbolEqualityComparer.Default.Equals(dstMapped, dstElement);
-                var mapper = BuildElementMapper(srcNamed, dstNamed, unwrapsSource, castsToNullable, knownPairs);
-                var select = ambiguous ? "Select" + TypeArguments(srcElement, dstElement) : "Select";
-                var chain = $".{select}({mapper}).{materialize}()";
                 var mappedElementsDiffer = dstNamed.NullableAnnotation == NullableAnnotation.Annotated
                     || HasNullableTypeArgument(dstNamed);
+
+                var presized = TypeShapes.IsExactListOrArray(srcProp.Type) && TypeShapes.IsExactListOrArray(dstProp.Type);
+                var element = BuildElementValue(
+                    srcNamed, dstNamed, unwrapsSource, castsToNullable, forgiven: presized && mappedElementsDiffer, knownPairs);
+
+                if (presized)
+                    return BuildPresizedCopy(srcProp, dstProp, dstElement, pair, element, knownPairs);
+
+                var select = ambiguous ? "Select" + TypeArguments(srcElement, dstElement) : "Select";
+                var chain = $".{select}(x => {element}).{materialize}()";
                 return new MemberCopy(NullSafeChain(srcProp, dstProp, chain, mappedElementsDiffer));
             }
 
@@ -219,19 +231,46 @@ namespace DeltaMapper.SourceGen
             return new MemberCopy(create, NonNullAccessOf(srcName, srcType));
         }
 
-        /// <summary>The lambda that maps one collection element by its factory; a null element stays null.</summary>
-        /// <remarks>The pair is unwrapped from Nullable where the source or destination element was one.</remarks>
-        private static string BuildElementMapper(
+        /// <summary>The expression that maps the collection element <c>x</c> by its factory; null stays null.</summary>
+        /// <remarks>Unwrapped from Nullable where an element was one; forgiven when stored, not in a chain.</remarks>
+        private static string BuildElementValue(
             INamedTypeSymbol srcPair,
             INamedTypeSymbol dstPair,
             bool unwrapsSource,
             bool castsToNullable,
+            bool forgiven,
             ProfilePairs knownPairs)
         {
             var create = $"Create_{PairNames.For(srcPair, dstPair, knownPairs)}({(unwrapsSource ? "x.Value" : "x")})";
             var value = castsToNullable ? $"({dstPair.ToDisplayString()}?){create}" : create;
-            return srcPair.IsReferenceType || unwrapsSource ? $"x => {NullOr("x", value)}" : $"x => {value}";
+            var element = srcPair.IsReferenceType || unwrapsSource ? NullOr("x", value) : value;
+            return forgiven ? $"({element})!" : element;
         }
+
+        /// <summary>The call to a method of the pair that copies the member into a collection sized once.</summary>
+        /// <remarks>A List is read as a snapshot, as 1.3.2 read it; a list changed mid-copy is no error.</remarks>
+        private static MemberCopy BuildPresizedCopy(
+            IPropertySymbol srcProp,
+            IPropertySymbol dstProp,
+            ITypeSymbol dstElement,
+            (INamedTypeSymbol Src, INamedTypeSymbol Dst) pair,
+            string element,
+            ProfilePairs knownPairs)
+        {
+            var copy = new PresizedCopy(
+                PairNames.CopyMethod(dstProp.Name, pair.Src, pair.Dst, knownPairs),
+                pair.Src,
+                srcProp.Name,
+                dstProp.Type,
+                dstElement,
+                element,
+                ShapeOf(srcProp.Type),
+                ShapeOf(dstProp.Type));
+            return new MemberCopy(copy.Call, presized: copy);
+        }
+
+        private static CollectionShape ShapeOf(ITypeSymbol type)
+            => type is IArrayTypeSymbol ? CollectionShape.Array : CollectionShape.List;
 
         internal static bool HasPair(
             IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Dst)> pairs,
@@ -248,7 +287,7 @@ namespace DeltaMapper.SourceGen
         }
 
         /// <summary>How one member is copied: its value, and what to do when the source is null.</summary>
-        private sealed class MemberCopy
+        internal sealed class MemberCopy
         {
             /// <summary>The expression of the destination member's value.</summary>
             public string Value { get; }
@@ -259,11 +298,19 @@ namespace DeltaMapper.SourceGen
             /// <summary>True when the value needs `!` because its type arguments differ in nullability.</summary>
             public bool ForgiveTypeArguments { get; }
 
-            public MemberCopy(string value, string? nonNullAccess = null, bool forgiveTypeArguments = false)
+            /// <summary>The private method <see cref="Value"/> calls; null when it calls none.</summary>
+            public PresizedCopy? Presized { get; }
+
+            public MemberCopy(
+                string value,
+                string? nonNullAccess = null,
+                bool forgiveTypeArguments = false,
+                PresizedCopy? presized = null)
             {
                 Value = value;
                 NonNullAccess = nonNullAccess;
                 ForgiveTypeArguments = forgiveTypeArguments;
+                Presized = presized;
             }
         }
     }
