@@ -120,6 +120,35 @@ public class CtorSource
 
 public record CtorDest(int Id, string Name, string Email, int Age);
 
+// ── Interface member models ──────────────────────────────────────────────────
+
+public interface IShape
+{
+    string Label { get; }
+}
+
+public class RoundShape : IShape
+{
+    public string Label { get; set; } = "";
+}
+
+public class InterfaceMemberSource
+{
+    public int Id { get; set; }
+    public IShape Shape { get; set; } = null!;
+}
+
+public class ShapeDest
+{
+    public string Label { get; set; } = "";
+}
+
+public class InterfaceMemberDest
+{
+    public int Id { get; set; }
+    public ShapeDest Shape { get; set; } = null!;
+}
+
 // Source-gen host: the configuration needs one runtime map, so it holds this pair; generated code serves the rest.
 public class SourceGenHostSource { public int Id { get; set; } }
 public class SourceGenHostDest { public int Id { get; set; } }
