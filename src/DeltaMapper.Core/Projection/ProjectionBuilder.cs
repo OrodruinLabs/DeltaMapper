@@ -136,6 +136,7 @@ internal static class ProjectionBuilder
             {
                 case ConversionKind.Direct:
                 case ConversionKind.SameEnumNullability:
+                case ConversionKind.EnumByNumber:
                     return ConvertIfNeeded(access, member.Type);
 
                 case ConversionKind.NumericWidening:
@@ -231,11 +232,12 @@ internal static class ProjectionBuilder
             return Expression.Coalesce(access, Expression.Constant(substituteValue, access.Type));
         }
 
-        /// <summary>True when no cast carries the source as the member's value, so 1.3.1 threw on the pair.</summary>
-        /// <remarks>A list cast to a member type with other elements cannot hold it, so it is mapped.</remarks>
+        /// <summary>True when 1.3.1 threw on the pair, so the source is mapped, not cast.</summary>
+        /// <remarks>The planner leaves an enum pair by name only where 1.3.1 threw; the rest keep their cast.</remarks>
         private static bool NeedsMapping(MemberPlan member, Expression access)
             => member.ProjectionConversion switch
             {
+                ConversionKind.EnumByName => true,
                 ConversionKind.NestedMap => TryCast(access, member.Type) is null,
                 ConversionKind.Collection => IsCollectionWithOtherElements(member, access) || TryCast(access, member.Type) is null,
                 _ => false,
@@ -256,14 +258,6 @@ internal static class ProjectionBuilder
                     Expression.Equal(access, Expression.Constant(null, access.Type)),
                     SubstituteAs(substituteValue, member.Type),
                     ConvertIfNeeded(mapped, member.Type));
-        }
-
-        /// <summary>True when the substitute is of the member's underlying type or widens to it.</summary>
-        private static bool IsOrWidensToMember(object substituteValue, Type memberType)
-        {
-            var substituteType = substituteValue.GetType();
-            return substituteType == (Nullable.GetUnderlyingType(memberType) ?? memberType)
-                   || IsNumericWidening(substituteType, memberType);
         }
 
         /// <summary>The substitute as a constant of <paramref name="type"/>, widened to it at build time.</summary>

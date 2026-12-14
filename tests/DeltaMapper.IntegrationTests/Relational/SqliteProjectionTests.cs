@@ -93,6 +93,39 @@ public class SqliteProjectionTests : IDisposable
             => CreateMap<ROrder, SubstitutedWideRankRec>().ForMember(d => d.Rank, o => o.NullSubstitute(-1));
     }
 
+    public record SubstitutedKindRec(int Id, EB KindN);
+    public record SubstitutedNullableKindRec(int Id, EB? KindN);
+
+    private sealed class EnumSubstituteProfile : Profile
+    {
+        public EnumSubstituteProfile()
+        {
+            CreateMap<ROrder, SubstitutedKindRec>().ForMember(d => d.KindN, o => o.NullSubstitute(EB.Y));
+            CreateMap<ROrder, SubstitutedNullableKindRec>().ForMember(d => d.KindN, o => o.NullSubstitute(EB.X));
+        }
+    }
+
+    [Fact]
+    public void NullSubstituteEnum_NullableIntoEnum_KeepsTheStoredNumberAndGivesTheSubstituteOnNull()
+    {
+        var config = MapperConfiguration.Create(cfg => cfg.AddProfile<EnumSubstituteProfile>());
+
+        var kinds = _db.Orders.ProjectTo<ROrder, SubstitutedKindRec>(config).OrderBy(d => d.Id).Select(d => d.KindN).ToList();
+
+        // Stored EA.Y is 2, which is EB.X by number.
+        kinds.Should().Equal(EB.Y, EB.X);
+    }
+
+    [Fact]
+    public void NullSubstituteEnum_NullableIntoNullableEnum_MapsByNameAndGivesTheSubstituteOnNull()
+    {
+        var config = MapperConfiguration.Create(cfg => cfg.AddProfile<EnumSubstituteProfile>());
+
+        var kinds = _db.Orders.ProjectTo<ROrder, SubstitutedNullableKindRec>(config).OrderBy(d => d.Id).Select(d => d.KindN).ToList();
+
+        kinds.Should().Equal(EB.X, EB.Y);
+    }
+
     [Fact]
     public void NullSubstituteInt_NullableToLong_GivesSubstituteInLongOnNullRow()
     {

@@ -260,7 +260,7 @@ internal static class MemberPlanResolver
                 }
 
                 if (configuration.HasNullSubstitute)
-                    return SubstituteSource(name, type) is { } substituteSource
+                    return SubstituteSource(name, type, configuration.NullSubstituteValue) is { } substituteSource
                         ? MakeBound(MemberMapKind.NullSubstitute, substituteSource)
                         : Make(MemberMapKind.NullSubstitute);
             }
@@ -334,7 +334,7 @@ internal static class MemberPlanResolver
 
         /// <summary>The source a NullSubstitute reads; none for a flattened leaf that cannot be the member.</summary>
         /// <remarks>An own or included property keeps its 1.3.1 binding; its value may still convert.</remarks>
-        private BoundSource? SubstituteSource(string name, Type type)
+        private BoundSource? SubstituteSource(string name, Type type, object? substitute)
         {
             if (FindSource(name, type) is not { } source)
                 return null;
@@ -343,16 +343,24 @@ internal static class MemberPlanResolver
             if (source.Path.IsFlattened && source.Classified.Conversion == ConversionKind.Incompatible)
                 return IsNumericWidening(leaf, type) ? source with { Classified = Classify(leaf, type) } : null;
 
-            return KeepsEnumNumber(source.Classified, leaf, type)
-                ? source with { Classified = source.Classified with { Conversion = ConversionKind.Direct } }
+            return KeepsEnumNumber(source.Classified, leaf, type, substitute)
+                ? source with { Classified = source.Classified with
+                    { Conversion = ConversionKind.EnumByNumber, Projection = ConversionKind.EnumByNumber } }
                 : source;
         }
 
-        /// <summary>An enum into a non-nullable enum of the same underlying type keeps its number.</summary>
-        private static bool KeepsEnumNumber(Classified classified, Type leaf, Type type)
+        /// <summary>True when an enum pair converts by number, not by name.</summary>
+        /// <remarks>Only where both 1.3.1 paths threw: a nullable source, a substitute of the member's type.</remarks>
+        private static bool KeepsEnumNumber(Classified classified, Type leaf, Type type, object? substitute)
             => classified.Conversion == ConversionKind.EnumByName
-               && Nullable.GetUnderlyingType(type) is null
-               && Enum.GetUnderlyingType(Nullable.GetUnderlyingType(leaf) ?? leaf) == Enum.GetUnderlyingType(type);
+               && (Nullable.GetUnderlyingType(leaf) is null
+                   || substitute is not { } value || !IsOrWidensToMember(value, type)
+                   || TakesNumberOf(leaf, type));
+
+        /// <summary>A non-nullable member of the source's underlying type takes the source's number.</summary>
+        private static bool TakesNumberOf(Type leaf, Type type)
+            => Nullable.GetUnderlyingType(type) is null
+               && Enum.GetUnderlyingType(UnderlyingOrSame(leaf)) == Enum.GetUnderlyingType(type);
 
         private SourcePath? IncludedProperty(string name)
             => _included.Select(i => PropertyPathIn(i.Member, i.Properties, name)).FirstOrDefault(path => path != null);

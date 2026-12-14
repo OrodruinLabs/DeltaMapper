@@ -11,6 +11,7 @@ internal enum ConversionKind
     SameEnumNullability,
     NullableToValue,
     EnumByName,
+    EnumByNumber,
     TypeConverter,
     Dictionary,
     Collection,

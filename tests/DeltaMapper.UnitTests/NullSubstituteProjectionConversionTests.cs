@@ -31,6 +31,18 @@ public class NullSubstituteProjectionConversionTests
     public class ShadeDest { public Shade? Tint { get; set; } }
     public class ShadeValueDest { public Shade Tint { get; set; } }
 
+    public enum RowColor { Red, Green, Blue }
+    public enum RowShade { Blue, Green, Red }
+    public enum RowHue { Crimson, Lime, Navy }
+    public enum RowByteShade : byte { Blue, Green, Red }
+    public class RowSource { public RowColor Tint { get; set; } }
+    public class RowNullableSource { public RowColor? Tint { get; set; } }
+    public class RowShadeDest { public RowShade Tint { get; set; } }
+    public class RowNullableShadeDest { public RowShade? Tint { get; set; } }
+    public class RowHueDest { public RowHue Tint { get; set; } }
+    public class RowNullableHueDest { public RowHue? Tint { get; set; } }
+    public class RowByteShadeDest { public RowByteShade Tint { get; set; } }
+
     private sealed class InlineProfile : Profile
     {
         public InlineProfile(Action<InlineProfile> declare) => declare(this);
@@ -44,6 +56,11 @@ public class NullSubstituteProjectionConversionTests
         var config = MapperConfiguration.Create(cfg => cfg.AddProfile(new InlineProfile(declare)));
         return new[] { source }.AsQueryable().Select(config.GetProjection<TSrc, TDst>()).Single();
     }
+
+    private static TDst ProjectRow<TSrc, TDst, TMember>(
+        TSrc source, System.Linq.Expressions.Expression<Func<TDst, TMember>> member, TMember substitute)
+        where TSrc : class where TDst : class
+        => Project<TSrc, TDst>(source, p => p.Pair<TSrc, TDst>().ForMember(member, o => o.NullSubstitute(substitute)));
 
     private static readonly InnerDto Substitute = new() { Name = "none" };
 
@@ -86,10 +103,10 @@ public class NullSubstituteProjectionConversionTests
     }
 
     [Fact]
-    public void A_nullable_enum_into_a_nullable_enum_projects_its_number()
+    public void A_nullable_enum_into_a_nullable_enum_projects_by_name()
         => Project<ColorSource, ShadeDest>(new ColorSource { Tint = Color.Green }, p =>
             p.Pair<ColorSource, ShadeDest>().ForMember(d => d.Tint, o => o.NullSubstitute(Shade.Red)))
-            .Tint.Should().Be((Shade)(int)Color.Green);
+            .Tint.Should().Be(Shade.Green);
 
     [Fact]
     public void A_nullable_enum_into_an_enum_projects_its_number()
@@ -197,4 +214,95 @@ public class NullSubstituteProjectionConversionTests
         p.Pair<Inner, InnerDto>();
         p.Pair<InterfaceListOuter, ListOuterDto>().ForMember(d => d.Items, o => o.NullSubstitute(substitute));
     };
+
+    [Fact]
+    public void Released_1_3_1_result_a_null_substitute_keeps_the_number_of_a_nullable_enum_into_a_nullable_enum()
+        => ProjectRow<RowNullableSource, RowNullableShadeDest, RowShade?>(
+            new RowNullableSource { Tint = RowColor.Red }, d => d.Tint, null).Tint.Should().Be(RowShade.Blue);
+
+    [Fact]
+    public void Released_1_3_1_result_a_null_substitute_keeps_the_number_of_a_nullable_enum_with_other_names()
+        => ProjectRow<RowNullableSource, RowNullableHueDest, RowHue?>(
+            new RowNullableSource { Tint = RowColor.Red }, d => d.Tint, null).Tint.Should().Be(RowHue.Crimson);
+
+    [Fact]
+    public void Released_1_3_1_result_a_substitute_of_the_source_enum_converts_by_number_into_a_nullable_enum()
+    {
+        ProjectSourceEnumSubstitute<RowNullableShadeDest, RowShade?>(new RowNullableSource { Tint = RowColor.Red }, d => d.Tint)
+            .Should().Be(RowShade.Blue);
+        ProjectSourceEnumSubstitute<RowNullableShadeDest, RowShade?>(new RowNullableSource(), d => d.Tint)
+            .Should().Be(RowShade.Red);
+    }
+
+    [Fact]
+    public void Released_1_3_1_result_a_substitute_of_the_source_enum_converts_by_number_into_another_underlying_type()
+    {
+        ProjectSourceEnumSubstitute<RowByteShadeDest, RowByteShade>(new RowNullableSource { Tint = RowColor.Red }, d => d.Tint)
+            .Should().Be(RowByteShade.Blue);
+        ProjectSourceEnumSubstitute<RowByteShadeDest, RowByteShade>(new RowNullableSource(), d => d.Tint)
+            .Should().Be(RowByteShade.Red);
+    }
+
+    [Fact]
+    public void A_substitute_of_the_member_type_projects_by_name_into_another_underlying_type()
+        => ProjectRow<RowNullableSource, RowByteShadeDest, RowByteShade>(
+            new RowNullableSource { Tint = RowColor.Red }, d => d.Tint, RowByteShade.Green).Tint.Should().Be(RowByteShade.Red);
+
+    private static TMember ProjectSourceEnumSubstitute<TDst, TMember>(
+        RowNullableSource source, System.Linq.Expressions.Expression<Func<TDst, TMember>> member) where TDst : class
+    {
+        var projected = Project<RowNullableSource, TDst>(source, p =>
+            p.Pair<RowNullableSource, TDst>().ForMember(member, o => o.NullSubstitute(RowColor.Blue)));
+        return member.Compile()(projected);
+    }
+
+    // The eight rows: a non-null source converts by number unless both members are nullable; Red throughout.
+
+    [Fact]
+    public void Row_1_an_enum_into_an_enum_keeps_its_number()
+        => ProjectRow<RowSource, RowShadeDest, RowShade>(new RowSource { Tint = RowColor.Red }, d => d.Tint, RowShade.Green)
+            .Tint.Should().Be(RowShade.Blue);
+
+    [Fact]
+    public void Row_2_a_nullable_enum_into_an_enum_keeps_its_number_and_a_null_gives_the_substitute()
+    {
+        ProjectRow<RowNullableSource, RowShadeDest, RowShade>(
+            new RowNullableSource { Tint = RowColor.Red }, d => d.Tint, RowShade.Green).Tint.Should().Be(RowShade.Blue);
+        ProjectRow<RowNullableSource, RowShadeDest, RowShade>(
+            new RowNullableSource { Tint = null }, d => d.Tint, RowShade.Green).Tint.Should().Be(RowShade.Green);
+    }
+
+    [Fact]
+    public void Row_3_an_enum_into_a_nullable_enum_keeps_its_number()
+        => ProjectRow<RowSource, RowNullableShadeDest, RowShade?>(new RowSource { Tint = RowColor.Red }, d => d.Tint, RowShade.Green)
+            .Tint.Should().Be(RowShade.Blue);
+
+    [Fact]
+    public void Row_4_a_nullable_enum_into_a_nullable_enum_projects_by_name_and_a_null_gives_the_substitute()
+    {
+        ProjectRow<RowNullableSource, RowNullableShadeDest, RowShade?>(
+            new RowNullableSource { Tint = RowColor.Red }, d => d.Tint, RowShade.Green).Tint.Should().Be(RowShade.Red);
+        ProjectRow<RowNullableSource, RowNullableShadeDest, RowShade?>(
+            new RowNullableSource { Tint = null }, d => d.Tint, RowShade.Green).Tint.Should().Be(RowShade.Green);
+    }
+
+    [Fact]
+    public void Row_5_an_enum_with_other_names_into_an_enum_keeps_its_number()
+        => ProjectRow<RowSource, RowHueDest, RowHue>(new RowSource { Tint = RowColor.Red }, d => d.Tint, RowHue.Navy)
+            .Tint.Should().Be(RowHue.Crimson);
+
+    [Fact]
+    public void Row_6_a_nullable_enum_with_other_names_into_an_enum_keeps_its_number()
+        => ProjectRow<RowNullableSource, RowHueDest, RowHue>(
+            new RowNullableSource { Tint = RowColor.Red }, d => d.Tint, RowHue.Navy).Tint.Should().Be(RowHue.Crimson);
+
+    [Fact]
+    public void Row_7_an_enum_with_other_names_into_a_nullable_enum_keeps_its_number()
+        => ProjectRow<RowSource, RowNullableHueDest, RowHue?>(new RowSource { Tint = RowColor.Red }, d => d.Tint, RowHue.Navy)
+            .Tint.Should().Be(RowHue.Crimson);
+
+    [Fact]
+    public void Row_8_a_nullable_enum_with_other_names_into_a_nullable_enum_projects_null_as_the_plain_member_does()
+        => ProjectRow<RowNullableSource, RowNullableHueDest, RowHue?>(
+            new RowNullableSource { Tint = RowColor.Red }, d => d.Tint, RowHue.Navy).Tint.Should().BeNull();
 }

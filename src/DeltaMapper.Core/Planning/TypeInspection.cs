@@ -11,6 +11,16 @@ internal static class TypeInspection
     private const string NullableValueName = "Value";
     private const string ParamCollectionAttributeName = "System.Runtime.CompilerServices.ParamCollectionAttribute";
 
+    /// <summary>The type a <see cref="Nullable{T}"/> holds, else <paramref name="type"/> itself.</summary>
+    internal static Type UnderlyingOrSame(Type type) => Nullable.GetUnderlyingType(type) ?? type;
+
+    /// <summary>True when the substitute is of the member's underlying type or widens to it.</summary>
+    internal static bool IsOrWidensToMember(object substituteValue, Type memberType)
+    {
+        var substituteType = substituteValue.GetType();
+        return substituteType == UnderlyingOrSame(memberType) || IsNumericWidening(substituteType, memberType);
+    }
+
     /// <summary>The struct a nullable struct member holds, else the member's own type.</summary>
     internal static Type IncludedType(PropertyInfo includedMember)
         => Nullable.GetUnderlyingType(includedMember.PropertyType) ?? includedMember.PropertyType;

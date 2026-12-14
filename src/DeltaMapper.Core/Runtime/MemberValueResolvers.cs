@@ -125,8 +125,7 @@ internal static class MemberValueResolvers
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters)
     {
         var configured = member.Configuration!.NullSubstituteValue;
-        var substitute = (configured is null ? null : WidenedToMember(configured, member.Type))
-                         ?? DefaultForNull(member.Type);
+        var substitute = SubstituteAsMember(member, configured) ?? DefaultForNull(member.Type);
         if (member.Source == null)
             return (_, _) => substitute;
 
@@ -140,6 +139,17 @@ internal static class MemberValueResolvers
             var value => convert(value, ctx)
         };
     }
+
+    /// <summary>The substitute as the member holds it: an enum by number, a widening number widened.</summary>
+    private static object? SubstituteAsMember(MemberPlan member, object? configured)
+        => configured switch
+        {
+            null => null,
+            Enum when member.Conversion == ConversionKind.EnumByNumber => ToMemberEnum(configured, member.Type),
+            _ => WidenedToMember(configured, member.Type)
+        };
+
+    private static object ToMemberEnum(object value, Type memberType) => Enum.ToObject(UnderlyingOrSame(memberType), value);
 
     /// <summary>The value in the member's underlying type when its own type widens to it, else unchanged.</summary>
     private static object WidenedToMember(object value, Type memberType)
@@ -204,10 +214,13 @@ internal static class MemberValueResolvers
 
             case ConversionKind.EnumByName:
             {
-                var dstEnumType = Nullable.GetUnderlyingType(memberType) ?? memberType;
+                var dstEnumType = UnderlyingOrSame(memberType);
                 var nameMap = EnumConversion.GetOrCreateEnumNameMap(dstEnumType);
                 return (src, _) => EnumConversion.ResolveEnumValue(read(src), nameMap, dstEnumType, dstIsNullable, name);
             }
+
+            case ConversionKind.EnumByNumber:
+                return (src, _) => read(src) is { } value ? ToMemberEnum(value, memberType) : null;
 
             case ConversionKind.TypeConverter:
             {
