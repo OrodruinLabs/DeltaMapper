@@ -55,9 +55,13 @@ jobs:
           if-no-files-found: error
           path: |
             src/DeltaMapper.Core/bin/Release/*.nupkg
+            src/DeltaMapper.Core/bin/Release/*.snupkg
             src/DeltaMapper.SourceGen/bin/Release/*.nupkg
+            src/DeltaMapper.SourceGen/bin/Release/*.snupkg
             src/DeltaMapper.EFCore/bin/Release/*.nupkg
+            src/DeltaMapper.EFCore/bin/Release/*.snupkg
             src/DeltaMapper.OpenTelemetry/bin/Release/*.nupkg
+            src/DeltaMapper.OpenTelemetry/bin/Release/*.snupkg
 
   verify:
     runs-on: ubuntu-latest
