@@ -60,6 +60,20 @@ internal sealed class SourcePath
 /// <summary>One nested destination property filled from a flat source property during unflattening.</summary>
 internal sealed record UnflattenPart(PropertyInfo Source, PropertyInfo NestedDestination);
 
+/// <summary>A source property a name match reads, with the type whose members the name was matched among.</summary>
+/// <param name="Owner">The type the property was matched among.</param>
+/// <param name="Property">The property read.</param>
+/// <param name="NamedByIncludeMembers">True when IncludeMembers named the property, so no name matched it.</param>
+internal readonly record struct SourceRead(Type Owner, PropertyInfo Property, bool NamedByIncludeMembers);
+
+/// <summary>What a member's name match reads from the source and writes on the destination.</summary>
+/// <param name="Reads">The source properties read.</param>
+/// <param name="Writes">The destination properties written: the member's own, then each nested one.</param>
+internal sealed record NameMatchedAccess(IReadOnlyList<SourceRead> Reads, IReadOnlyList<PropertyInfo> Writes)
+{
+    internal static readonly NameMatchedAccess None = new([], []);
+}
+
 /// <summary>The resolved binding of one destination member: a constructor parameter or a writable property.</summary>
 internal sealed class MemberPlan
 {
@@ -112,7 +126,12 @@ internal sealed class MemberPlan
     public bool ReadsSourceByName => IsFedByNameMatch || (Kind == MemberMapKind.NullSubstitute && Source != null);
 
     /// <summary>True when a name match feeds the member and no conversion joins the two types.</summary>
-    public bool IsNameMatchWithoutConversion => IsFedByNameMatch && Conversion == ConversionKind.Incompatible;
+    public bool IsNameMatchWithoutConversion => IsFedByNameMatch && JoinsNoConversion;
+
+    /// <summary>True when <see cref="ReadsSourceByName"/> binds a source no conversion joins to the member.</summary>
+    public bool ReadsSourceByNameWithoutConversion => ReadsSourceByName && JoinsNoConversion;
+
+    private bool JoinsNoConversion => Conversion == ConversionKind.Incompatible;
 
     /// <summary>True when any ForMember, a same-named property or a convertible source feeds the member.</summary>
     public bool IsResolved
@@ -150,6 +169,37 @@ internal sealed class MemberPlan
 
     public bool HasCondition => Configuration?.ConditionPredicate != null;
 
+    /// <summary>The properties a name match reads and writes for this member, unflattening included.</summary>
+    /// <remarks>Empty for a member no name feeds: an Ignored, MapFrom or Unmapped one.</remarks>
+    public NameMatchedAccess AccessedByName(Type sourceType)
+    {
+        if (Kind != MemberMapKind.Unflattened && !ReadsSourceByName)
+            return NameMatchedAccess.None;
+
+        var reads = Kind == MemberMapKind.Unflattened
+            ? UnflattenParts.Select(part => new SourceRead(sourceType, part.Source, false))
+            : ReadsAlong(Source, sourceType);
+        List<PropertyInfo> writes = [];
+        if (!IsConstructorParameter && Property != null)
+            writes.Add(Property);
+        writes.AddRange(UnflattenParts.Select(part => part.NestedDestination));
+        return new NameMatchedAccess([.. reads], writes);
+    }
+
+    private static IEnumerable<SourceRead> ReadsAlong(SourcePath? source, Type sourceType)
+    {
+        if (source == null)
+            yield break;
+
+        var owner = sourceType;
+        for (var hop = 0; hop < source.Properties.Count; hop++)
+        {
+            var property = source.Properties[hop];
+            yield return new SourceRead(owner, property, hop == 0 && source.IncludedMember != null);
+            owner = TypeInspection.IncludedType(property);
+        }
+    }
+
     /// <summary>True when the member copies its source value as it is: no ForMember, no condition.</summary>
     public bool IsPlainCopy => Kind == MemberMapKind.SourceMember && !HasCondition;
 
@@ -165,6 +215,10 @@ internal sealed class MemberPlan
 /// <summary>The resolved plan of one type map: how the destination is constructed and how each member is fed.</summary>
 internal sealed class TypeMapPlan
 {
+    private const string BeforeMapName = "BeforeMap";
+    private const string AfterMapName = "AfterMap";
+    private const string ConstructUsingName = "ConstructUsing";
+
     public required TypeMapConfiguration Configuration { get; init; }
     public Type SourceType => Configuration.SourceType;
     public Type DestinationType => Configuration.DestinationType;
@@ -216,10 +270,6 @@ internal sealed class TypeMapPlan
             return names;
         }
     }
-
-    private const string BeforeMapName = "BeforeMap";
-    private const string AfterMapName = "AfterMap";
-    private const string ConstructUsingName = "ConstructUsing";
 
     private bool HasBeforeMap => Configuration.BeforeMapAction != null;
     private bool HasAfterMap => Configuration.AfterMapAction != null;

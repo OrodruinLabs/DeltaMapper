@@ -34,44 +34,69 @@ internal static class EnumConversion
             return null;
         }
 
+        return TryResolveEnumValue(value, dstNames, dstEnumType, out var resolved, out _)
+            ? resolved
+            : throw new DeltaMapperException(MappingMessage.NoMatchingEnumName(propertyName, value.GetType().Name, dstEnumType.Name));
+    }
+
+    /// <summary>Resolves a non-null enum value to the destination by name; false when a name has no match.</summary>
+    /// <param name="value">The source enum value.</param>
+    /// <param name="dstNames">The destination enum's names.</param>
+    /// <param name="dstEnumType">The destination enum type.</param>
+    /// <param name="resolved">The destination value when found, else null.</param>
+    /// <param name="name">The name Map matches the value by: its member name, or its composite or numeric text.</param>
+    internal static bool TryResolveEnumValue(
+        object value, FrozenSet<string> dstNames, Type dstEnumType, out object? resolved, out string name)
+    {
         var srcEnumType = value.GetType();
-        var name = Enum.GetName(srcEnumType, value);
-        if (name != null)
+        var memberName = Enum.GetName(srcEnumType, value);
+        if (memberName != null)
         {
-            if (dstNames.Contains(name))
-                return Enum.Parse(dstEnumType, name);
+            name = memberName;
+            if (dstNames.Contains(memberName))
+            {
+                resolved = Enum.Parse(dstEnumType, memberName);
+                return true;
+            }
 
-            if (!srcEnumType.IsDefined(typeof(FlagsAttribute), false))
-                throw UnmatchedEnumName(propertyName, srcEnumType, dstEnumType);
-
-            return DecomposeFlagsAndMap(value, srcEnumType, dstNames, dstEnumType, propertyName);
+            return TryDecomposeFlags(value, srcEnumType, dstNames, dstEnumType, out resolved);
         }
 
-        var composite = value.ToString();
-        if (string.IsNullOrWhiteSpace(composite) || long.TryParse(composite, out _))
-            throw UnmatchedEnumName(propertyName, srcEnumType, dstEnumType);
+        name = ((Enum)value).ToString();
+        if (string.IsNullOrWhiteSpace(name) || long.TryParse(name, out _) || !AllPartsNamed(name, dstNames))
+            return NoMatch(out resolved);
 
+        resolved = Enum.Parse(dstEnumType, name);
+        return true;
+    }
+
+    private static bool AllPartsNamed(string composite, FrozenSet<string> dstNames)
+    {
         foreach (var part in composite.Split(',', StringSplitOptions.TrimEntries))
         {
             if (!dstNames.Contains(part))
-                throw UnmatchedEnumName(propertyName, srcEnumType, dstEnumType);
+                return false;
         }
 
-        return Enum.Parse(dstEnumType, composite);
+        return true;
     }
 
-    private static DeltaMapperException UnmatchedEnumName(string member, Type srcEnumType, Type dstEnumType)
-        => new(MappingMessage.NoMatchingEnumName(member, srcEnumType.Name, dstEnumType.Name));
-
-    private static object DecomposeFlagsAndMap(
-        object value, Type srcEnumType, FrozenSet<string> dstNames, Type dstEnumType, string propertyName)
+    private static bool NoMatch(out object? resolved)
     {
+        resolved = null;
+        return false;
+    }
+
+    private static bool TryDecomposeFlags(
+        object value, Type srcEnumType, FrozenSet<string> dstNames, Type dstEnumType, out object? resolved)
+    {
+        if (!srcEnumType.IsDefined(typeof(FlagsAttribute), false))
+            return NoMatch(out resolved);
+
         var remaining = ToUInt64(value);
         List<string> parts = [];
 
-        var members = GetOrCreateEnumMembers(srcEnumType);
-
-        foreach (var (name, memberValue) in members)
+        foreach (var (name, memberValue) in GetOrCreateEnumMembers(srcEnumType))
         {
             if ((remaining & memberValue) != memberValue) continue;
             if (!dstNames.Contains(name)) continue;
@@ -80,9 +105,10 @@ internal static class EnumConversion
         }
 
         if (remaining != 0 || parts.Count == 0)
-            throw UnmatchedEnumName(propertyName, srcEnumType, dstEnumType);
+            return NoMatch(out resolved);
 
-        return Enum.Parse(dstEnumType, string.Join(", ", parts));
+        resolved = Enum.Parse(dstEnumType, string.Join(", ", parts));
+        return true;
     }
 
     private static ulong ToUInt64(object enumValue)

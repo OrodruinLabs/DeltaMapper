@@ -6,7 +6,7 @@ namespace DeltaMapper.Configuration.Strict;
 internal static class RegistrationRules
 {
     /// <summary>A pair registered more than once: only the last registration is used.</summary>
-    internal static void DuplicateMaps(StrictInput input, MapperConfiguration _, List<string> errors)
+    internal static void DuplicateMaps(StrictInput input, List<string> errors)
     {
         foreach (var duplicate in input.DuplicateRegistrations)
             errors.Add($"Map from '{TypeDisplay.Name(duplicate.SourceType)}' to '{TypeDisplay.Name(duplicate.DestinationType)}' " +
@@ -15,15 +15,15 @@ internal static class RegistrationRules
     }
 
     /// <summary>A member whose value Map needs a map for, where none is registered or generated.</summary>
-    internal static void MissingNestedMaps(StrictInput input, MapperConfiguration config, List<string> errors)
+    internal static void MissingNestedMaps(StrictInput input, List<string> errors)
     {
-        var maps = new AvailableMaps(config);
+        var maps = new AvailableMaps(input.Configuration);
         errors.AddRange(input.Plans.SelectMany(plan => plan.Members.SelectMany(member =>
             maps.MissingPairs(member).Select(pair => MissingMapMessage(plan, member, pair.Source, pair.Destination)))));
     }
 
     /// <summary>A member configured by more than one ForMember call: only the first is used.</summary>
-    internal static void DuplicateMemberConfiguration(StrictInput input, MapperConfiguration _, List<string> errors)
+    internal static void DuplicateMemberConfiguration(StrictInput input, List<string> errors)
     {
         foreach (var plan in input.Plans)
         {

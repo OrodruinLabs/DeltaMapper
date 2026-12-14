@@ -8,7 +8,8 @@ namespace DeltaMapper.Configuration.Strict;
 internal static class ValueRules
 {
     /// <summary>A nullable value read by name into a non-nullable value member: a null is lost.</summary>
-    internal static void NullableToNonNullable(StrictInput input, MapperConfiguration _, List<string> errors)
+    /// <remarks>A NullSubstitute states what a null becomes, so it is not a name match here.</remarks>
+    internal static void NullableToNonNullable(StrictInput input, List<string> errors)
         => StrictMembers.Report(input, errors, (plan, member) =>
             member.IsFedByNameMatch
             && member.Conversion is not (ConversionKind.Incompatible or ConversionKind.TypeConverter)
@@ -24,17 +25,17 @@ internal static class ValueRules
             ? "Map throws for a null source value"
             : $"Map gives default('{TypeDisplay.Name(member.Type)}') for a null source value";
 
-    /// <summary>A member a source feeds by name, where no conversion joins the two types.</summary>
-    internal static void IncompatibleMemberTypes(StrictInput input, MapperConfiguration _, List<string> errors)
+    /// <summary>A member fed by name, or read under NullSubstitute, with no conversion from its source.</summary>
+    internal static void IncompatibleMemberTypes(StrictInput input, List<string> errors)
         => StrictMembers.Report(input, errors, (plan, member) =>
-            member.IsNameMatchWithoutConversion && member.SourceValueType is { } source
+            member.ReadsSourceByNameWithoutConversion && member.SourceValueType is { } source
                 ? $"{StrictMessage.Member(plan, member.Name)} matches a source member of type '{TypeDisplay.Name(source)}', " +
                   $"but no conversion from '{TypeDisplay.Name(source)}' to '{TypeDisplay.Name(member.Type)}' exists. " +
                   "Convert it with MapFrom, register a type converter, or ignore the member."
                 : null);
 
     /// <summary>An ignored constructor parameter with no declared default: it receives <c>default</c>.</summary>
-    internal static void IgnoredConstructorParameter(StrictInput input, MapperConfiguration _, List<string> errors)
+    internal static void IgnoredConstructorParameter(StrictInput input, List<string> errors)
         => StrictMembers.Report(input, errors, (plan, member) =>
             member is { IsConstructorParameter: true, Kind: MemberMapKind.Ignored, HasDefaultValue: false }
                 ? $"{StrictMessage.Member(plan, member.Name)} is an ignored constructor parameter with no default value, " +
@@ -42,13 +43,13 @@ internal static class ValueRules
                 : null);
 
     /// <summary>An enum member converted by name from an enum with values the destination has no name for.</summary>
-    internal static void EnumMembersMissing(StrictInput input, MapperConfiguration _, List<string> errors)
+    internal static void EnumMembersMissing(StrictInput input, List<string> errors)
         => StrictMembers.Report(input, errors, (plan, member) =>
         {
             if (member.Conversion != ConversionKind.EnumByName || member.SourceValueType is not { } source)
                 return null;
 
-            var unmatched = UnmatchedEnumNames(UnderlyingOrSame(source), UnderlyingOrSame(member.Type), member.Name);
+            var unmatched = UnmatchedEnumNames(UnderlyingOrSame(source), UnderlyingOrSame(member.Type));
             return unmatched.Count == 0
                 ? null
                 : $"{StrictMessage.Member(plan, member.Name)} converts '{TypeDisplay.Name(source)}' to " +
@@ -57,7 +58,7 @@ internal static class ValueRules
         });
 
     /// <summary>A NullSubstitute value of a type the member cannot hold: Map throws for a null source.</summary>
-    internal static void NullSubstituteType(StrictInput input, MapperConfiguration _, List<string> errors)
+    internal static void NullSubstituteType(StrictInput input, List<string> errors)
         => StrictMembers.Report(input, errors, (plan, member) =>
             member is { Kind: MemberMapKind.NullSubstitute, Configuration.NullSubstituteValue: { } configured }
             && MemberValueResolvers.SubstituteAsMember(member, configured) is { } held
@@ -69,20 +70,14 @@ internal static class ValueRules
 
     /// <summary>The names of the source enum's values that Map's own by-name conversion throws for.</summary>
     /// <remarks>Each value counts once, under the name Map resolves it by, so aliases are not listed twice.</remarks>
-    private static List<string> UnmatchedEnumNames(Type sourceEnum, Type destinationEnum, string memberName)
+    private static List<string> UnmatchedEnumNames(Type sourceEnum, Type destinationEnum)
     {
         var destinationNames = EnumConversion.GetOrCreateEnumNameMap(destinationEnum);
         List<string> unmatched = [];
         foreach (var value in Enum.GetValues(sourceEnum).Cast<object>().Distinct())
         {
-            try
-            {
-                EnumConversion.ResolveEnumValue(value, destinationNames, destinationEnum, dstIsNullable: false, memberName);
-            }
-            catch (DeltaMapperException)
-            {
-                unmatched.Add($"{value}");
-            }
+            if (!EnumConversion.TryResolveEnumValue(value, destinationNames, destinationEnum, out _, out var name))
+                unmatched.Add(name);
         }
 
         return unmatched;

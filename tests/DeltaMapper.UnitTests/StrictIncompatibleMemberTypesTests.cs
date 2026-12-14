@@ -35,10 +35,15 @@ public class StrictIncompatibleMemberTypesTests
     private sealed record ParityCase(bool Reported, Func<MapperConfiguration> Build, Func<IMapper, bool> MapCarriesTheValue);
 
     private static ParityCase Case<TSource, TDestination>(
-        bool reported, TSource source, Func<TDestination, bool> carried, Action<MapperConfigurationBuilder>? builder = null)
+        bool reported, TSource source, Func<TDestination, bool> carried, Action<MapperConfigurationBuilder>? builder = null,
+        Action<IMappingExpression<TSource, TDestination>>? configure = null)
         where TSource : class
         => new(reported,
-            () => TestMappers.ConfigurationFor(maps => maps.Add<TSource, TDestination>(MemberList.None), builder),
+            () => TestMappers.ConfigurationFor(maps =>
+            {
+                var map = maps.Add<TSource, TDestination>(MemberList.None);
+                configure?.Invoke(map);
+            }, builder),
             mapper => Carries(() => carried(mapper.Map<TSource, TDestination>(source))));
 
     private static bool Carries(Func<bool> carried)
@@ -66,6 +71,8 @@ public class StrictIncompatibleMemberTypesTests
             cfg => cfg.CreateTypeConverter<string, Guid>(Guid.Parse)),
         ["a constructor parameter, string into int"] = Case<Source, NumberTextCtor>(true, new Source(), d => d.Text != 0),
         ["a flattened int into string"] = Case<Wrapper, FlatText>(true, new Wrapper(), d => d.InnerNumber == "7"),
+        ["string into int under NullSubstitute"] = Case<Source, NumberText>(true, new Source(), d => d.Text != 0,
+            configure: map => map.ForMember(d => d.Text, o => o.NullSubstitute(0))),
         ["a flattened int into long"] = Case<Wrapper, FlatLong>(true, new Wrapper(), d => d.InnerNumber == 7),
     };
 

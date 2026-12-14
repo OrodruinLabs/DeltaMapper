@@ -22,15 +22,14 @@ internal static class StrictValidator
         (ValidationRules.CaseCollidingMembers, MatchingRules.CaseCollidingMembers),
     ];
 
-    /// <summary>Returns one line per error of the enabled rules; empty when none is enabled or all pass.</summary>
-    /// <remarks>The configuration answers the rules that ask what Map can run, so they agree with it.</remarks>
-    internal static IReadOnlyList<string> Validate(ValidationRules enabled, StrictInput input, MapperConfiguration config)
+    /// <summary>Returns one line per error of the enabled rules; empty when none fails.</summary>
+    internal static IReadOnlyList<string> Validate(StrictInput input)
     {
         var errors = new List<string>();
         foreach (var (rule, check) in Rules)
         {
-            if (enabled.HasFlag(rule))
-                check(input, config, errors);
+            if (input.Enabled.HasFlag(rule))
+                check(input, errors);
         }
 
         return errors;

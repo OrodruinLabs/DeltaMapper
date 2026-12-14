@@ -28,6 +28,7 @@ public class StrictProjectionDiffersFromMapTests
     public class DoublePrice { public double Price { get; set; } }
     public class CodeColour { public int Colour { get; set; } }
     public class ColourCode { public Hue Code { get; set; } }
+    public class TextInt { public int Text { get; set; } }
     public class GuidText { public Guid Text { get; set; } }
     public class Wrapper { public Measure Inner { get; set; } = new(); }
     public class FlatSmall { public long InnerSmall { get; set; } }
@@ -101,6 +102,8 @@ public class StrictProjectionDiffersFromMapTests
                 maps.Add<Order, OrderDto>();
             }),
             config => Outcomes<Order, OrderDto>(config, new Order(), d => d.Price.Amount)),
+        ["string into int under NullSubstitute, which Map and ProjectTo treat alike"] = Case<Measure, TextInt>(false, new Measure(), d => d.Text,
+            configure: map => map.ForMember(d => d.Text, o => o.NullSubstitute(0))),
         ["a MapFrom of long into int"] = Case<Measure, IntValue>(true, new Measure(), d => d.Value,
             configure: map => map.ForMember(d => d.Value, o => o.MapFrom(s => s.Big))),
         ["a MapFrom of int into long"] = Case<Measure, LongValue>(true, new Measure(), d => d.Value,

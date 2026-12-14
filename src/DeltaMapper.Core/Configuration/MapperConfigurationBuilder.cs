@@ -149,8 +149,7 @@ public sealed class MapperConfigurationBuilder
         if (buildErrors.Count > 0)
             throw new DeltaMapperException(ConfigurationValidator.FormatErrors(buildErrors));
 
-        var strictInput = new StrictInput(latestPlans.Values.ToList(), DuplicateRegistrationFinder.Find(_profiles));
-        return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans, strictInput);
+        return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans, DuplicateRegistrationFinder.Find(_profiles));
     }
 
     /// <summary>The convention-only reverse of each surviving ReverseMap map with no explicit reverse pair.</summary>

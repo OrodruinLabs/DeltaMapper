@@ -23,6 +23,18 @@ public class StrictNonPublicAccessorsTests
 
     public record NameRecord(string Name);
 
+    public class FlatCustomerSource { public string CustomerName { get; set; } = "carried"; }
+    public class PrivateGetFlatCustomerSource
+    {
+        private string _customerName = "carried";
+        public string CustomerName { private get => _customerName; set => _customerName = value; }
+    }
+    public class CustomerName { public string Name { get; set; } = ""; }
+    public class PrivateSetCustomerName { public string Name { get; private set; } = ""; }
+    public class UnflattenedDestination { public CustomerName Customer { get; set; } = new(); }
+    public class PrivateNestedSetDestination { public PrivateSetCustomerName Customer { get; set; } = new(); }
+    public class PrivateContainerSetDestination { public CustomerName Customer { get; private set; } = new(); }
+
     private sealed record ParityCase(bool Reported, Func<MapperConfiguration> Build, Func<IMapper, bool> MapCarriesTheValue);
 
     private static ParityCase Case<TSource, TDestination>(
@@ -54,6 +66,14 @@ public class StrictNonPublicAccessorsTests
             map => map.ForMember(d => d.Name, o => o.MapFrom(_ => "carried"))),
         ["a private setter set by ForMember"] = Case<PublicSource, PrivateSetDestination>(false, d => d.Name,
             map => map.ForMember(d => d.Name, o => o.MapFrom(_ => "carried"))),
+        ["a public getter and setter read and written by unflattening"] =
+            Case<FlatCustomerSource, UnflattenedDestination>(false, d => d.Customer.Name),
+        ["a private getter read by unflattening"] =
+            Case<PrivateGetFlatCustomerSource, UnflattenedDestination>(true, d => d.Customer.Name),
+        ["a private setter written by unflattening"] =
+            Case<FlatCustomerSource, PrivateNestedSetDestination>(true, d => d.Customer.Name),
+        ["a private setter on the unflattened member's own destination property"] =
+            Case<FlatCustomerSource, PrivateContainerSetDestination>(true, d => d.Customer.Name),
         ["a constructor parameter"] = Case<PublicSource, NameRecord>(false, d => d.Name),
     };
 

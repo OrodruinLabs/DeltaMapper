@@ -27,6 +27,19 @@ public class StrictCaseCollidingMembersTests
     public class OneCustomer { public Customer Customer { get; set; } = new(); }
     public class CustomerNameDestination { public string CustomerName { get; set; } = ""; }
 
+    public class UpperAndLowerCustomerName { public string CustomerName { get; set; } = "upper"; public string customerName { get; set; } = "lower"; }
+    public class CustomerNameSource { public string CustomerName { get; set; } = "upper"; }
+    public class UnflattenedDestination { public Customer Customer { get; set; } = new(); }
+
+    public class AgedCustomer { public string Name { get; set; } = ""; public string Age { get; set; } = ""; }
+    public class AgedUnflattenedDestination { public AgedCustomer Customer { get; set; } = new(); }
+    public class SecondPartUpperAndLower
+    {
+        public string CustomerName { get; set; } = "upper";
+        public string CustomerAge { get; set; } = "upper";
+        public string customerAge { get; set; } = "lower";
+    }
+
     public class IncludingUpperAndLower { public UpperAndLower Body { get; set; } = new(); }
     public class WrapsUpperAndLower { public UpperAndLower Inner { get; set; } = new(); }
 
@@ -59,6 +72,11 @@ public class StrictCaseCollidingMembersTests
         ["two source properties, the member under NullSubstitute"] = Case<UpperAndLower, UpperOnly>(true, d => d.Name,
             map => map.ForMember(d => d.Name, o => o.NullSubstitute("none"))),
         ["two source properties on a hop of a flattened path"] = Case<TwoCustomers, CustomerNameDestination>(true, d => d.CustomerName),
+        ["two source properties feeding an unflattened member"] =
+            Case<UpperAndLowerCustomerName, UnflattenedDestination>(true, d => d.Customer.Name),
+        ["two source properties feeding the second part of an unflattened member"] =
+            Case<SecondPartUpperAndLower, AgedUnflattenedDestination>(true, d => d.Customer.Age),
+        ["one source property feeding an unflattened member"] = Case<CustomerNameSource, UnflattenedDestination>(false, d => d.Customer.Name),
         ["one source property on every hop of a flattened path"] = Case<OneCustomer, CustomerNameDestination>(false, d => d.CustomerName),
         ["a source property hidden by one of another type"] = Case<HidingDerived, IntName>(false, d => d.Name.ToString()),
         ["a destination property hidden by one of another type"] = Case<UpperOnly, HidingDerived>(false, d => d.Name.ToString()),

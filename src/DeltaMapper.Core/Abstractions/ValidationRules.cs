@@ -41,5 +41,10 @@ public enum ValidationRules
     StructDestinationCallbacks = 1024,
 
     /// <summary>Member names that differ only by case, so a name match has more than one candidate.</summary>
-    CaseCollidingMembers = 2048
+    CaseCollidingMembers = 2048,
+
+    /// <summary>Every 1.4.0 rule, fixed at that set: later rules are not added to it in 1.x.</summary>
+    Strict = NullableToNonNullable | IncompatibleMemberTypes | IgnoredConstructorParameter | DuplicateMaps | EnumMembersMissing
+             | MissingNestedMaps | DuplicateMemberConfiguration | ProjectionDiffersFromMap | NonPublicAccessors
+             | NullSubstituteType | StructDestinationCallbacks | CaseCollidingMembers
 }
