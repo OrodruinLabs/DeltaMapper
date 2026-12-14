@@ -9,6 +9,10 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Runtime `Map` compiles a child map reached through a property or a list or array element into its parent's delegate when the child runs no user code (`BeforeMap`, `AfterMap`, `ConstructUsing`, `MapFrom`, `Condition` or a type converter) and maps no further registered child, so mapping those members is faster. Reference identity tracking is unchanged, and with middleware registered every child map still runs separately.
+
 ## [1.4.0] — 2026-12-15
 
 ### Added
