@@ -58,6 +58,9 @@ public class NestedObjectBenchmark
 
     [Benchmark]
     public NestedDest DeltaMapper_SourceGen() => _deltaMapperSourceGen.Map<NestedSource, NestedDest>(_source);
+
+    [Benchmark]
+    public NestedDest DeltaMapper_DirectCall() => NestedGenProfile.MapNestedSourceToNestedDest(_source);
 }
 
 /// <summary>Runtime-only profile for the nested benchmark.</summary>

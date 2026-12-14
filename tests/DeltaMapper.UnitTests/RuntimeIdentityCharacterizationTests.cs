@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using DeltaMapper.Middleware;
 using DeltaMapper.Runtime;
 using DeltaMapper.UnitTests.TestModels;
@@ -18,11 +19,17 @@ public class RuntimeIdentityCharacterizationTests
     private const string TagLabel = "x";
     private const string DogName = "rex";
     private const string FactoryPrefix = "factory:";
+    private const string RuntimeMapName = "runtime";
+    private const int AlternationRounds = 50;
+    private const int ParallelCalls = 20_000;
     private const int AdjacentRepeatLength = 2;
     private const int BelowInListBoundLength = 10;
     private const int AboveInListBoundLength = 20; // above the planned in-list bound (16)
     private const int FirstMiddleIndex = 3;
     private const int SecondMiddleIndex = 7;
+
+    private sealed class LateRouteSource { public string Name { get; set; } = ""; }
+    private sealed class LateRouteDto { public string Name { get; set; } = ""; }
 
     private sealed class MapperSlot
     {
@@ -494,12 +501,100 @@ public class RuntimeIdentityCharacterizationTests
     public void Map_GeneratedFactoryRegisteredAfterCreateMapperBeforeFirstCall_IsUsed()
     {
         var mapper = MapperFor(p => p.Add<IdentityItem, IdentityItemDto>());
-        GeneratedMapRegistry.RegisterFactory<IdentityFactorySource, IdentityFactoryDto>(
-            s => new IdentityFactoryDto { Name = FactoryPrefix + s.Name });
+        RegisterFactoryRoute();
 
         var result = mapper.Map<IdentityFactorySource, IdentityFactoryDto>(new IdentityFactorySource { Name = ItemName });
 
         result.Name.Should().Be(FactoryPrefix + ItemName);
+    }
+
+    // ── Dispatch routes ─────────────────────────────────────────────────────
+
+    private static IMapper MapperWithRuntimeMap<TSource, TDestination>(Action<TSource, TDestination> afterMap)
+        where TSource : class where TDestination : class
+        => MapperFor(p => p.Add<TSource, TDestination>().AfterMap(afterMap));
+
+    private static IMapper MapperWithoutRuntimeMap() => MapperFor(AddItemMap);
+
+    private static IMapper MapperWithMiddlewareAndRuntimeMap<TSource, TDestination>(Action<TSource, TDestination> afterMap)
+        where TSource : class where TDestination : class
+        => ConfigurationFor(p => p.Add<TSource, TDestination>().AfterMap(afterMap), cfg => cfg.Use<CountingMiddleware>()).CreateMapper();
+
+    private static void RegisterFactoryRoute()
+        => GeneratedMapRegistry.RegisterFactory<IdentityFactorySource, IdentityFactoryDto>(
+            s => new IdentityFactoryDto { Name = FactoryPrefix + s.Name });
+
+    private static string NameFrom(IMapper mapper, IdentityFactorySource source)
+        => mapper.Map<IdentityFactorySource, IdentityFactoryDto>(source).Name;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Map_TwoMappersAlternatingOnOnePair_EachKeepsItsOwnRoute(bool runtimeMapperCallsFirst)
+    {
+        RegisterFactoryRoute();
+        var withRuntimeMap = MapperWithRuntimeMap<IdentityFactorySource, IdentityFactoryDto>((_, d) => d.Name = RuntimeMapName);
+        var factoryOnly = MapperWithoutRuntimeMap();
+        var source = new IdentityFactorySource { Name = ItemName };
+        var runtime = (Mapper: withRuntimeMap, Expected: RuntimeMapName);
+        var factory = (Mapper: factoryOnly, Expected: FactoryPrefix + ItemName);
+        var (first, second) = runtimeMapperCallsFirst ? (runtime, factory) : (factory, runtime);
+
+        for (var round = 0; round < AlternationRounds; round++)
+        {
+            NameFrom(first.Mapper, source).Should().Be(first.Expected);
+            NameFrom(first.Mapper, source).Should().Be(first.Expected, "the repeat call is the slot hit");
+            NameFrom(second.Mapper, source).Should().Be(second.Expected);
+            NameFrom(second.Mapper, source).Should().Be(second.Expected, "the repeat call is the slot hit");
+        }
+    }
+
+    [Fact]
+    public void Map_MiddlewareMapperAlternatingWithAPlainMapperOnOnePair_EachKeepsItsOwnRoute()
+    {
+        RegisterFactoryRoute();
+        var withMiddleware = MapperWithMiddlewareAndRuntimeMap<IdentityFactorySource, IdentityFactoryDto>((_, d) => d.Name = RuntimeMapName);
+        var plain = MapperWithoutRuntimeMap();
+        var source = new IdentityFactorySource { Name = ItemName };
+
+        for (var round = 0; round < AlternationRounds; round++)
+        {
+            NameFrom(withMiddleware, source).Should().Be(RuntimeMapName);
+            NameFrom(plain, source).Should().Be(FactoryPrefix + ItemName);
+        }
+    }
+
+    [Fact]
+    public void Map_TwoMappersOnOnePairFromParallelThreads_EachKeepsItsOwnRoute()
+    {
+        RegisterFactoryRoute();
+        var withRuntimeMap = MapperWithRuntimeMap<IdentityFactorySource, IdentityFactoryDto>((_, d) => d.Name = RuntimeMapName);
+        var factoryOnly = MapperWithoutRuntimeMap();
+        var source = new IdentityFactorySource { Name = ItemName };
+        var wrongResults = new ConcurrentBag<string>();
+
+        Parallel.For(0, ParallelCalls, call =>
+        {
+            var useRuntimeMap = call % 2 == 0;
+            var name = NameFrom(useRuntimeMap ? withRuntimeMap : factoryOnly, source);
+            var expected = useRuntimeMap ? RuntimeMapName : FactoryPrefix + ItemName;
+            if (name != expected) wrongResults.Add(name);
+        });
+
+        wrongResults.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Map_FactoryRegisteredAfterACallThatFoundNoRoute_IsUsedOnTheNextCall()
+    {
+        var mapper = MapperWithoutRuntimeMap();
+        var source = new LateRouteSource { Name = ItemName };
+        var firstCall = () => mapper.Map<LateRouteSource, LateRouteDto>(source);
+        firstCall.Should().Throw<DeltaMapperException>();
+
+        GeneratedMapRegistry.RegisterFactory<LateRouteSource, LateRouteDto>(s => new LateRouteDto { Name = FactoryPrefix + s.Name });
+
+        mapper.Map<LateRouteSource, LateRouteDto>(source).Name.Should().Be(FactoryPrefix + ItemName);
     }
 
     // ── Middleware and hooks ────────────────────────────────────────────────

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using DeltaMapper.Diff;
 using DeltaMapper.Planning;
@@ -9,15 +8,16 @@ namespace DeltaMapper.Runtime;
 /// <summary>Runtime mapper that executes compiled mapping delegates; created by MapperConfiguration.</summary>
 public sealed class Mapper : IMapper
 {
-    private static readonly object NoRoute = new();
     private readonly MapperConfiguration _config;
     private readonly bool _fastPathEnabled;
-    private readonly ConcurrentDictionary<(Type, Type), object> _routes = new();
+    private readonly object _slotOwner = new();
+    private readonly PairRoutes _routes;
 
     internal Mapper(MapperConfiguration config)
     {
         _config = config;
         _fastPathEnabled = !config.HasMiddleware;
+        _routes = new PairRoutes(config, _slotOwner);
     }
 
     /// <inheritdoc />
@@ -31,7 +31,7 @@ public sealed class Mapper : IMapper
         if (_config.TryGetMap(srcType, dstType, out var map))
         {
             return _fastPathEnabled
-                ? (TDestination)map.Execute(source, null, SingleRootContext())
+                ? (TDestination)map.Execute(source, null, MapperContext.ForSingleRoot(_config))
                 : MapFromSingleRoot<TDestination>(source, srcType);
         }
 
@@ -46,41 +46,23 @@ public sealed class Mapper : IMapper
     }
 
     private TDestination MapFromSingleRoot<TDestination>(object source, Type sourceType)
-        => (TDestination)_config.Execute(source, sourceType, typeof(TDestination), SingleRootContext());
+        => (TDestination)_config.Execute(source, sourceType, typeof(TDestination), MapperContext.ForSingleRoot(_config));
 
     /// <inheritdoc />
     public TDestination Map<TSource, TDestination>(TSource source)
     {
-        ArgumentNullException.ThrowIfNull(source);
+        if (source is null)
+            throw new ArgumentNullException(nameof(source));
 
-        // Fast path: one lookup returns the route cached on the first call.
-        if (_fastPathEnabled)
-        {
-            var key = (typeof(TSource), typeof(TDestination));
-            if (!_routes.TryGetValue(key, out var cached))
-            {
-                cached = ResolveRoute<TSource, TDestination>();
-                _routes[key] = cached;
-            }
+        // The pair's static slot holds the factory route of the mapper that last mapped the pair.
+        var route = FactorySlot<TSource, TDestination>.Route;
+        if (route is not null && route.Owner == _slotOwner)
+            return route.Factory(source);
 
-            if (cached is CompiledMap map)
-                return (TDestination)map.Execute(source, null, SingleRootContext());
-            if (cached is Func<TSource, TDestination> factory)
-                return factory(source);
-        }
+        if (!_fastPathEnabled)
+            return (TDestination)_config.Execute(source, typeof(TSource), typeof(TDestination), MapperContext.ForSingleRoot(_config));
 
-        return (TDestination)_config.Execute(source, typeof(TSource), typeof(TDestination), SingleRootContext());
-    }
-
-    /// <summary>The pair's compiled map, else its generated factory, else <see cref="NoRoute"/>.</summary>
-    /// <remarks>A runtime map beats a generated factory, so <c>BeforeMap</c> and <c>AfterMap</c> apply.</remarks>
-    private object ResolveRoute<TSource, TDestination>()
-    {
-        if (_config.TryGetMap(typeof(TSource), typeof(TDestination), out var map))
-            return map;
-        if (GeneratedMapRegistry.TryGetFactory<TSource, TDestination>(out var factory) && factory is not null)
-            return factory;
-        return NoRoute;
+        return _routes.Execute<TSource, TDestination>(source);
     }
 
     /// <inheritdoc />
@@ -124,7 +106,7 @@ public sealed class Mapper : IMapper
                 $"Source object of type '{source.GetType().Name}' is not assignable to sourceType '{sourceType.Name}'.",
                 nameof(source));
 
-        return _config.Execute(source, sourceType, destinationType, SingleRootContext());
+        return _config.Execute(source, sourceType, destinationType, MapperContext.ForSingleRoot(_config));
     }
 
     /// <inheritdoc />
@@ -162,9 +144,6 @@ public sealed class Mapper : IMapper
         var changes = DiffEngine.Compare(before, after, destination, result);
         return new MappingDiff<TDestination> { Result = result, Changes = changes };
     }
-
-    /// <summary>A context for one root map; a middleware may call <c>next</c> twice, so it records every map.</summary>
-    private MapperContext SingleRootContext() => new(_config) { TracksAll = _config.HasMiddleware };
 
     /// <summary>A context that records every map, for many roots or an existing destination.</summary>
     private MapperContext TrackingAllContext() => new(_config) { TracksAll = true };

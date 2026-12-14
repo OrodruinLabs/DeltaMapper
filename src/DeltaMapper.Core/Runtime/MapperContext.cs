@@ -13,6 +13,9 @@ public sealed class MapperContext
 
     internal MapperContext(MapperConfiguration config) => Config = config;
 
+    /// <summary>A context for one root map; a middleware may call <c>next</c> twice, so it records every map.</summary>
+    internal static MapperContext ForSingleRoot(MapperConfiguration config) => new(config) { TracksAll = config.HasMiddleware };
+
     /// <summary>True when every map records its destination, as when many roots share the context.</summary>
     internal bool TracksAll { get; init; }
 

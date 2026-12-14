@@ -54,6 +54,9 @@ public class CollectionBenchmark
 
     [Benchmark]
     public CollectionDest DeltaMapper_SourceGen() => _deltaMapperSourceGen.Map<CollectionSource, CollectionDest>(_source);
+
+    [Benchmark]
+    public CollectionDest DeltaMapper_DirectCall() => CollectionGenProfile.MapCollectionSourceToCollectionDest(_source);
 }
 
 /// <summary>Runtime-only profile for the collection benchmark.</summary>
