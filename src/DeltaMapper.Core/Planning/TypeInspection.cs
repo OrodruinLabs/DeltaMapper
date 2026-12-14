@@ -313,6 +313,12 @@ internal static class TypeInspection
         return false;
     }
 
+    /// <summary>The element pair to map; a Nullable destination element and a Nullable source are unwrapped.</summary>
+    internal static (Type Source, Type Destination) ElementMapPair(Type srcElement, Type dstElement)
+        => Nullable.GetUnderlyingType(dstElement) is { } dstUnderlying
+            ? (Nullable.GetUnderlyingType(srcElement) ?? srcElement, dstUnderlying)
+            : (srcElement, dstElement);
+
     /// <summary>True when both sides declare an element type and the destination cannot be built.</summary>
     internal static bool IsUnbuildableCollectionPair(Type srcType, Type dstType)
         => GetDeclaredElementType(srcType) != null

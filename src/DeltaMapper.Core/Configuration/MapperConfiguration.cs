@@ -135,7 +135,10 @@ public sealed class MapperConfiguration
     /// <summary>Chooses the map for values held as <paramref name="declared"/> that map to the destination.</summary>
     /// <remarks>A declared pair map, compiled or generated, wins; an interface without one maps by instance.</remarks>
     internal MapSourceSelector SelectMapSource(Type declared, Type dstType)
-        => new(this, declared, dstType, declared.IsInterface && !HasPairMap(declared, dstType));
+    {
+        var (source, destination) = TypeInspection.ElementMapPair(declared, dstType);
+        return new(this, source, destination, source.IsInterface && !HasPairMap(source, destination));
+    }
 
     /// <summary>Maps an element; an interface element with no map of its own uses its instance's map.</summary>
     /// <remarks>With no map for the instance either, the declared pair's missing-map error is thrown.</remarks>
@@ -144,11 +147,14 @@ public sealed class MapperConfiguration
 
     /// <summary>True when elements of the source type can map to the destination type, by pair or instance.</summary>
     internal bool CanMapElements(Type srcElement, Type dstElement)
-        => HasPairMap(srcElement, dstElement)
-           || _instanceMapCandidates.GetOrAdd(
-               (srcElement, dstElement),
-               static (key, config) => TypeInspection.HasInstanceMapCandidate(config._registry.Keys, key.Item1, key.Item2),
-               this);
+    {
+        var pair = TypeInspection.ElementMapPair(srcElement, dstElement);
+        return HasPairMap(pair.Source, pair.Destination)
+               || _instanceMapCandidates.GetOrAdd(
+                   pair,
+                   static (key, config) => TypeInspection.HasInstanceMapCandidate(config._registry.Keys, key.Item1, key.Item2),
+                   this);
+    }
 
     private bool HasPairMap(Type srcType, Type dstType)
         => HasMap(srcType, dstType) || GeneratedMapRegistry.HasMapping(srcType, dstType);

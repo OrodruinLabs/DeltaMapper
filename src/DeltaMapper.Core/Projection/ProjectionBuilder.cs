@@ -293,17 +293,30 @@ internal static class ProjectionBuilder
             }
             else
             {
-                var pair = (sourceElement, destinationElement);
+                var pair = ElementMapPair(sourceElement, destinationElement);
                 if (_visited.Contains(pair))
                     return null; // Self-referential collection (e.g. Node.Children): skipped, as in 1.2.0
 
                 var e = Expression.Parameter(sourceElement, "e");
-                var construction = ConvertIfNeeded(ConstructPair(plan, member, pair, e), destinationElement);
                 elements = Expression.Call(SelectMethod.MakeGenericMethod(sourceElement, destinationElement), access,
-                    Expression.Lambda(construction, e));
+                    Expression.Lambda(ConstructElement(plan, member, e, destinationElement), e));
             }
 
             return Expression.Call(finish, elements);
+        }
+
+        /// <summary>One element built through its pair; a null Nullable source element gives null.</summary>
+        private Expression ConstructElement(TypeMapPlan plan, MemberPlan member, ParameterExpression element, Type destinationElement)
+        {
+            var pair = ElementMapPair(element.Type, destinationElement);
+            if (Nullable.GetUnderlyingType(element.Type) != pair.Source)
+                return ConvertIfNeeded(ConstructPair(plan, member, pair, element), destinationElement);
+
+            var value = Expression.Property(element, nameof(Nullable<int>.Value));
+            return Expression.Condition(
+                Expression.Property(element, nameof(Nullable<int>.HasValue)),
+                ConvertIfNeeded(ConstructPair(plan, member, pair, value), destinationElement),
+                Expression.Constant(null, destinationElement));
         }
 
         private Expression ConstructPair(TypeMapPlan plan, MemberPlan member, (Type Source, Type Destination) pair, Expression source)

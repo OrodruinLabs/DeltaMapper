@@ -33,13 +33,20 @@ internal static class TypeMapGraph
                 yield return new ChildMap(member.SourceValueType!, member.Type, IsMany: false);
                 break;
             case ConversionKind.Collection:
-                yield return new ChildMap(member.SourceElementType!, member.DestinationElementType!, IsMany: true);
+                yield return ManyMaps(member.SourceElementType!, member.DestinationElementType!);
                 break;
             case ConversionKind.Dictionary
                 when IsDictionaryMapping(member.SourceValueType!, member.Type, out var srcKey, out var srcVal, out var dstKey, out var dstVal):
                 yield return new ChildMap(srcKey!, dstKey!, IsMany: true);
-                yield return new ChildMap(srcVal!, dstVal!, IsMany: true);
+                yield return ManyMaps(srcVal!, dstVal!);
                 break;
         }
+    }
+
+    /// <summary>The map of an element or value a member calls for each item, as the runtime runs it.</summary>
+    private static ChildMap ManyMaps(Type source, Type destination)
+    {
+        var pair = ElementMapPair(source, destination);
+        return new ChildMap(pair.Source, pair.Destination, IsMany: true);
     }
 }

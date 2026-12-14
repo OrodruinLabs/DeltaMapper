@@ -12,6 +12,8 @@ public class GeneratedNullableElementTests
 
     private const string NestedElementValues = "string.Join(\",\", d.Items!.Select(i => string.Join(\"|\", i.Value)))";
 
+    private const string PointValues = "string.Join(\",\", d.Points.Select(p => p is null ? \"null\" : p.Value.X.ToString()))";
+
     /// <summary>A destination element with a nullable type argument, at any depth, compiles without CS8619.</summary>
     [Theory]
     [InlineData("List<Wrapper<string>>", "\"a\"", "List<WrapperDto<string?>>?", ElementValues, "a")]
@@ -58,22 +60,43 @@ public class GeneratedNullableElementTests
         AssertGeneratedMatchesRuntime(source, expected: "a");
     }
 
-    /// <summary>The generator skips and reports a Nullable struct destination element, and Map throws for it.</summary>
+    /// <summary>A Nullable struct destination element maps each element through the pair, as Map does.</summary>
     [Theory]
-    [InlineData("PtDto?[]")]
-    [InlineData("List<PtDto?>")]
-    public void NullableStructDestinationElement_SkipsAndReports_AndMapThrows(string dstType)
+    [InlineData("List<Pt>", "new() { new Pt { X = 1 }, new Pt { X = 2 } }", "PtDto?[]", "1,2")]
+    [InlineData("List<Pt>", "new() { new Pt { X = 1 }, new Pt { X = 2 } }", "List<PtDto?>", "1,2")]
+    [InlineData("List<Pt?>", "new() { new Pt { X = 1 }, null }", "PtDto?[]", "1,null")]
+    [InlineData("List<Pt?>", "new() { new Pt { X = 1 }, null }", "List<PtDto?>", "1,null")]
+    [InlineData("Pt[]", "new[] { new Pt { X = 3 } }", "IEnumerable<PtDto?>", "3")]
+    public void NullableStructDestinationElement_MapsEachElementAsMapDoes(
+        string srcType, string initializer, string dstType, string expected)
     {
         var source = Scaffold(
-            srcMembers: "public List<Pt> Points { get; set; } = new() { new Pt { X = 1 } };",
+            srcMembers: $"public {srcType} Points {{ get; set; }} = {initializer};",
+            dstMembers: $"public {dstType} Points {{ get; set; }} = default!;",
+            describe: PointValues);
+
+        var (_, output) = GeneratorTestHelper.RunGeneratorWithCompilation(source);
+
+        output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Should().BeEmpty();
+        GeneratorTestHelper.Dm001Messages(source).Should().BeEmpty();
+        AssertNoNullableWarningsInGeneratedCode(source);
+        AssertGeneratedMatchesRuntime(source, expected);
+    }
+
+    /// <summary>A struct element with no pair as declared stays skipped and reported as DM001.</summary>
+    [Theory]
+    [InlineData("List<Pt?>", "new() { new Pt { X = 1 } }", "List<PtDto>")]
+    [InlineData("List<Lone>", "new() { new Lone() }", "List<LoneDto?>")]
+    public void StructElementWithoutAPair_SkipsAndReports(string srcType, string initializer, string dstType)
+    {
+        var source = Scaffold(
+            srcMembers: $"public {srcType} Points {{ get; set; }} = {initializer};",
             dstMembers: $"public {dstType} Points {{ get; set; }} = default!;");
 
         var (_, output) = GeneratorTestHelper.RunGeneratorWithCompilation(source);
 
         output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Should().BeEmpty();
         GeneratorTestHelper.Dm001Messages(source).Should().ContainSingle(m => m.Contains("Points"));
-        GeneratorTestHelper.CompileAndLoad(source).Call<string>("MyApp.Probe", "RuntimeFailure")
-            .Should().StartWith("DeltaMapperException: No mapping registered");
     }
 
     private static void AssertGeneratedMatchesRuntime(string source, string expected)
@@ -115,6 +138,10 @@ public class GeneratedNullableElementTests
 
                 public struct PtDto { public int X { get; set; } }
 
+                public struct Lone { public int X { get; set; } }
+
+                public struct LoneDto { public int X { get; set; } }
+
                 public class Src
                 {
                     {{srcMembers}}
@@ -149,19 +176,6 @@ public class GeneratedNullableElementTests
                     public static string Generated() => Describe(P.MapSrcToDst(new Src()));
 
                     public static string Runtime() => Describe(MapAtRunTime());
-
-                    public static string RuntimeFailure()
-                    {
-                        try
-                        {
-                            MapAtRunTime();
-                            return "";
-                        }
-                        catch (Exception exception)
-                        {
-                            return $"{exception.GetType().Name}: {exception.Message}";
-                        }
-                    }
 
                     private static Dst MapAtRunTime()
                         => MapperConfiguration.Create(c => c.AddProfile<RuntimeProfile>()).CreateMapper().Map<Src, Dst>(new Src());

@@ -193,6 +193,10 @@ namespace DeltaMapper.SourceGen
             => WideningTargets.TryGetValue(source, out var targets)
                 && System.Array.IndexOf(targets, destination) >= 0;
 
+        /// <summary>The element pair to map; a Nullable destination element and its Nullable source unwrap.</summary>
+        public static (ITypeSymbol Source, ITypeSymbol Destination) ElementMapPair(ITypeSymbol source, ITypeSymbol destination)
+            => IsNullable(destination) ? (Unwrap(source), Unwrap(destination)) : (source, destination);
+
         /// <summary>The type inside <c>Nullable&lt;T&gt;</c>, or the type itself.</summary>
         public static ITypeSymbol Unwrap(ITypeSymbol type)
             => IsNullable(type) ? ((INamedTypeSymbol)type).TypeArguments[0] : type;

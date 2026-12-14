@@ -24,6 +24,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A collection whose destination element is a nullable struct (`List<Pt>` into `PtDto?[]` or `List<PtDto?>`) maps each element through the registered `Pt` to `PtDto` map in `Map`, `ProjectTo` and source-generated maps, and `Map` does the same for the values of a `Dictionary<string, PtDto?>`. A null element of a `Pt?` source gives null.
 - A generated map of a collection member whose destination element type has a nullable type argument (`WrapperDto<string?>` for the registered `WrapperDto<string>`) compiles without a nullability warning (CS8619) when the member is itself nullable.
 - The source generator maps a member whose `[NullSubstitute]` constant it cannot convert to the member's type (an integer on a `string` member, a string on an enum member, a number outside an enum's range, an array, a `typeof`) as it maps one without the attribute, instead of emitting code that does not compile or throwing.
 - A generated map gives null for a destination member whose nested source member is null, as `Map` does, also when a constructor or an initializer sets the member and when mapping onto an existing destination. A non-nullable struct member that is neither `init`-only nor `required` keeps its value.

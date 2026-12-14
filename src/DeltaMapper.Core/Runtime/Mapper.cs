@@ -102,7 +102,11 @@ public sealed class Mapper : IMapper
         foreach (var item in sourceList)
         {
             if (item is null)
-                throw new ArgumentNullException(nameof(source), "Source enumerable contains a null element.");
+            {
+                EnsureNullElementAllowed(typeof(TDestination), nameof(source));
+                result.Add(default!);
+                continue;
+            }
             result.Add((TDestination)_config.ExecuteElement(item, elementSource, ctx));
         }
         return result;
@@ -189,12 +193,23 @@ public sealed class Mapper : IMapper
         foreach (var item in (System.Collections.IEnumerable)source)
         {
             if (item is null)
-                throw new ArgumentNullException(nameof(source), "Source enumerable contains a null element.");
+            {
+                EnsureNullElementAllowed(dstElementType, nameof(source));
+                items.Add(null!);
+                continue;
+            }
             items.Add(_config.ExecuteElement(item, elementSource, ctx));
         }
 
         result = (TDestination)BuildCollection(dstType, dstElementType, items);
         return true;
+    }
+
+    /// <summary>A null source element stays null for a Nullable struct element; any other rejects it.</summary>
+    private static void EnsureNullElementAllowed(Type destinationElement, string sourceName)
+    {
+        if (Nullable.GetUnderlyingType(destinationElement) == null)
+            throw new ArgumentNullException(sourceName, "Source enumerable contains a null element.");
     }
 
     private static object BuildCollection(Type dstType, Type elementType, List<object> items)

@@ -114,12 +114,15 @@ namespace DeltaMapper.SourceGen
                 return new MemberCopy(NullSafeChain(srcProp, dstProp, chain, elementsDiffer));
             }
 
-            if (dstElement is INamedTypeSymbol dstNamed &&
-                srcElement is INamedTypeSymbol srcNamed &&
+            var (srcMapped, dstMapped) = ValueConversion.ElementMapPair(srcElement, dstElement);
+            if (dstMapped is INamedTypeSymbol dstNamed &&
+                srcMapped is INamedTypeSymbol srcNamed &&
                 HasPair(knownPairs, srcNamed, dstNamed))
             {
-                var mapper = BuildElementMapper(srcNamed, dstNamed, knownPairs);
-                var select = ambiguous ? "Select" + TypeArguments(srcNamed, dstNamed) : "Select";
+                var unwrapsSource = !SymbolEqualityComparer.Default.Equals(srcMapped, srcElement);
+                var castsToNullable = !SymbolEqualityComparer.Default.Equals(dstMapped, dstElement);
+                var mapper = BuildElementMapper(srcNamed, dstNamed, unwrapsSource, castsToNullable, knownPairs);
+                var select = ambiguous ? "Select" + TypeArguments(srcElement, dstElement) : "Select";
                 var chain = $".{select}({mapper}).{materialize}()";
                 var mappedElementsDiffer = dstNamed.NullableAnnotation == NullableAnnotation.Annotated
                     || HasNullableTypeArgument(dstNamed);
@@ -217,13 +220,17 @@ namespace DeltaMapper.SourceGen
         }
 
         /// <summary>The lambda that maps one collection element by its factory; a null element stays null.</summary>
+        /// <remarks>The pair is unwrapped from Nullable where the source or destination element was one.</remarks>
         private static string BuildElementMapper(
-            INamedTypeSymbol srcElement,
-            INamedTypeSymbol dstElement,
+            INamedTypeSymbol srcPair,
+            INamedTypeSymbol dstPair,
+            bool unwrapsSource,
+            bool castsToNullable,
             ProfilePairs knownPairs)
         {
-            var create = $"Create_{PairNames.For(srcElement, dstElement, knownPairs)}(x)";
-            return srcElement.IsReferenceType ? $"x => {NullOr("x", create)}" : $"x => {create}";
+            var create = $"Create_{PairNames.For(srcPair, dstPair, knownPairs)}({(unwrapsSource ? "x.Value" : "x")})";
+            var value = castsToNullable ? $"({dstPair.ToDisplayString()}?){create}" : create;
+            return srcPair.IsReferenceType || unwrapsSource ? $"x => {NullOr("x", value)}" : $"x => {value}";
         }
 
         internal static bool HasPair(
