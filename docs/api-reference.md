@@ -181,6 +181,8 @@ LambdaExpression GetProjection(Type sourceType, Type destinationType);
 
 The `ProjectTo` and `GetProjection` members are default interface members, so an `IMapper` implementation written against 1.2.0 still compiles; calling them on it throws `NotSupportedException`. `GetProjection` on the mapper returns the same cached expression as `MapperConfiguration.GetProjection`, so code that holds only an `IMapper` (a service from dependency injection, for example) can reach it.
 
+`Map<TDestination>(object source)` resolves the map by the source's runtime type, so a source held as an interface maps by its concrete type. `Map<TSource, TDestination>` resolves by the declared `TSource`; for an interface `TSource` it uses a `CreateMap` for that interface pair.
+
 The non-generic and semi-generic map-into-existing overloads both infer types at runtime from the concrete types of the provided instances:
 
 - `Map(object source, object destination)` — both source and destination types resolved at runtime; useful in generic or dynamic dispatch scenarios.
