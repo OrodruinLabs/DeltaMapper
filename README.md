@@ -20,17 +20,17 @@
 
 | Scenario | DeltaMapper (source-generated) | Mapperly | AutoMapper | Hand-written |
 |----------|-------------------------------:|---------:|-----------:|-------------:|
-| **Flat object** (5 props) | 9 ns direct · 24 ns via `IMapper` / 48 B | 8 ns / 48 B | 54 ns / 48 B | 7 ns / 48 B |
-| **Nested object** (2 levels) | 42 ns / 120 B | 40 ns / 120 B | 75 ns / 120 B | 34 ns / 120 B |
-| **Collection** (10 items) | 143 ns / 592 B | 113 ns / 520 B | 237 ns / 712 B | 136 ns / 592 B |
+| **Flat object** (5 props) | 9.7 ns direct · 15.3 ns via `IMapper` / 48 B | 9.8 ns / 48 B | 53.1 ns / 48 B | 9.2 ns / 48 B |
+| **Nested object** (2 levels) | 25.85 ns / 120 B | 21.25 ns / 120 B | 61.98 ns / 120 B | 21.25 ns / 120 B |
+| **Collection** (10 items) | 142.5 ns / 592 B | 134.3 ns / 520 B | 226.0 ns / 712 B | 160.0 ns / 592 B |
 
-> `[GenerateMap]` maps; nested and collection rows go through `IMapper`. Apple M1 Max, .NET 10. Full results, including the runtime `Profile` path, are in [BENCHMARKS.md](BENCHMARKS.md).
+> `[GenerateMap]` maps; nested and collection rows go through `IMapper`. AMD EPYC 9V74 on a GitHub-hosted runner, .NET 10. Full results, including the runtime `Profile` path, are in [BENCHMARKS.md](BENCHMARKS.md).
 
 ---
 
 ## Why DeltaMapper?
 
-- **Close to hand-written with the source generator** — a direct call to a generated map takes 8.6 ns against 7.0 ns hand-written on a 5-property object
+- **Close to hand-written with the source generator** — a direct call to a generated map takes 9.7 ns against 9.2 ns hand-written on a 5-property object
 - **`MappingDiff<T>`** — map _and_ get a structured change set in one call
 - **Source generator** — `[GenerateMap]` emits assignment code at build time, zero reflection; `[IgnoreMember]`, `[MapMember]`, and `[NullSubstitute]` attributes customize maps without runtime Profiles
 - **Full IMapper pipeline** — DI, middleware, hooks, EF Core proxy detection, OpenTelemetry tracing
@@ -237,11 +237,11 @@ DeltaMapper gives you three ways to call a map:
 
 | Scenario | DeltaMapper (source-generated) | Mapperly | AutoMapper | Hand-written |
 |----------|-------------------------------:|---------:|-----------:|-------------:|
-| **Flat object** (5 props) | 9 ns direct · 24 ns via `IMapper` / 48 B | 8 ns / 48 B | 54 ns / 48 B | 7 ns / 48 B |
-| **Nested object** (2 levels) | 42 ns / 120 B | 40 ns / 120 B | 75 ns / 120 B | 34 ns / 120 B |
-| **Collection** (10 items) | 143 ns / 592 B | 113 ns / 520 B | 237 ns / 712 B | 136 ns / 592 B |
+| **Flat object** (5 props) | 9.7 ns direct · 15.3 ns via `IMapper` / 48 B | 9.8 ns / 48 B | 53.1 ns / 48 B | 9.2 ns / 48 B |
+| **Nested object** (2 levels) | 25.85 ns / 120 B | 21.25 ns / 120 B | 61.98 ns / 120 B | 21.25 ns / 120 B |
+| **Collection** (10 items) | 142.5 ns / 592 B | 134.3 ns / 520 B | 226.0 ns / 712 B | 160.0 ns / 592 B |
 
-Per single mapping operation, .NET 10, Apple M1 Max.
+Per single mapping operation, .NET 10, AMD EPYC 9V74 on a GitHub-hosted runner.
 
 [Full benchmark results, including the runtime `Profile` path, and methodology](BENCHMARKS.md)
 
