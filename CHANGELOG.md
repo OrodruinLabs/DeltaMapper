@@ -13,6 +13,12 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The test suite runs on .NET 11; the packages are unchanged.
 
+## [1.3.4] — 2026-12-14
+
+### Fixed
+
+- `IMapper.Map` lengthens a mapper's route table only when a type pair's slot lies past its end; 1.3.3 doubled the table on every new type pair, so a mapper that maps many pairs could throw an `ArgumentException` or an `OutOfMemoryException`.
+
 ## [1.3.3] — 2026-12-14
 
 ### Security
@@ -552,7 +558,8 @@ Initial release.
 - On-demand benchmark workflow via `workflow_dispatch`
 - BenchmarkDotNet suite comparing against Mapperly, AutoMapper, and hand-written code
 
-[Unreleased]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.3...HEAD
+[Unreleased]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.4...HEAD
+[1.3.4]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.3...v1.3.4
 [1.3.3]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.0...v1.3.1

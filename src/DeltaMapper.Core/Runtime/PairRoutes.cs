@@ -31,7 +31,8 @@ internal sealed class PairRoutes(MapperConfiguration config, object slotOwner)
                 return published;
 
             var route = Resolve<TSource, TDestination>();
-            var grown = new PairRoute?[Math.Max(index + 1, routes.Length * GrowthFactor)];
+            var length = index < routes.Length ? routes.Length : Math.Max(index + 1, routes.Length * GrowthFactor);
+            var grown = new PairRoute?[length];
             routes.CopyTo(grown, 0);
             grown[index] = route;
             Volatile.Write(ref _routes, grown);
