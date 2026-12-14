@@ -5,6 +5,7 @@
 Diff-aware object mapping for .NET: map an update onto an object and get back what changed. MIT licensed.
 
 [![NuGet](https://img.shields.io/nuget/v/DeltaMapper?logo=nuget&label=NuGet&color=004880)](https://www.nuget.org/packages/DeltaMapper)
+[![Downloads](https://img.shields.io/nuget/dt/DeltaMapper?logo=nuget&label=downloads&color=004880)](https://www.nuget.org/packages/DeltaMapper)
 [![.NET 8 | 9 | 10 | 11](https://img.shields.io/badge/.NET-8%20%7C%209%20%7C%2010%20%7C%2011-512BD4?logo=dotnet&logoColor=white)](.github/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
