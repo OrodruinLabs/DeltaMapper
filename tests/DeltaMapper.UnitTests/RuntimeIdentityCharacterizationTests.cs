@@ -22,12 +22,21 @@ public class RuntimeIdentityCharacterizationTests
     private const string RuntimeMapName = "runtime";
     private const int AlternationRounds = 50;
     private const int ParallelCalls = 20_000;
+    private const int FirstCallRounds = 200;
     private const int AdjacentRepeatLength = 2;
     private const int FirstMiddleIndex = 3;
     private const int SecondMiddleIndex = 7;
 
+    private sealed class GrownRouteSource { public string Name { get; set; } = ""; }
+    private sealed class GrownRouteDto { public string Name { get; set; } = ""; }
     private sealed class LateRouteSource { public string Name { get; set; } = ""; }
     private sealed class LateRouteDto { public string Name { get; set; } = ""; }
+    private sealed class LowIndexSource { public string Name { get; set; } = ""; }
+    private sealed class LowIndexDto { public string Name { get; set; } = ""; }
+    private sealed class HighIndexSource { public string Name { get; set; } = ""; }
+    private sealed class HighIndexDto { public string Name { get; set; } = ""; }
+    private sealed class SlotSource<TMarker> { public string Name { get; set; } = ""; }
+    private sealed class SlotDto<TMarker> { public string Name { get; set; } = ""; }
 
     private sealed class MapperSlot
     {
@@ -532,6 +541,27 @@ public class RuntimeIdentityCharacterizationTests
     }
 
     [Fact]
+    public void Map_FactoryPair_LeavesTheMappersTokenInTheSlotForItsRepeatCall()
+    {
+        RegisterFactoryRoute();
+        FactorySlot<IdentityFactorySource, IdentityFactoryDto>.Route = null;
+        var first = MapperWithoutRuntimeMap();
+        var second = MapperWithoutRuntimeMap();
+        var source = new IdentityFactorySource { Name = ItemName };
+
+        NameFrom(first, source);
+        var firstOwner = FactorySlot<IdentityFactorySource, IdentityFactoryDto>.Route?.Owner;
+        NameFrom(second, source);
+        var secondOwner = FactorySlot<IdentityFactorySource, IdentityFactoryDto>.Route?.Owner;
+        NameFrom(first, source);
+        var ownerAfterFirstMapsAgain = FactorySlot<IdentityFactorySource, IdentityFactoryDto>.Route?.Owner;
+
+        firstOwner.Should().NotBeNull("the first call of a factory pair fills the slot");
+        secondOwner.Should().NotBeNull().And.NotBeSameAs(firstOwner, "a second mapper takes the slot over");
+        ownerAfterFirstMapsAgain.Should().BeSameAs(firstOwner, "a mapper's own route finds its token again");
+    }
+
+    [Fact]
     public void Map_MiddlewareMapperAlternatingWithAPlainMapperOnOnePair_EachKeepsItsOwnRoute()
     {
         RegisterFactoryRoute();
@@ -578,6 +608,81 @@ public class RuntimeIdentityCharacterizationTests
 
         mapper.Map<LateRouteSource, LateRouteDto>(source).Name.Should().Be(FactoryPrefix + ItemName);
     }
+
+    [Fact]
+    public void Map_PairFirstMetByAnotherMapperAfterThisOneStarted_MapsOnThisMapperToo()
+    {
+        var earlyMapper = MapperFor(p =>
+        {
+            AddItemMap(p);
+            p.Add<GrownRouteSource, GrownRouteDto>();
+        });
+        earlyMapper.Map<IdentityItem, IdentityItemDto>(new IdentityItem { Name = ItemName });
+        // The pair's index is first assigned here, past the early mapper's array, so its first call must grow it.
+        var laterMapper = MapperFor(p => p.Add<GrownRouteSource, GrownRouteDto>());
+        laterMapper.Map<GrownRouteSource, GrownRouteDto>(new GrownRouteSource { Name = OtherItemName });
+
+        var result = earlyMapper.Map<GrownRouteSource, GrownRouteDto>(new GrownRouteSource { Name = ItemName });
+
+        result.Name.Should().Be(ItemName);
+    }
+
+    [Fact]
+    public void Map_PairWhoseIndexIsInsideTheArrayButNotYetUsed_MapsOnThisMapper()
+    {
+        PairIndex<LowIndexSource, LowIndexDto>.Value.Should().BeLessThan(PairIndex<HighIndexSource, HighIndexDto>.Value);
+        var mapper = MapperFor(p =>
+        {
+            p.Add<LowIndexSource, LowIndexDto>();
+            p.Add<HighIndexSource, HighIndexDto>();
+        });
+        mapper.Map<HighIndexSource, HighIndexDto>(new HighIndexSource { Name = OtherItemName });
+
+        var result = mapper.Map<LowIndexSource, LowIndexDto>(new LowIndexSource { Name = ItemName });
+
+        result.Name.Should().Be(ItemName);
+    }
+
+    [Fact]
+    public void Map_DistinctPairsFirstCalledFromParallelThreadsOnOneMapper_EachGetsItsOwnResult()
+    {
+        var firstCalls = new Func<IMapper, bool>[]
+        {
+            FirstCallOf<int>(), FirstCallOf<long>(), FirstCallOf<byte>(), FirstCallOf<bool>(),
+            FirstCallOf<string>(), FirstCallOf<object>(), FirstCallOf<Uri>(), FirstCallOf<Version>(),
+        };
+        var wrongResults = new ConcurrentBag<int>();
+
+        for (var round = 0; round < FirstCallRounds; round++)
+        {
+            var mapper = MapperFor(AddSlotMaps);
+            Parallel.For(0, firstCalls.Length, new ParallelOptions { MaxDegreeOfParallelism = firstCalls.Length }, pair =>
+            {
+                if (!firstCalls[pair](mapper)) wrongResults.Add(pair);
+            });
+        }
+
+        wrongResults.Should().BeEmpty();
+    }
+
+    private static void AddSlotMaps(MapsProfile p)
+    {
+        p.Add<SlotSource<int>, SlotDto<int>>();
+        p.Add<SlotSource<long>, SlotDto<long>>();
+        p.Add<SlotSource<byte>, SlotDto<byte>>();
+        p.Add<SlotSource<bool>, SlotDto<bool>>();
+        p.Add<SlotSource<string>, SlotDto<string>>();
+        p.Add<SlotSource<object>, SlotDto<object>>();
+        p.Add<SlotSource<Uri>, SlotDto<Uri>>();
+        p.Add<SlotSource<Version>, SlotDto<Version>>();
+    }
+
+    private static Func<IMapper, bool> FirstCallOf<TMarker>()
+        => mapper =>
+        {
+            var result = mapper.Map<SlotSource<TMarker>, SlotDto<TMarker>>(new SlotSource<TMarker> { Name = ItemName });
+            return result.GetType() == typeof(SlotDto<TMarker>) && result.Name == ItemName;
+        };
 
     // ── Middleware and hooks ────────────────────────────────────────────────
 

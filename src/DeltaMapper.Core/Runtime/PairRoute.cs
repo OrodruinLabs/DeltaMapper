@@ -25,14 +25,18 @@ internal sealed class ConfigurationRoute<TSource, TDestination>(MapperConfigurat
 }
 
 /// <summary>Runs the pair's generated factory.</summary>
-/// <remarks>The slot holds only <see cref="Owner"/>, a token, so a dropped mapper stays collectable.</remarks>
+/// <remarks>Execute fills the pair's <c>FactorySlot</c>; it holds only the <see cref="Owner"/> token.</remarks>
 internal sealed class FactoryRoute<TSource, TDestination>(object owner, Func<TSource, TDestination> factory)
     : PairRoute<TSource, TDestination>
 {
     public object Owner { get; } = owner;
     public Func<TSource, TDestination> Factory { get; } = factory;
 
-    public override TDestination Execute(object source) => Factory((TSource)source);
+    public override TDestination Execute(object source)
+    {
+        FactorySlot<TSource, TDestination>.Route = this;
+        return Factory((TSource)source);
+    }
 }
 
 /// <summary>The factory route of the mapper that last mapped the pair, so its repeat call needs no lookup.</summary>

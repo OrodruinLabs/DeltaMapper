@@ -1,26 +1,42 @@
-using System.Collections.Concurrent;
-
 namespace DeltaMapper.Runtime;
 
 /// <summary>One mapper's routes for the pairs it maps, each resolved on the pair's first call.</summary>
-/// <remarks>A runtime map beats a generated factory; a mapper with middleware never calls these routes.</remarks>
+/// <remarks>A runtime map beats a generated factory; the array length follows the process-wide pair index.</remarks>
 internal sealed class PairRoutes(MapperConfiguration config, object slotOwner)
 {
-    private readonly ConcurrentDictionary<(Type, Type), PairRoute> _routes = new();
+    private const int GrowthFactor = 2;
+
+    private readonly object _growLock = new();
+    private PairRoute?[] _routes = [];
 
     public TDestination Execute<TSource, TDestination>(object source)
     {
-        var key = (typeof(TSource), typeof(TDestination));
-        if (!_routes.TryGetValue(key, out var route))
-        {
-            route = Resolve<TSource, TDestination>();
-            _routes[key] = route;
-        }
+        var routes = Volatile.Read(ref _routes);
+        var index = PairIndex<TSource, TDestination>.Value;
+        var route = (uint)index < (uint)routes.Length ? routes[index] : null;
+        route ??= Publish<TSource, TDestination>();
 
-        if (route is FactoryRoute<TSource, TDestination> factoryRoute)
-            FactorySlot<TSource, TDestination>.Route = factoryRoute;
-
+        // A checked cast: an unchecked one gained no measured time, and a mismatched slot now throws.
         return ((PairRoute<TSource, TDestination>)route).Execute(source);
+    }
+
+    private PairRoute Publish<TSource, TDestination>()
+    {
+        // Only this method writes a slot, at its own pair's index, and a published array is never written again.
+        var index = PairIndex<TSource, TDestination>.Value;
+        lock (_growLock)
+        {
+            var routes = _routes;
+            if ((uint)index < (uint)routes.Length && routes[index] is { } published)
+                return published;
+
+            var route = Resolve<TSource, TDestination>();
+            var grown = new PairRoute?[Math.Max(index + 1, routes.Length * GrowthFactor)];
+            routes.CopyTo(grown, 0);
+            grown[index] = route;
+            Volatile.Write(ref _routes, grown);
+            return route;
+        }
     }
 
     private PairRoute<TSource, TDestination> Resolve<TSource, TDestination>()
