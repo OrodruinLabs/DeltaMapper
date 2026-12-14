@@ -70,7 +70,7 @@ internal sealed class IdentityAnalysis
     internal bool RepeatsOnlyInItsList(Type destinationType) => _repeatOnlyInTheirList.Contains(destinationType);
 
     /// <summary>True when a chain of member maps leads from the destination type back to itself.</summary>
-    /// <remarks>A pair with no plan is a leaf: generated maps, ConstructUsing, hooks, MapFrom get no context.</remarks>
+    /// <remarks>A pair with no plan is a leaf: the code behind it gets no context.</remarks>
     internal bool CanReachItself(Type destinationType) => _onCycles.Contains(destinationType);
 
     private static IEnumerable<Call> CallsOf(TypeMapPlan plan, InlinableChildren children)

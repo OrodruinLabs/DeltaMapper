@@ -238,6 +238,22 @@ public class IdentityAnalysisTests
             p.Add<MarkedList, MarkedListDto>();
         }).Should().Be(IdentityRegistration.WhenTrackingAll);
 
+    // ── The identity a plan's map needs ─────────────────────────────────────
+
+    [Fact]
+    public void IdentityOf_ConstructorTypeOnACycle_GuardsConstruction()
+    {
+        var plans = PlansFor.Maps(p =>
+        {
+            p.Add<RingRecord, RingRecordDto>();
+            p.Add<RingBack, RingBackDto>();
+        });
+
+        var identity = AnalysisOf(plans, canCallChildrenDirectly: true).IdentityOf(plans[(typeof(RingRecord), typeof(RingRecordDto))]);
+
+        identity.GuardsConstruction.Should().BeTrue("a constructor reads its arguments before the destination exists, so a cycle must be marked");
+    }
+
     // ── Destination types that can reach themselves ─────────────────────────
 
     [Theory]
