@@ -23,6 +23,7 @@ public class NullSubstituteConversionTests
     public class PlainColorSource { public Color Tint { get; set; } }
     public class SmallColorSource { public SmallColor Tint { get; set; } }
     public class HueDest { public Hue Tint { get; set; } }
+    public class HueNullableDest { public Hue? Tint { get; set; } }
     public class ShadeDest { public Shade? Tint { get; set; } }
     public class ShadeValueDest { public Shade Tint { get; set; } }
 
@@ -163,6 +164,21 @@ public class NullSubstituteConversionTests
             p.Pair<PlainColorSource, HueDest>().ForMember(d => d.Tint, o => o.NullSubstitute(Hue.Crimson)));
 
         mapper.Map<PlainColorSource, HueDest>(new PlainColorSource { Tint = Color.Green }).Tint.Should().Be(Hue.Lime);
+    }
+
+    [Fact]
+    public void An_enum_with_other_names_into_a_nullable_enum_fails_as_the_plain_member_does()
+    {
+        var plain = MapperFor(p => p.Pair<PlainColorSource, HueNullableDest>());
+        var substituted = MapperFor(p => p.Pair<PlainColorSource, HueNullableDest>()
+            .ForMember(d => d.Tint, o => o.NullSubstitute(Hue.Crimson)));
+        var source = new PlainColorSource { Tint = Color.Green };
+
+        var plainFailure = Record.Exception(() => plain.Map<PlainColorSource, HueNullableDest>(source));
+        var substitutedFailure = Record.Exception(() => substituted.Map<PlainColorSource, HueNullableDest>(source));
+
+        plainFailure.Should().BeOfType<DeltaMapperException>();
+        substitutedFailure.Should().BeOfType<DeltaMapperException>();
     }
 
     [Fact]
