@@ -8,7 +8,7 @@ namespace DeltaMapper.Diff;
 /// <summary>Compares before and after property snapshots, recursing into complex values by dot-notation key.</summary>
 internal static class DiffEngine
 {
-    /// <summary>Types compared by value: primitives, string, decimal, date types, Guid, enums and nullables.</summary>
+    /// <summary>Value-compared types: primitives, string, decimal, Int128, UInt128, Half, dates, Guid, enums.</summary>
     internal static bool IsSimpleType(Type type)
     {
         var t = Nullable.GetUnderlyingType(type) ?? type;
@@ -16,6 +16,9 @@ internal static class DiffEngine
             || t.IsEnum
             || t == typeof(string)
             || t == typeof(decimal)
+            || t == typeof(Int128)
+            || t == typeof(UInt128)
+            || t == typeof(Half)
             || t == typeof(DateTime)
             || t == typeof(DateTimeOffset)
             || t == typeof(Guid);
