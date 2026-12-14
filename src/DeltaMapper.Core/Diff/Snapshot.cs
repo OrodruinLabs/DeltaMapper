@@ -14,6 +14,9 @@ internal readonly struct Snapshot(SnapshotLayout layout, object?[] values)
     /// <summary>Gets the name of the property at the position.</summary>
     internal string NameAt(int position) => layout.NameAt(position);
 
+    /// <summary>Tells whether the declared type of the property at the position settles its comparison.</summary>
+    internal DeclaredSimplicity SimplicityAt(int position) => layout.SimplicityAt(position);
+
     /// <summary>Gets the value of the property at the position.</summary>
     internal object? ValueAt(int position) => values[position];
 

@@ -7,8 +7,8 @@ namespace DeltaMapper.UnitTests;
 
 public class PatchAllocationTests
 {
-    // Measured at 440 B for the Order patch on net8.0, net9.0 and net10.0; a tracking context would add about 288 B.
-    private const long MeasuredOrderPatchBytes = 440;
+    // Measured at 304 B for the Order patch on net8.0, net9.0 and net10.0; a tracking context would add about 288 B.
+    private const long MeasuredOrderPatchBytes = 304;
     private const long AllocationAllowanceBytes = 16;
     private const long OrderPatchBytesBound = MeasuredOrderPatchBytes + AllocationAllowanceBytes;
 

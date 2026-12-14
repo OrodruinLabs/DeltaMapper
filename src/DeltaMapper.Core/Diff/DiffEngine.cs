@@ -39,8 +39,7 @@ internal static class DiffEngine
     /// <remarks>Properties that are null in both are skipped; complex values are compared recursively.</remarks>
     internal static List<PropertyChange> Compare(Snapshot before, Snapshot after, object beforeRoot, object afterRoot)
     {
-        var run = new DiffRun();
-        run.Enter(beforeRoot, afterRoot, CollectionKind.Properties);
+        var run = new DiffRun(beforeRoot, afterRoot);
         CompareMembers(before, after, string.Empty, run);
         return run.Changes;
     }
@@ -54,7 +53,8 @@ internal static class DiffEngine
         {
             var name = before.NameAt(position);
             var afterValue = sameLayout ? after.ValueAt(position) : after.ValueOf(name);
-            CompareValue(prefix + name, before.ValueAt(position), afterValue, run);
+            var declared = sameLayout ? before.SimplicityAt(position) : DeclaredSimplicity.Undecided;
+            CompareValue(prefix + name, before.ValueAt(position), afterValue, run, declared);
         }
     }
 
@@ -63,7 +63,13 @@ internal static class DiffEngine
     /// <param name="before">The value before the patch.</param>
     /// <param name="after">The value after the patch.</param>
     /// <param name="run">The changes found so far and the object pairs being compared above this value.</param>
-    private static void CompareValue(string path, object? before, object? after, DiffRun run)
+    /// <param name="declared">What the declared type says; undecided for a collection entry.</param>
+    private static void CompareValue(
+        string path,
+        object? before,
+        object? after,
+        DiffRun run,
+        DeclaredSimplicity declared = DeclaredSimplicity.Undecided)
     {
         if (before is null && after is null)
             return;
@@ -77,7 +83,7 @@ internal static class DiffEngine
         if (ReferenceEquals(before, after))
             return;
 
-        if (IsSimpleType(before.GetType()))
+        if (IsSimpleValue(before, declared))
         {
             if (!Equals(before, after))
                 run.Changes.Add(new PropertyChange(path, before, after, ChangeKind.Modified));
@@ -97,6 +103,14 @@ internal static class DiffEngine
         CompareComplexValue(path, before, after, kind, run);
         run.Leave();
     }
+
+    /// <summary>Tells whether the value is compared by <c>Equals</c>, asking its runtime type only if needed.</summary>
+    private static bool IsSimpleValue(object value, DeclaredSimplicity declared) => declared switch
+    {
+        DeclaredSimplicity.Simple => true,
+        DeclaredSimplicity.Complex => false,
+        _ => IsSimpleType(value.GetType()),
+    };
 
     /// <summary>Compares a non-null, non-simple pair of one kind in the way of that kind.</summary>
     private static void CompareComplexValue(string path, object before, object after, CollectionKind kind, DiffRun run)
@@ -248,27 +262,36 @@ internal static class DiffEngine
         => string.Create(CultureInfo.InvariantCulture, $"{path}[{entry}]");
 
     /// <summary>The changes of one comparison and the object pairs being compared above the current value.</summary>
-    private sealed class DiffRun
+    /// <param name="rootBefore">The root before the patch; the root pair is on the path from the start.</param>
+    /// <param name="rootAfter">The root after the patch; the root pair is compared by its properties.</param>
+    private sealed class DiffRun(object rootBefore, object rootAfter)
     {
-        private readonly List<ObjectPair> _path = new();
+        private List<ObjectPair>? _nested;
 
         /// <summary>Gets the changes found so far.</summary>
         internal List<PropertyChange> Changes { get; } = new();
+
+        private List<ObjectPair> Nested => _nested ??= new();
 
         /// <summary>Adds the pair to the path, unless it is already being compared the same way above.</summary>
         /// <returns>True when the pair was added; false when it is already on the path.</returns>
         internal bool Enter(object before, object after, CollectionKind kind)
         {
             var pair = new ObjectPair(before, after, kind);
-            if (_path.Contains(pair))
+            if (IsRoot(before, after, kind) || (_nested?.Contains(pair) ?? false))
                 return false;
 
-            _path.Add(pair);
+            Nested.Add(pair);
             return true;
         }
 
         /// <summary>Removes the innermost pair from the path.</summary>
-        internal void Leave() => _path.RemoveAt(_path.Count - 1);
+        internal void Leave() => Nested.RemoveAt(Nested.Count - 1);
+
+        private bool IsRoot(object before, object after, CollectionKind kind)
+            => kind == CollectionKind.Properties
+                && ReferenceEquals(before, rootBefore)
+                && ReferenceEquals(after, rootAfter);
     }
 
     /// <summary>Two values compared as a pair; equal for the same instances compared the same way.</summary>
