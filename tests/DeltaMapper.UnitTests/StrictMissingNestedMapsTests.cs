@@ -48,6 +48,9 @@ public class StrictMissingNestedMapsTests : IDisposable
     public class Numbers { public List<int> Items { get; set; } = []; }
     public class LongNumbers { public List<long> Items { get; set; } = []; }
 
+    public class Moments { public List<DateTime> Items { get; set; } = []; }
+    public class OffsetMoments { public List<DateTimeOffset> Items { get; set; } = []; }
+
     public class Boxed<T> { public T? Item { get; set; } }
     public class Crate { public Boxed<Line> Contents { get; set; } = new(); }
     public class CrateDto { public Boxed<LineDto> Contents { get; set; } = new(); }
@@ -311,6 +314,18 @@ public class StrictMissingNestedMapsTests : IDisposable
 
         var message = act.Should().Throw<DeltaMapperException>().Which.Message;
         message.Should().Contain("'Int32' to 'Int64'").And.Contain("no map or element conversion")
+            .And.NotContain("CreateMap");
+    }
+
+    [Fact]
+    public void MissingNestedMaps_ElementsOfDifferentStructs_SaysSoWithoutSuggestingACreateMap()
+    {
+        var config = TestMappers.ConfigurationFor(maps => maps.Add<Moments, OffsetMoments>());
+
+        var act = () => AssertRule(config);
+
+        var message = act.Should().Throw<DeltaMapperException>().Which.Message;
+        message.Should().Contain("'DateTime' to 'DateTimeOffset'").And.Contain("no map or element conversion")
             .And.NotContain("CreateMap");
     }
 

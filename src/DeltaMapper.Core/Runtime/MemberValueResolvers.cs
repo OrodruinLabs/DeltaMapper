@@ -142,7 +142,7 @@ internal static class MemberValueResolvers
     }
 
     /// <summary>The substitute as the member holds it: an enum by number, a widening number widened.</summary>
-    private static object? SubstituteAsMember(MemberPlan member, object? configured)
+    internal static object? SubstituteAsMember(MemberPlan member, object? configured)
         => configured switch
         {
             null => null,

@@ -6,11 +6,16 @@ namespace DeltaMapper.Configuration;
 internal static class StrictValidator
 {
     /// <summary>Every rule with its flag, in the order its errors are reported.</summary>
-    private static readonly (ValidationRules Rule, Action<StrictInput, MapperConfiguration, List<string>> Check)[] Rules =
+    private static readonly (ValidationRules Rule, StrictRule Check)[] Rules =
     [
-        (ValidationRules.DuplicateMaps, (input, _, errors) => RegistrationRules.DuplicateMaps(input, errors)),
+        (ValidationRules.NullableToNonNullable, ValueRules.NullableToNonNullable),
+        (ValidationRules.IncompatibleMemberTypes, ValueRules.IncompatibleMemberTypes),
+        (ValidationRules.IgnoredConstructorParameter, ValueRules.IgnoredConstructorParameter),
+        (ValidationRules.DuplicateMaps, RegistrationRules.DuplicateMaps),
+        (ValidationRules.EnumMembersMissing, ValueRules.EnumMembersMissing),
         (ValidationRules.MissingNestedMaps, RegistrationRules.MissingNestedMaps),
-        (ValidationRules.DuplicateMemberConfiguration, (input, _, errors) => RegistrationRules.DuplicateMemberConfiguration(input, errors)),
+        (ValidationRules.DuplicateMemberConfiguration, RegistrationRules.DuplicateMemberConfiguration),
+        (ValidationRules.NullSubstituteType, ValueRules.NullSubstituteType),
     ];
 
     /// <summary>Returns one line per error of the enabled rules; empty when none is enabled or all pass.</summary>

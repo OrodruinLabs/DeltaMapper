@@ -6,7 +6,7 @@ namespace DeltaMapper.Configuration.Strict;
 internal static class RegistrationRules
 {
     /// <summary>A pair registered more than once: only the last registration is used.</summary>
-    internal static void DuplicateMaps(StrictInput input, List<string> errors)
+    internal static void DuplicateMaps(StrictInput input, MapperConfiguration _, List<string> errors)
     {
         foreach (var duplicate in input.DuplicateRegistrations)
             errors.Add($"Map from '{TypeDisplay.Name(duplicate.SourceType)}' to '{TypeDisplay.Name(duplicate.DestinationType)}' " +
@@ -23,13 +23,12 @@ internal static class RegistrationRules
     }
 
     /// <summary>A member configured by more than one ForMember call: only the first is used.</summary>
-    internal static void DuplicateMemberConfiguration(StrictInput input, List<string> errors)
+    internal static void DuplicateMemberConfiguration(StrictInput input, MapperConfiguration _, List<string> errors)
     {
         foreach (var plan in input.Plans)
         {
             foreach (var group in plan.Configuration.RepeatedMemberConfigurations())
-                errors.Add($"Member '{group.Key}' on destination type '{TypeDisplay.Name(plan.DestinationType)}' " +
-                           $"(source: '{TypeDisplay.Name(plan.SourceType)}') is configured by {group.Count()} ForMember calls; " +
+                errors.Add($"{StrictMessage.Member(plan, group.Key)} is configured by {group.Count()} ForMember calls; " +
                            "only the first is used. Remove the others, or combine them into one ForMember call.");
         }
     }
@@ -37,13 +36,14 @@ internal static class RegistrationRules
     private static string MissingMapMessage(TypeMapPlan plan, MemberPlan member, Type source, Type destination)
     {
         var pair = $"'{TypeDisplay.Name(source)}' to '{TypeDisplay.Name(destination)}'";
-        var where = $"Member '{member.Name}' on destination type '{TypeDisplay.Name(plan.DestinationType)}' " +
-                    $"(source: '{TypeDisplay.Name(plan.SourceType)}') maps {pair}, ";
-        return TypeInspection.IsTraversableType(source) && TypeInspection.IsTraversableType(destination)
+        var where = $"{StrictMessage.Member(plan, member.Name)} maps {pair}, ";
+        return CanBeMappedByCreateMap(source) && CanBeMappedByCreateMap(destination)
             ? $"{where}but no map for that pair is registered or generated, so Map throws. " +
               $"Add CreateMap<{TypeDisplay.Name(source)}, {TypeDisplay.Name(destination)}>()."
             : $"{where}but there is no map or element conversion for that pair, so Map throws.";
     }
+
+    private static bool CanBeMappedByCreateMap(Type type) => type.IsClass || type.IsInterface;
 
     /// <summary>Each profile type once, in order of first registration, with its count when above one.</summary>
     private static string ProfileList(IReadOnlyList<Type> profileTypes)

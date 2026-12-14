@@ -104,6 +104,10 @@ internal sealed class MemberPlan
 
     public bool IsConstructorParameter => Parameter != null;
 
+    /// <summary>True when a name match, not a MapFrom, Ignore or NullSubstitute, feeds the member.</summary>
+    public bool IsFedByNameMatch
+        => Kind is MemberMapKind.SourceMember or MemberMapKind.Flattened or MemberMapKind.IncludedMember;
+
     /// <summary>True when any ForMember, a same-named property or a convertible source feeds the member.</summary>
     public bool IsResolved
         => Configuration != null
