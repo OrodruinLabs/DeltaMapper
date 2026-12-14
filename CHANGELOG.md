@@ -16,6 +16,9 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A self-referencing `List<T>` or `T[]` member, such as a tree of nodes, maps through the same compiled typed loop as other collections. The recursive benchmark's runtime path allocates 10.43 KB against AutoMapper's 10.53 KB in the same run.
 - `IMapper.Map<TSource, TDestination>` on a pair served by generated code resolves the pair through a per-pair static slot instead of a dictionary lookup; a dropped mapper and its configuration stay collectable.
 - `Patch` allocates less: it reads each destination property through a getter compiled once per type and keeps the values in an array; its entries and the exceptions its getters throw are unchanged.
+- `IMapper.Map<TSource, TDestination>` on a pair mapped by a runtime profile finds its compiled map through a per-mapper array indexed by a per-pair number instead of a dictionary lookup; a dropped mapper stays collectable.
+- A member declared as an interface remembers the map it chose for each instance type, for as long as the registered generated maps are unchanged; registering or clearing a generated map takes effect on the next call, and middleware still sees the map.
+- `Map` and `Patch` onto an existing destination run a map that keeps no state on the shared read-only context, so they allocate less; a map that keeps state, and any call with middleware, run as before. The patch benchmark's runtime path allocates 816 B.
 
 ## [1.3.2] — 2026-12-14
 

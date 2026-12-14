@@ -20,17 +20,17 @@
 
 | Scenario | DeltaMapper (source-generated) | Mapperly | AutoMapper | Hand-written |
 |----------|-------------------------------:|---------:|-----------:|-------------:|
-| **Flat object** (5 props) | 9.7 ns direct · 15.3 ns via `IMapper` / 48 B | 9.8 ns / 48 B | 53.1 ns / 48 B | 9.2 ns / 48 B |
-| **Nested object** (2 levels) | 25.85 ns / 120 B | 21.25 ns / 120 B | 61.98 ns / 120 B | 21.25 ns / 120 B |
-| **Collection** (10 items) | 142.5 ns / 592 B | 134.3 ns / 520 B | 226.0 ns / 712 B | 160.0 ns / 592 B |
+| **Flat object** (5 props) | 5.9 ns direct · 9.3 ns via `IMapper` / 48 B | 5.8 ns / 48 B | 29.2 ns / 48 B | 5.9 ns / 48 B |
+| **Nested object** (2 levels) | 31.33 ns / 120 B | 27.36 ns / 120 B | 56.37 ns / 120 B | 26.15 ns / 120 B |
+| **Collection** (10 items) | 163.4 ns / 592 B | 138.9 ns / 520 B | 292.8 ns / 712 B | 173.6 ns / 592 B |
 
-> `[GenerateMap]` maps; nested and collection rows go through `IMapper`. AMD EPYC 9V74 on a GitHub-hosted runner, .NET 10. Full results, including the runtime `Profile` path, are in [BENCHMARKS.md](BENCHMARKS.md).
+> `[GenerateMap]` maps; nested and collection rows go through `IMapper`. Each row one run on a GitHub-hosted runner, so compare columns within a row. Full results, including the runtime `Profile` path, are in [BENCHMARKS.md](BENCHMARKS.md).
 
 ---
 
 ## Why DeltaMapper?
 
-- **Close to hand-written with the source generator** — a direct call to a generated map takes 9.7 ns against 9.2 ns hand-written on a 5-property object
+- **Close to hand-written with the source generator** — a direct call to a generated map takes 5.9 ns, and hand-written code 5.9 ns in the same run, on a 5-property object
 - **`MappingDiff<T>`** — map _and_ get a structured change set in one call
 - **Source generator** — `[GenerateMap]` emits assignment code at build time, zero reflection; `[IgnoreMember]`, `[MapMember]`, and `[NullSubstitute]` attributes customize maps without runtime Profiles
 - **Full IMapper pipeline** — DI, middleware, hooks, EF Core proxy detection, OpenTelemetry tracing
@@ -237,11 +237,11 @@ DeltaMapper gives you three ways to call a map:
 
 | Scenario | DeltaMapper (source-generated) | Mapperly | AutoMapper | Hand-written |
 |----------|-------------------------------:|---------:|-----------:|-------------:|
-| **Flat object** (5 props) | 9.7 ns direct · 15.3 ns via `IMapper` / 48 B | 9.8 ns / 48 B | 53.1 ns / 48 B | 9.2 ns / 48 B |
-| **Nested object** (2 levels) | 25.85 ns / 120 B | 21.25 ns / 120 B | 61.98 ns / 120 B | 21.25 ns / 120 B |
-| **Collection** (10 items) | 142.5 ns / 592 B | 134.3 ns / 520 B | 226.0 ns / 712 B | 160.0 ns / 592 B |
+| **Flat object** (5 props) | 5.9 ns direct · 9.3 ns via `IMapper` / 48 B | 5.8 ns / 48 B | 29.2 ns / 48 B | 5.9 ns / 48 B |
+| **Nested object** (2 levels) | 31.33 ns / 120 B | 27.36 ns / 120 B | 56.37 ns / 120 B | 26.15 ns / 120 B |
+| **Collection** (10 items) | 163.4 ns / 592 B | 138.9 ns / 520 B | 292.8 ns / 712 B | 173.6 ns / 592 B |
 
-Per single mapping operation, .NET 10, AMD EPYC 9V74 on a GitHub-hosted runner.
+Per single mapping operation, .NET 10, each row one run on a GitHub-hosted runner, so compare columns within a row.
 
 [Full benchmark results, including the runtime `Profile` path, and methodology](BENCHMARKS.md)
 
