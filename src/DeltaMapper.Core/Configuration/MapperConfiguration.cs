@@ -83,12 +83,30 @@ public sealed class MapperConfiguration
         object source, Type srcType, Type dstType, MapperContext ctx, object? existingDest)
         => _pipeline.Execute(source, dstType, ctx, () => ExecuteCore(source, srcType, dstType, ctx, existingDest));
 
+    /// <summary>Maps onto an existing destination with one registry lookup, on the shared context if it may.</summary>
+    internal object ExecuteOntoExisting(object source, Type srcType, Type dstType, object destination)
+    {
+        if (_hasMiddleware)
+            return ExecuteThroughPipeline(source, srcType, dstType, MapperContext.TrackingAll(this), destination);
+
+        if (_registry.TryGetValue((srcType, dstType), out var compiledMap))
+            return compiledMap.Execute(source, destination, MapperContext.ForExistingDestination(this, compiledMap));
+
+        return ExecuteWithoutCompiledMap(source, srcType, dstType, MapperContext.TrackingAll(this), destination);
+    }
+
     private object ExecuteCore(object source, Type srcType, Type dstType, MapperContext ctx, object? existingDest)
     {
         // Compiled maps take precedence over source-generated delegates, so BeforeMap and AfterMap apply.
         if (_registry.TryGetValue((srcType, dstType), out var compiledMap))
             return ctx.MapOrReuse(source, dstType, existingDest, compiledMap);
 
+        return ExecuteWithoutCompiledMap(source, srcType, dstType, ctx, existingDest);
+    }
+
+    private object ExecuteWithoutCompiledMap(
+        object source, Type srcType, Type dstType, MapperContext ctx, object? existingDest)
+    {
         if (ctx.TryGetMapped(source, dstType, out var cached))
             return cached;
 

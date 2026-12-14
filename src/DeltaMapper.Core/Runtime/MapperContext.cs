@@ -22,7 +22,20 @@ public sealed class MapperContext
 
     /// <summary>The context for one root map: the shared one when <paramref name="map"/> keeps no state.</summary>
     internal static MapperContext ForCompiledMap(MapperConfiguration config, CompiledMap map)
-        => map.UsesContextState ? ForSingleRoot(config) : config.ReadOnlyContext;
+        => SharedUnlessStateful(config, map, ForSingleRoot);
+
+    /// <summary>A context that records every map, for many roots or an existing destination.</summary>
+    internal static MapperContext TrackingAll(MapperConfiguration config) => new(config) { TracksAll = true };
+
+    /// <summary>The context for a map onto an existing destination: the shared one for a stateless map.</summary>
+    /// <remarks>A stateful map keeps recording every map, as mapping onto an existing destination always has.</remarks>
+    internal static MapperContext ForExistingDestination(MapperConfiguration config, CompiledMap map)
+        => SharedUnlessStateful(config, map, TrackingAll);
+
+    /// <summary>The shared context for a stateless map, else a fresh one; valid only with no middleware.</summary>
+    private static MapperContext SharedUnlessStateful(
+        MapperConfiguration config, CompiledMap map, Func<MapperConfiguration, MapperContext> fresh)
+        => map.UsesContextState ? fresh(config) : config.ReadOnlyContext;
 
     /// <summary>True for the shared context, which never records a map or marks a construction.</summary>
     private bool IsReadOnly { get; init; }

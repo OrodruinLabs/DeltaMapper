@@ -22,19 +22,25 @@ public class ExecuteAllocationTests
             "a no-middleware Execute must not allocate a closure for the pipeline call");
     }
 
-    [Fact]
-    public void Map_ToExistingDestinationWithoutMiddleware_AllocatesNoMoreThanItsContext()
+    public static TheoryData<string, MapOntoExisting<FlatSource, FlatDestination>> Overloads => new()
     {
-        var config = MapperConfiguration.Create(cfg => cfg.AddProfile<FlatProfile>());
-        var mapper = config.CreateMapper();
+        { "Map<TSource, TDestination>(source, destination)", (m, s, d) => m.Map<FlatSource, FlatDestination>(s, d) },
+        { "Map<TDestination>(object, destination)", (m, s, d) => m.Map<FlatDestination>((object)s, d) },
+        { "Map(object, object)", (m, s, d) => (FlatDestination)m.Map((object)s, (object)d) },
+    };
+
+    [Theory]
+    [MemberData(nameof(Overloads))]
+    public void Map_ToExistingDestinationWithoutMiddleware_AllocatesNothing(
+        string overload, MapOntoExisting<FlatSource, FlatDestination> map)
+    {
+        var mapper = MapperConfiguration.Create(cfg => cfg.AddProfile<FlatProfile>()).CreateMapper();
         var source = new FlatSource { First = "a", Second = "b" };
         var destination = new FlatDestination();
 
-        var mapped = AllocationMeter.BytesPerCall(() => mapper.Map(source, destination));
-        var context = AllocationMeter.BytesPerCall(() => ContextWithOneRegistration(config, source));
+        var bytes = AllocationMeter.BytesPerCall(() => map(mapper, source, destination));
 
-        mapped.Should().BeLessThanOrEqualTo(context,
-            "a no-middleware Execute must not allocate a closure for the pipeline call");
+        bytes.Should().Be(0, $"a pair that keeps no state runs on the shared read-only context, no closure and no pipeline: {overload}");
     }
 
     private static MapperContext ContextWithOneRegistration(MapperConfiguration config, FlatSource source)
@@ -44,13 +50,13 @@ public class ExecuteAllocationTests
         return ctx;
     }
 
-    private sealed class FlatSource
+    public sealed class FlatSource
     {
         public string First { get; set; } = "";
         public string Second { get; set; } = "";
     }
 
-    private sealed class FlatDestination
+    public sealed class FlatDestination
     {
         public string First { get; set; } = "";
         public string Second { get; set; } = "";

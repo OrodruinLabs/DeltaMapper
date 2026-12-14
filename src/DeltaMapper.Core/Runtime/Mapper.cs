@@ -70,14 +70,14 @@ public sealed class Mapper : IMapper
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
-        return (TDestination)_config.Execute(source, typeof(TSource), typeof(TDestination), TrackingAllContext(), destination);
+        return (TDestination)_config.ExecuteOntoExisting(source, typeof(TSource), typeof(TDestination), destination);
     }
 
     /// <inheritdoc />
     public List<TDestination> Map<TSource, TDestination>(IEnumerable<TSource> source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var ctx = TrackingAllContext();
+        var ctx = MapperContext.TrackingAll(_config);
         var sourceList = source as ICollection<TSource> ?? source.ToList();
         var elementSource = _config.SelectMapSource(typeof(TSource), typeof(TDestination));
         var result = new List<TDestination>(sourceList.Count);
@@ -114,7 +114,7 @@ public sealed class Mapper : IMapper
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
-        return _config.Execute(source, source.GetType(), destination.GetType(), TrackingAllContext(), destination);
+        return _config.ExecuteOntoExisting(source, source.GetType(), destination.GetType(), destination);
     }
 
     /// <inheritdoc />
@@ -122,7 +122,7 @@ public sealed class Mapper : IMapper
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
-        return (TDestination)_config.Execute(source, source.GetType(), typeof(TDestination), TrackingAllContext(), destination);
+        return (TDestination)_config.ExecuteOntoExisting(source, source.GetType(), typeof(TDestination), destination);
     }
 
     /// <inheritdoc />
@@ -145,9 +145,6 @@ public sealed class Mapper : IMapper
         return new MappingDiff<TDestination> { Result = result, Changes = changes };
     }
 
-    /// <summary>A context that records every map, for many roots or an existing destination.</summary>
-    private MapperContext TrackingAllContext() => new(_config) { TracksAll = true };
-
     private bool TryMapCollection<TDestination>(object source, out TDestination result)
     {
         result = default!;
@@ -162,7 +159,7 @@ public sealed class Mapper : IMapper
         if (!_config.CanMapElements(srcElementType, dstElementType))
             return false;
 
-        var ctx = TrackingAllContext();
+        var ctx = MapperContext.TrackingAll(_config);
         var elementSource = _config.SelectMapSource(srcElementType, dstElementType);
         var items = new List<object>();
         foreach (var item in (System.Collections.IEnumerable)source)

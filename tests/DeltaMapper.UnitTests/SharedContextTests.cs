@@ -126,12 +126,6 @@ public class SharedContextTests
         markProxy.Should().Throw<DeltaMapperException>();
     }
 
-    private static CompiledMap MapOf<TSource, TDestination>(MapperConfiguration config)
-    {
-        config.TryGetMap(typeof(TSource), typeof(TDestination), out var map);
-        return map ?? throw new InvalidOperationException($"No map for {typeof(TSource).Name} to {typeof(TDestination).Name}.");
-    }
-
     private sealed class Leaf { public string Name { get; set; } = ""; }
 
     private sealed class LeafDto { public string Name { get; set; } = ""; }

@@ -55,6 +55,13 @@ internal static class TestMappers
 
     internal static IMapper MapperFor(Action<MapsProfile> maps) => ConfigurationFor(maps).CreateMapper();
 
+    /// <summary>The compiled map the configuration holds for the pair.</summary>
+    internal static CompiledMap MapOf<TSource, TDestination>(MapperConfiguration config)
+    {
+        config.TryGetMap(typeof(TSource), typeof(TDestination), out var map);
+        return map ?? throw new InvalidOperationException($"No map for {typeof(TSource).Name} to {typeof(TDestination).Name}.");
+    }
+
     internal static IMapper CountingMapper(Action<MapsProfile> maps)
         => ConfigurationFor(maps, cfg => cfg.Use<CountingMiddleware>()).CreateMapper();
 }
