@@ -23,12 +23,14 @@ public class GeneratedPresizedCopyMemberTests
             public class InitOnlyDst { public List<ItemDto> Items { get; init; } = new(); }
             public class RequiredDst { public required List<ItemDto> Items { get; set; } }
             public class ArrayDst { public ItemDto[] Items { get; set; } = Array.Empty<ItemDto>(); }
+            public class ArraySrc { public Item[] Items { get; set; } = Array.Empty<Item>(); }
 
             [GenerateMap(typeof(Item), typeof(ItemDto))]
             [GenerateMap(typeof(Src), typeof(SettableDst))]
             [GenerateMap(typeof(Src), typeof(InitOnlyDst))]
             [GenerateMap(typeof(Src), typeof(RequiredDst))]
             [GenerateMap(typeof(Src), typeof(ArrayDst))]
+            [GenerateMap(typeof(ArraySrc), typeof(ArrayDst))]
             public partial class P { }
 
             public class Unrelated { }
@@ -60,6 +62,9 @@ public class GeneratedPresizedCopyMemberTests
 
                 public static bool EmptySourceGivesTheSharedEmptyArray()
                     => ReferenceEquals(P.MapSrcToArrayDst(new Src()).Items, Array.Empty<ItemDto>());
+
+                public static bool EmptyArraySourceGivesTheSharedEmptyArray()
+                    => ReferenceEquals(P.MapArraySrcToArrayDst(new ArraySrc()).Items, Array.Empty<ItemDto>());
             }
         }
         """;
@@ -88,6 +93,103 @@ public class GeneratedPresizedCopyMemberTests
                 {
                     var a = new A { C_D = { new Item { Id = 1 } }, D = { new Item { Id = 2 }, new Item { Id = 3 } } };
                     return $"{string.Join(",", P.MapAToB(a).C_D.Select(i => i.Id))}|{string.Join(",", P.MapAToB_C(a).D.Select(i => i.Id))}";
+                }
+            }
+        }
+        """;
+
+    private const string UnderscoreMemberSource = """
+        using System.Collections.Generic;
+        using System.Linq;
+        using DeltaMapper;
+
+        namespace MyApp
+        {
+            public class Item { public int Id { get; set; } }
+            public class ItemDto { public int Id { get; set; } }
+            public class S
+            {
+                public List<Item> A { get; set; } = new();
+                public List<Item> A_Of_S_To_K { get; set; } = new();
+                public List<Item> _O { get; set; } = new();
+                public List<Item> Items_ { get; set; } = new();
+            }
+            public class K_Of_S_To_D { public List<ItemDto> A { get; set; } = new(); public List<ItemDto> _O { get; set; } = new(); }
+            public class D { public List<ItemDto> A_Of_S_To_K { get; set; } = new(); public List<ItemDto> Items_ { get; set; } = new(); }
+
+            [GenerateMap(typeof(Item), typeof(ItemDto))]
+            [GenerateMap(typeof(S), typeof(K_Of_S_To_D))]
+            [GenerateMap(typeof(S), typeof(D))]
+            public partial class P { }
+
+            public static class Probe
+            {
+                private static string Ids(IEnumerable<ItemDto> items) => string.Join(",", items.Select(i => i.Id));
+
+                public static string Members()
+                {
+                    var source = new S
+                    {
+                        A = { new Item { Id = 1 } },
+                        A_Of_S_To_K = { new Item { Id = 2 } },
+                        _O = { new Item { Id = 3 } },
+                        Items_ = { new Item { Id = 4 } },
+                    };
+                    var first = P.MapSToK_Of_S_To_D(source);
+                    var second = P.MapSToD(source);
+                    return $"{Ids(first.A)}|{Ids(first._O)}|{Ids(second.A_Of_S_To_K)}|{Ids(second.Items_)}";
+                }
+            }
+        }
+        """;
+
+    private const string ShrinkingSource = """
+        using System;
+        using System.Collections.Generic;
+        using System.Linq;
+        using DeltaMapper;
+
+        namespace MyApp
+        {
+            public class Item { public int Id { get; set; } }
+
+            public class ItemDto
+            {
+                public static Action? OnIdSet;
+
+                public int Id { get => 0; set => OnIdSet?.Invoke(); }
+            }
+
+            public class Src { public List<Item> Items { get; set; } = new(); }
+            public class ListDst { public List<ItemDto> Items { get; set; } = new(); }
+            public class ArrayDst { public ItemDto[] Items { get; set; } = Array.Empty<ItemDto>(); }
+
+            [GenerateMap(typeof(Item), typeof(ItemDto))]
+            [GenerateMap(typeof(Src), typeof(ListDst))]
+            [GenerateMap(typeof(Src), typeof(ArrayDst))]
+            public partial class P { }
+
+            public static class Probe
+            {
+                private static Src Ten() => new() { Items = Enumerable.Range(0, 10).Select(n => new Item { Id = n }).ToList() };
+
+                private static void ShrinkOnEachElement(Src source)
+                    => ItemDto.OnIdSet = () => source.Items.RemoveAt(source.Items.Count - 1);
+
+                public static int ListCountWhenSourceShrinksMidCopy()
+                {
+                    var source = Ten();
+                    ShrinkOnEachElement(source);
+                    try { return P.MapSrcToListDst(source).Items.Count; }
+                    finally { ItemDto.OnIdSet = null; }
+                }
+
+                public static int ArrayLengthWhenSourceShrinksMidCopy()
+                {
+                    var source = Ten();
+                    ShrinkOnEachElement(source);
+                    try { return P.MapSrcToArrayDst(source).Items.Length; }
+                    finally { ItemDto.OnIdSet = null; }
                 }
             }
         }
@@ -129,5 +231,45 @@ public class GeneratedPresizedCopyMemberTests
         var assembly = GeneratorTestHelper.CompileAndLoad(NameClashSource);
 
         assembly.Call<string>("MyApp.Probe", "Ids").Should().Be("1|2,3");
+    }
+
+    /// <summary>An empty array source gives the shared empty array, as the 1.3.2 ToArray did.</summary>
+    [Fact]
+    public void EmptyArraySourceIntoAnArray_GivesTheSharedEmptyArray()
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(Source);
+
+        assembly.Call<bool>("MyApp.Probe", "EmptyArraySourceGivesTheSharedEmptyArray").Should().BeTrue();
+    }
+
+    /// <summary>A list that shrinks while it is copied maps the elements it held at the start, as 1.3.2 did.</summary>
+    [Theory]
+    [InlineData("ListCountWhenSourceShrinksMidCopy")]
+    [InlineData("ArrayLengthWhenSourceShrinksMidCopy")]
+    public void ListShrunkMidCopy_MapsTheSnapshotWithoutThrowing(string probe)
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(ShrinkingSource);
+
+        assembly.Call<int>("MyApp.Probe", probe).Should().Be(10);
+    }
+
+    /// <summary>Members that echo a pair name or lead with <c>_O</c> keep their own copy methods.</summary>
+    [Fact]
+    public void MembersWithUnderscores_KeepTheirOwnCopyMethods()
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(UnderscoreMemberSource);
+
+        assembly.Call<string>("MyApp.Probe", "Members").Should().Be("1|3|2|4");
+    }
+
+    /// <summary>The copy method names its locals with a leading underscore, so none reads as a user's name.</summary>
+    [Fact]
+    public void CopyMethod_NamesTheElementLocalWithALeadingUnderscore()
+    {
+        var generated = GeneratorTestHelper.RunGenerator(Source).Results.Single().GeneratedSources;
+
+        var copyMethod = generated.Select(file => file.SourceText.ToString()).First(text => text.Contains("Copy_Items_Of_"));
+
+        copyMethod.Should().Contain("foreach (var _element in ").And.NotContain("foreach (var x in ");
     }
 }

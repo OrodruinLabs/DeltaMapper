@@ -42,7 +42,7 @@ namespace DeltaMapper.SourceGen
                 : $"{src.Name}_To_{dst.Name}";
 
         /// <summary>The name of the private method that copies a destination member of a pair.</summary>
-        /// <remarks>Injective: an escaped member never holds <c>_O</c>, so member and pair name read apart.</remarks>
+        /// <remarks>Injective: an escaped member never starts a token with <c>_O</c>.</remarks>
         public static string CopyMethod(string member, INamedTypeSymbol src, INamedTypeSymbol dst, ProfilePairs pairs)
             => $"Copy_{Escaped(member)}_Of_{For(src, dst, pairs)}";
 

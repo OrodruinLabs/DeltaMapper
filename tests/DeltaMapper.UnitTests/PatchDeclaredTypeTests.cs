@@ -32,20 +32,36 @@ public class PatchDeclaredTypeTests
         public Point Point { get; set; }
         public Tag? Tag { get; set; }
         public SealedTag? Sealed { get; set; }
+        public int[]? Scores { get; set; }
+        public Point? Corner { get; set; }
     }
 
-    private static List<PropertyChange> Compare(Probe before, Probe after)
+    public class HidableProbe
     {
-        var beforeSnapshot = SnapshotLayout.For(typeof(Probe)).Read(before);
-        var afterSnapshot = SnapshotLayout.For(typeof(Probe)).Read(after);
+        public object? Hidden { get; set; }
+        public object? Other { get; set; }
+    }
+
+    public class HidingProbe : HidableProbe
+    {
+        public new int Hidden { get; set; }
+        public new SealedTag? Other { get; set; }
+    }
+
+    private static List<PropertyChange> Compare<T>(T before, T after)
+        where T : notnull
+    {
+        var beforeSnapshot = SnapshotLayout.For(typeof(T)).Read(before);
+        var afterSnapshot = SnapshotLayout.For(typeof(T)).Read(after);
         return DiffEngine.Compare(beforeSnapshot, afterSnapshot, before, after);
     }
 
     [Fact]
     public void Compare_SimpleValuesBoxedAnew_ReportsOnlyTheOnesThatDiffer()
     {
-        var before = new Probe { Count = 5, Level = Level.Low, Price = 1.50m, Stamp = new DateTime(2026, 1, 1), Name = "a" };
-        var after = new Probe { Count = 5, Level = Level.High, Price = 1.50m, Stamp = new DateTime(2026, 1, 1), Name = "b" };
+        var stamp = new DateTime(2026, 1, 1);
+        var before = new Probe { Count = 5, Level = Level.Low, Price = 1.50m, Stamp = stamp, Name = "a" };
+        var after = new Probe { Count = 5, Level = Level.High, Price = 1.50m, Stamp = stamp, Name = "b" };
 
         var changes = Compare(before, after);
 
@@ -110,5 +126,49 @@ public class PatchDeclaredTypeTests
         changes.Should().Equal(
             new PropertyChange("Point.X", 1, 2, ChangeKind.Modified),
             new PropertyChange("Sealed.Label", "a", "b", ChangeKind.Modified));
+    }
+
+    [Fact]
+    public void Compare_AnArrayProperty_ComparesItsEntriesByPosition()
+    {
+        var changes = Compare(new Probe { Scores = [1, 2] }, new Probe { Scores = [1, 3] });
+
+        changes.Should().Equal(new PropertyChange("Scores[1]", 2, 3, ChangeKind.Modified));
+    }
+
+    [Fact]
+    public void Compare_ANullableStructProperty_ComparesItByItsProperties()
+    {
+        var changes = Compare(
+            new Probe { Corner = new Point { X = 1 } },
+            new Probe { Corner = new Point { X = 2 } });
+
+        changes.Should().Equal(new PropertyChange("Corner.X", 1, 2, ChangeKind.Modified));
+    }
+
+    [Fact]
+    public void Compare_AHiddenPropertyRedeclaredAsInt_DecidesByTheLastDeclarationItReads()
+    {
+        var before = new HidingProbe();
+        var after = new HidingProbe();
+        ((HidableProbe)before).Hidden = new Tag { Label = "a" };
+        ((HidableProbe)after).Hidden = new Tag { Label = "b" };
+
+        var changes = Compare(before, after);
+
+        changes.Should().Equal(new PropertyChange("Hidden.Label", "a", "b", ChangeKind.Modified));
+    }
+
+    [Fact]
+    public void Compare_AHiddenPropertyRedeclaredAsSealedClass_DecidesByTheLastDeclarationItReads()
+    {
+        var before = new HidingProbe();
+        var after = new HidingProbe();
+        ((HidableProbe)before).Other = 1;
+        ((HidableProbe)after).Other = 2;
+
+        var changes = Compare(before, after);
+
+        changes.Should().Equal(new PropertyChange("Other", 1, 2, ChangeKind.Modified));
     }
 }

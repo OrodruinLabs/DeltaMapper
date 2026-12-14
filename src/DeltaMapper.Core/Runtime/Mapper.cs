@@ -9,14 +9,12 @@ namespace DeltaMapper.Runtime;
 public sealed class Mapper : IMapper
 {
     private readonly MapperConfiguration _config;
-    private readonly bool _fastPathEnabled;
     private readonly object _slotOwner = new();
     private readonly PairRoutes _routes;
 
     internal Mapper(MapperConfiguration config)
     {
         _config = config;
-        _fastPathEnabled = !config.HasMiddleware;
         _routes = new PairRoutes(config, _slotOwner);
     }
 
@@ -30,9 +28,9 @@ public sealed class Mapper : IMapper
         var dstType = typeof(TDestination);
         if (_config.TryGetMap(srcType, dstType, out var map))
         {
-            return _fastPathEnabled
-                ? (TDestination)map.Execute(source, null, MapperContext.ForCompiledMap(_config, map))
-                : MapFromSingleRoot<TDestination>(source, srcType);
+            return _config.HasMiddleware
+                ? MapFromSingleRoot<TDestination>(source, srcType)
+                : (TDestination)map.Execute(source, null, MapperContext.ForCompiledMap(_config, map));
         }
 
         if (GeneratedMapRegistry.HasMapping(srcType, dstType))
@@ -59,7 +57,7 @@ public sealed class Mapper : IMapper
         if (route is not null && route.Owner == _slotOwner)
             return route.Factory(source);
 
-        if (!_fastPathEnabled)
+        if (_config.HasMiddleware)
             return (TDestination)_config.Execute(source, typeof(TSource), typeof(TDestination), MapperContext.ForSingleRoot(_config));
 
         return _routes.Execute<TSource, TDestination>(source);

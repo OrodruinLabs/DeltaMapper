@@ -310,7 +310,7 @@ using System.Linq;
             if (toArray)
                 lines.Add($"{IndentUnit}var _index = 0;");
 
-            lines.Add($"{IndentUnit}foreach (var x in _source)");
+            lines.Add($"{IndentUnit}foreach (var {PresizedCopy.ElementLocal} in _source)");
             lines.Add(toArray
                 ? $"{IndentUnit}{IndentUnit}_copy[_index++] = {copy.Element};"
                 : $"{IndentUnit}{IndentUnit}_copy.Add({copy.Element});");

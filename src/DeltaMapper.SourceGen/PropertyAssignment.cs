@@ -8,6 +8,9 @@ namespace DeltaMapper.SourceGen
     /// <remarks>The emitter writes what it returns; the analyzer treats a null result as unmapped.</remarks>
     internal static class PropertyAssignment
     {
+        /// <summary>The lambda parameter that holds the element in a Select chain.</summary>
+        private const string SelectElementLocal = "x";
+
         /// <summary>The assignment statement for the pair of properties, or null when the generator skips it.</summary>
         /// <remarks>A null source gives null (a struct keeps its value); knownPairs enable nesting.</remarks>
         public static string? Build(
@@ -131,13 +134,19 @@ namespace DeltaMapper.SourceGen
 
                 var presized = TypeShapes.IsExactListOrArray(srcProp.Type) && TypeShapes.IsExactListOrArray(dstProp.Type);
                 var element = BuildElementValue(
-                    srcNamed, dstNamed, unwrapsSource, castsToNullable, forgiven: presized && mappedElementsDiffer, knownPairs);
+                    presized ? PresizedCopy.ElementLocal : SelectElementLocal,
+                    srcNamed,
+                    dstNamed,
+                    unwrapsSource,
+                    castsToNullable,
+                    forgiven: presized && mappedElementsDiffer,
+                    knownPairs);
 
                 if (presized)
                     return BuildPresizedCopy(srcProp, dstProp, dstElement, pair, element, knownPairs);
 
                 var select = ambiguous ? "Select" + TypeArguments(srcElement, dstElement) : "Select";
-                var chain = $".{select}(x => {element}).{materialize}()";
+                var chain = $".{select}({SelectElementLocal} => {element}).{materialize}()";
                 return new MemberCopy(NullSafeChain(srcProp, dstProp, chain, mappedElementsDiffer));
             }
 
@@ -231,9 +240,10 @@ namespace DeltaMapper.SourceGen
             return new MemberCopy(create, NonNullAccessOf(srcName, srcType));
         }
 
-        /// <summary>The expression that maps the collection element <c>x</c> by its factory; null stays null.</summary>
+        /// <summary>The expression that maps <paramref name="local"/> by its factory; null stays null.</summary>
         /// <remarks>Unwrapped from Nullable where an element was one; forgiven when stored, not in a chain.</remarks>
         private static string BuildElementValue(
+            string local,
             INamedTypeSymbol srcPair,
             INamedTypeSymbol dstPair,
             bool unwrapsSource,
@@ -241,9 +251,10 @@ namespace DeltaMapper.SourceGen
             bool forgiven,
             ProfilePairs knownPairs)
         {
-            var create = $"Create_{PairNames.For(srcPair, dstPair, knownPairs)}({(unwrapsSource ? "x.Value" : "x")})";
+            var argument = unwrapsSource ? $"{local}.Value" : local;
+            var create = $"Create_{PairNames.For(srcPair, dstPair, knownPairs)}({argument})";
             var value = castsToNullable ? $"({dstPair.ToDisplayString()}?){create}" : create;
-            var element = srcPair.IsReferenceType || unwrapsSource ? NullOr("x", value) : value;
+            var element = srcPair.IsReferenceType || unwrapsSource ? NullOr(local, value) : value;
             return forgiven ? $"({element})!" : element;
         }
 

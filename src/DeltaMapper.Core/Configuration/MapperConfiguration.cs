@@ -83,7 +83,7 @@ public sealed class MapperConfiguration
         object source, Type srcType, Type dstType, MapperContext ctx, object? existingDest)
         => _pipeline.Execute(source, dstType, ctx, () => ExecuteCore(source, srcType, dstType, ctx, existingDest));
 
-    /// <summary>Maps onto an existing destination with one registry lookup, on the shared context if it may.</summary>
+    /// <summary>Maps onto an existing destination in one lookup; a generated-only pair gets no context.</summary>
     internal object ExecuteOntoExisting(object source, Type srcType, Type dstType, object destination)
     {
         if (_hasMiddleware)
@@ -132,7 +132,7 @@ public sealed class MapperConfiguration
     private bool IsInitOnlyDestination(Type dstType)
         => _initOnlyDestinations.GetOrAdd(dstType, static type => TypeInspection.IsFilledOnlyByInitializer(type));
 
-    /// <summary>Builds the destination with the generated factory, which fills <c>init</c> members.</summary>
+    /// <summary>Builds the destination with the generated factory; a null context registers nothing.</summary>
     private static object CreateWithFactory(
         object source, Type dstType, MapperContext? ctx, Func<object, object> factory)
     {

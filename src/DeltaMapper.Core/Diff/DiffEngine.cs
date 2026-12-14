@@ -69,7 +69,7 @@ internal static class DiffEngine
         object? before,
         object? after,
         DiffRun run,
-        DeclaredSimplicity declared = DeclaredSimplicity.Undecided)
+        DeclaredSimplicity declared)
     {
         if (before is null && after is null)
             return;
@@ -151,7 +151,7 @@ internal static class DiffEngine
         var shared = Math.Min(before.Count, after.Count);
 
         for (var i = 0; i < shared; i++)
-            CompareValue(EntryPath(path, i), before[i], after[i], run);
+            CompareValue(EntryPath(path, i), before[i], after[i], run, DeclaredSimplicity.Undecided);
 
         // Items added (after is longer)
         for (var i = shared; i < after.Count; i++)
@@ -183,7 +183,7 @@ internal static class DiffEngine
         {
             afterItems.MoveNext();
             var entryPath = EntryPath(path, FormatIndices(indices));
-            CompareValue(entryPath, beforeItem, afterItems.Current, run);
+            CompareValue(entryPath, beforeItem, afterItems.Current, run, DeclaredSimplicity.Undecided);
             Advance(indices, before);
         }
     }
@@ -232,7 +232,7 @@ internal static class DiffEngine
         {
             var entryPath = EntryPath(path, entry.Key);
             if (afterEntries.TryGetValue(entry.Key, out var afterValue))
-                CompareValue(entryPath, entry.Value, afterValue, run);
+                CompareValue(entryPath, entry.Value, afterValue, run, DeclaredSimplicity.Undecided);
             else
                 run.Changes.Add(new PropertyChange(entryPath, entry.Value, null, ChangeKind.Removed));
         }
@@ -271,6 +271,7 @@ internal static class DiffEngine
         /// <summary>Gets the changes found so far.</summary>
         internal List<PropertyChange> Changes { get; } = new();
 
+        /// <summary>The pairs being compared above the current value, created when the first is added.</summary>
         private List<ObjectPair> Nested => _nested ??= new();
 
         /// <summary>Adds the pair to the path, unless it is already being compared the same way above.</summary>
@@ -288,6 +289,7 @@ internal static class DiffEngine
         /// <summary>Removes the innermost pair from the path.</summary>
         internal void Leave() => Nested.RemoveAt(Nested.Count - 1);
 
+        /// <summary>True for the root pair compared by its properties, which is on the path from the start.</summary>
         private bool IsRoot(object before, object after, CollectionKind kind)
             => kind == CollectionKind.Properties
                 && ReferenceEquals(before, rootBefore)

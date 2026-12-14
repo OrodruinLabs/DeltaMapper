@@ -6,6 +6,9 @@ namespace DeltaMapper.SourceGen
     /// <remarks>The assignment rule decides it; the emitter lays out the method and the call.</remarks>
     internal sealed class PresizedCopy
     {
+        /// <summary>The name of the loop variable that holds the source element.</summary>
+        public const string ElementLocal = "_element";
+
         /// <summary>The name of the method.</summary>
         public string MethodName { get; }
 
@@ -27,7 +30,7 @@ namespace DeltaMapper.SourceGen
         /// <summary>Whether the destination member is a List or an array.</summary>
         public CollectionShape DestinationShape { get; }
 
-        /// <summary>The expression that maps the source element <c>x</c> to a destination element.</summary>
+        /// <summary>The expression that maps <see cref="ElementLocal"/> to a destination element.</summary>
         public string Element { get; }
 
         /// <summary>The call a member's value makes to the method.</summary>
