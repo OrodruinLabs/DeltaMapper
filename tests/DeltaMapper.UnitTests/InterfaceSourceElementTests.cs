@@ -1,11 +1,10 @@
-using DeltaMapper.Middleware;
-using DeltaMapper.Runtime;
 using FluentAssertions;
 using Xunit;
 using static DeltaMapper.UnitTests.InterfaceSourceMemberTests;
 
 namespace DeltaMapper.UnitTests;
 
+[Collection(TestCollections.SharedStatics)]
 public class InterfaceSourceElementTests
 {
     public readonly struct Gate(string city) : IPlace
@@ -41,17 +40,6 @@ public class InterfaceSourceElementTests
     public class AtlasDto
     {
         public Dictionary<string, PlaceDto> Places { get; set; } = [];
-    }
-
-    private sealed class CountingMiddleware : IMappingMiddleware
-    {
-        public static List<Type> Destinations { get; } = [];
-
-        public object Map(object source, Type destType, MapperContext ctx, Func<object> next)
-        {
-            Destinations.Add(destType);
-            return next();
-        }
     }
 
     public class Checkpoint
@@ -309,11 +297,10 @@ public class InterfaceSourceElementTests
     [Fact]
     public void Map_TypedListOfInterfaceElementsWithMiddleware_RunsTheMiddlewareOncePerElement()
     {
-        CountingMiddleware.Destinations.Clear();
-        var configuration = TestMappers.ConfigurationFor(
-            maps => maps.Add<Place, PlaceDto>(), cfg => cfg.Use<CountingMiddleware>());
+        CountingMiddleware.Reset();
+        var mapper = TestMappers.CountingMapper(maps => maps.Add<Place, PlaceDto>());
 
-        configuration.CreateMapper().Map<IPlace, PlaceDto>([new Place { City = "Lima" }, new Place { City = "Cusco" }]);
+        mapper.Map<IPlace, PlaceDto>([new Place { City = "Lima" }, new Place { City = "Cusco" }]);
 
         CountingMiddleware.Destinations.Should().Equal(typeof(PlaceDto), typeof(PlaceDto));
     }

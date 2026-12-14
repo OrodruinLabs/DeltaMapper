@@ -5,7 +5,7 @@ using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
-[Collection("GeneratedMapRegistry")]
+[Collection(TestCollections.SharedStatics)]
 
 /// <summary>GeneratedMapRegistry, the runtime bridge for source-generated delegates; each test clears it.</summary>
 public class GeneratedMapRegistryTests : IDisposable

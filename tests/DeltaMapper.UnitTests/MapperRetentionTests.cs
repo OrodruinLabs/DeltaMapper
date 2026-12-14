@@ -8,7 +8,7 @@ using static DeltaMapper.UnitTests.TestMappers;
 namespace DeltaMapper.UnitTests;
 
 /// <summary>Pins that a mapper and its configuration are collectable once the caller drops them.</summary>
-[Collection("GeneratedMapRegistry")]
+[Collection(TestCollections.SharedStatics)]
 public class MapperRetentionTests : IDisposable
 {
     private const int CollectionPasses = 3;

@@ -2,20 +2,18 @@ using DeltaMapper.Runtime;
 using DeltaMapper.UnitTests.TestModels;
 using FluentAssertions;
 using Xunit;
-using static DeltaMapper.UnitTests.RuntimeIdentityCharacterizationTests;
+using static DeltaMapper.UnitTests.ListBounds;
 using static DeltaMapper.UnitTests.TestMappers;
 
 namespace DeltaMapper.UnitTests;
 
-[Collection("GeneratedMapRegistry")]
+[Collection(TestCollections.SharedStatics)]
 public class CircularReferenceTests : IDisposable
 {
     private const string NodeName = "root";
     private const int TreeDepth = 5;
     private const int NodesPerLevel = 2;
-    private const int AboveInListBoundLength = 20; // above the planned in-list bound (16)
     private const int RepeatedSourceIndex = 2;
-    private const int RepeatPastTheBoundIndex = 18;
     private const string ChildName = "child";
 
     public void Dispose() => GeneratedMapRegistry.Clear();
@@ -295,11 +293,13 @@ public class CircularReferenceTests : IDisposable
     {
         var sentinel = new IdentityNodeDto();
         var existing = new IdentityNodeDto { Children = [sentinel] };
+        var existingList = existing.Children;
 
         var result = map(NodeMapper(), SharedChildUnderTwoParents(), existing);
 
         result.Should().BeSameAs(existing, overload);
         result.Children.Should().NotContain(sentinel, "the mapped list replaces the destination's own");
+        result.Children.Should().NotBeSameAs(existingList, "the mapped list is a new list, not the old one refilled");
         AssertChildSharedByBothParents(result);
     }
 
@@ -310,11 +310,13 @@ public class CircularReferenceTests : IDisposable
     {
         var sentinel = new IdentityNodeDto();
         var existing = new IdentityNodeDto { Children = [sentinel] };
+        var existingList = existing.Children;
 
         var result = map(NodeMapper(), NodeHoldingItself(), existing);
 
         result.Should().BeSameAs(existing, overload);
         result.Children.Should().NotContain(sentinel, "the mapped list replaces the destination's own");
+        result.Children.Should().NotBeSameAs(existingList, "the mapped list is a new list, not the old one refilled");
         result.Children.Should().ContainSingle().Which.Should().BeSameAs(result);
     }
 
@@ -323,7 +325,7 @@ public class CircularReferenceTests : IDisposable
     {
         var mapper = CountingNodeMapper();
         const int rootParentsAndTheChildReachedTwice = 5;
-        CountingMiddleware.Calls = 0;
+        CountingMiddleware.Reset();
 
         var result = mapper.Map<IdentityNode, IdentityNodeDto>(SharedChildUnderTwoParents());
 
@@ -336,7 +338,7 @@ public class CircularReferenceTests : IDisposable
     public void Map_NodeHoldingItselfWithMiddleware_ListElementIsTheResult()
     {
         const int rootAndItsOwnElement = 2;
-        CountingMiddleware.Calls = 0;
+        CountingMiddleware.Reset();
 
         var result = CountingNodeMapper().Map<IdentityNode, IdentityNodeDto>(NodeHoldingItself());
 

@@ -12,14 +12,32 @@ internal sealed class MapsProfile : Profile
     internal IMappingExpression<TSrc, TDst> Add<TSrc, TDst>(MemberList list = MemberList.Destination) => CreateMap<TSrc, TDst>(list);
 }
 
-/// <summary>Counts pipeline runs in <see cref="Calls"/>, so a test sees how often a map passes through.</summary>
+/// <summary>Maps one existing destination from a source through one of the mapper's overloads.</summary>
+public delegate TDestination MapOntoExisting<in TSource, TDestination>(IMapper mapper, TSource source, TDestination destination);
+
+/// <summary>Records each pipeline run in static state, so every user must be in the SharedStatics collection.</summary>
 internal sealed class CountingMiddleware : IMappingMiddleware
 {
-    internal static int Calls;
+    private static readonly List<Type> Runs = [];
+
+    internal static int Calls
+    {
+        get { lock (Runs) return Runs.Count; }
+    }
+
+    internal static IReadOnlyList<Type> Destinations
+    {
+        get { lock (Runs) return [.. Runs]; }
+    }
+
+    internal static void Reset()
+    {
+        lock (Runs) Runs.Clear();
+    }
 
     public object Map(object source, Type destType, MapperContext ctx, Func<object> next)
     {
-        Interlocked.Increment(ref Calls);
+        lock (Runs) Runs.Add(destType);
         return next();
     }
 }

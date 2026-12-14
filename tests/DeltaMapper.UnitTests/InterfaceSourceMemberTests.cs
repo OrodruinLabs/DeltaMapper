@@ -1,11 +1,10 @@
 using System.Linq.Expressions;
-using DeltaMapper.Middleware;
-using DeltaMapper.Runtime;
 using FluentAssertions;
 using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
+[Collection(TestCollections.SharedStatics)]
 public class InterfaceSourceMemberTests
 {
     public interface IPlace
@@ -312,17 +311,6 @@ public class InterfaceSourceMemberTests
         }
     }
 
-    private sealed class CountingMiddleware : IMappingMiddleware
-    {
-        public static List<Type> Destinations { get; } = [];
-
-        public object Map(object source, Type destType, MapperContext ctx, Func<object> next)
-        {
-            Destinations.Add(destType);
-            return next();
-        }
-    }
-
     private static IMapper MapperWith<TProfile>() where TProfile : Profile, new()
         => MapperConfiguration.Create(cfg => cfg.AddProfile<TProfile>()).CreateMapper();
 
@@ -455,7 +443,7 @@ public class InterfaceSourceMemberTests
     [Fact]
     public void Map_InterfaceTypedSourceMemberWithMiddleware_RunsTheMiddlewareForTheNestedMap()
     {
-        CountingMiddleware.Destinations.Clear();
+        CountingMiddleware.Reset();
         var mapper = MapperConfiguration.Create(cfg =>
         {
             cfg.AddProfile<ConcreteMapProfile>();

@@ -4,7 +4,7 @@ using Xunit;
 
 namespace DeltaMapper.UnitTests;
 
-[Collection("GeneratedMapRegistry")]
+[Collection(TestCollections.SharedStatics)]
 public class InterfaceSourceGeneratedPairTests : IDisposable
 {
     public interface IBeacon

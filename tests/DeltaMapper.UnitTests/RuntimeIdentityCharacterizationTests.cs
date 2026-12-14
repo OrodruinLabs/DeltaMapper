@@ -1,9 +1,9 @@
 using System.Collections.Concurrent;
-using DeltaMapper.Middleware;
 using DeltaMapper.Runtime;
 using DeltaMapper.UnitTests.TestModels;
 using FluentAssertions;
 using Xunit;
+using static DeltaMapper.UnitTests.ListBounds;
 using static DeltaMapper.UnitTests.TestMappers;
 using ListRoster = DeltaMapper.UnitTests.TestModels.IdentityRoster<System.Collections.Generic.List<DeltaMapper.UnitTests.TestModels.IdentityItem>>;
 using ListRosterDto = DeltaMapper.UnitTests.TestModels.IdentityRoster<System.Collections.Generic.List<DeltaMapper.UnitTests.TestModels.IdentityItemDto>>;
@@ -11,7 +11,7 @@ using ListRosterDto = DeltaMapper.UnitTests.TestModels.IdentityRoster<System.Col
 namespace DeltaMapper.UnitTests;
 
 /// <summary>Pins how a runtime Map shares, repeats and counts mapped objects, so a faster path keeps them.</summary>
-[Collection("GeneratedMapRegistry")]
+[Collection(TestCollections.SharedStatics)]
 public class RuntimeIdentityCharacterizationTests
 {
     private const string ItemName = "alpha";
@@ -23,8 +23,6 @@ public class RuntimeIdentityCharacterizationTests
     private const int AlternationRounds = 50;
     private const int ParallelCalls = 20_000;
     private const int AdjacentRepeatLength = 2;
-    private const int BelowInListBoundLength = 10;
-    private const int AboveInListBoundLength = 20; // above the planned in-list bound (16)
     private const int FirstMiddleIndex = 3;
     private const int SecondMiddleIndex = 7;
 
@@ -42,17 +40,6 @@ public class RuntimeIdentityCharacterizationTests
         }
     }
 
-    private sealed class CountingMiddleware : IMappingMiddleware
-    {
-        public static int Calls;
-
-        public object Map(object source, Type destType, MapperContext ctx, Func<object> next)
-        {
-            Interlocked.Increment(ref Calls);
-            return next();
-        }
-    }
-
     private static void AddBundleMaps(MapsProfile profile)
     {
         profile.Add<IdentityItem, IdentityItemDto>();
@@ -60,9 +47,6 @@ public class RuntimeIdentityCharacterizationTests
     }
 
     private static IMapper BundleMapper() => MapperFor(AddBundleMaps);
-
-    private static IMapper CountingMapper(Action<MapsProfile> maps)
-        => ConfigurationFor(maps, cfg => cfg.Use<CountingMiddleware>()).CreateMapper();
 
     private static IMapper CountingBundleMapper() => CountingMapper(AddBundleMaps);
 
@@ -112,7 +96,7 @@ public class RuntimeIdentityCharacterizationTests
 
     private static int CallsDuring(Action map)
     {
-        CountingMiddleware.Calls = 0;
+        CountingMiddleware.Reset();
         map();
         return CountingMiddleware.Calls;
     }
@@ -202,8 +186,6 @@ public class RuntimeIdentityCharacterizationTests
         result.Full.Name.Should().Be(ItemName);
         result.Summary.Name.Should().Be(ItemName);
     }
-
-    public delegate TDestination MapOntoExisting<in TSource, TDestination>(IMapper mapper, TSource source, TDestination destination);
 
     public static TheoryData<string, MapOntoExisting<IdentityBundle, IdentityBundleDto>> ExistingDestinationOverloads => new()
     {
