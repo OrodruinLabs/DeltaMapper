@@ -8,7 +8,7 @@
 
     <!-- NuGet package identity -->
     <PackageId>DeltaMapper</PackageId>
-    <Version>1.3.2</Version>
+    <Version>1.3.3</Version>
     <Authors>Jose Mejia</Authors>
     <Description>Diff-aware .NET object mapper. Expression-compiled delegates, FrozenDictionary-backed lookup, fluent profile API, MappingDiff&lt;T&gt; / Patch support, source-generator integration, and DI extensions. MIT licensed.</Description>
     <PackageTags>mapper;object-mapper;dto;diff;patch;source-generator;net8;net9;net10;csharp</PackageTags>
@@ -19,7 +19,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
-    <PackageReleaseNotes>v1.3.2: a member with a NullSubstitute maps a non-null nested, collection or enum value in Map and ProjectTo where 1.3.1 threw; Patch reports Int128, UInt128 and Half changes and compares sets and collections by their elements. See CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.3.3: Map, Patch and generated maps throw a DeltaMapperException on a deeply nested graph instead of overflowing the stack; update DeltaMapper and DeltaMapper.SourceGen. See CHANGELOG.md.</PackageReleaseNotes>
   </PropertyGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.0" />

@@ -9,6 +9,12 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.3] — 2026-12-14
+
+### Security
+
+- `Map`, `Patch` and generated maps throw a catchable `DeltaMapperException` that names the types involved when a deeply nested object graph would exhaust the thread's stack, instead of terminating the process with a `StackOverflowException`. Update both `DeltaMapper` and `DeltaMapper.SourceGen` and rebuild. See [GHSA-vjmx-h684-v84r](https://github.com/OrodruinLabs/DeltaMapper/security/advisories/GHSA-vjmx-h684-v84r).
+
 ### Changed
 
 - `Map` on a runtime profile allocates only the destination objects for a map that never uses its context: a flat map allocates 48 B, a constructor map 40 B and a nested map 120 B, the same as Mapperly in the same runs. A write to the shared read-only context throws a `DeltaMapperException` that names the pair.
@@ -23,6 +29,8 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Map` and `Patch` of a pair served only by generated code onto an existing destination allocate no mapping context. The patch benchmark's source-generated path allocates 680 B, the same as its runtime path in the same run.
 - `Patch` allocates less and runs faster: it keeps the root pair in fields and decides from a member's declared type whether it is a simple value; its entries, their order and their paths are unchanged.
 - The hand-written baseline in the benchmark suite copies its lists with a presized loop; the collection and recursive tables in `BENCHMARKS.md` are re-measured.
+- A graph that previously fitted only in the last part of the stack (roughly the deepest eighth of what fitted) throws that `DeltaMapperException`; `Patch` may already have written the destination when it throws.
+- `Patch` keeps member paths as linked segments, so its memory grows in proportion to a graph's depth; its entries, their order and their paths are unchanged.
 
 ## [1.3.2] — 2026-12-14
 
@@ -540,7 +548,8 @@ Initial release.
 - On-demand benchmark workflow via `workflow_dispatch`
 - BenchmarkDotNet suite comparing against Mapperly, AutoMapper, and hand-written code
 
-[Unreleased]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.2...HEAD
+[Unreleased]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.3...HEAD
+[1.3.3]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.2.0...v1.3.0
