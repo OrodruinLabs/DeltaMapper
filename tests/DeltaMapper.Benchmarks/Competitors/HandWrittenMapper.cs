@@ -28,11 +28,17 @@ public static class HandWrittenMapper
         Zip = source.Zip,
     };
 
-    public static CollectionDest MapCollection(CollectionSource source) => new()
+    // Presized typed loop: the baseline a careful hand-writer produces, with no list regrowth.
+    public static CollectionDest MapCollection(CollectionSource source)
     {
-        Id = source.Id,
-        Items = source.Items.Select(MapItem).ToList(),
-    };
+        var items = new List<ItemDest>(source.Items.Count);
+        foreach (var item in source.Items)
+        {
+            items.Add(MapItem(item));
+        }
+
+        return new CollectionDest { Id = source.Id, Items = items };
+    }
 
     public static ItemDest MapItem(ItemSource source) => new()
     {
@@ -40,12 +46,16 @@ public static class HandWrittenMapper
         Label = source.Label,
     };
 
-    public static TreeDest MapTree(TreeSource source) => new()
+    public static TreeDest MapTree(TreeSource source)
     {
-        Id = source.Id,
-        Name = source.Name,
-        Children = source.Children.Select(MapTree).ToList(),
-    };
+        var children = new List<TreeDest>(source.Children.Count);
+        foreach (var child in source.Children)
+        {
+            children.Add(MapTree(child));
+        }
+
+        return new TreeDest { Id = source.Id, Name = source.Name, Children = children };
+    }
 
     public static CtorDest MapCtor(CtorSource source) =>
         new(source.Id, source.Name, source.Email, source.Age);
