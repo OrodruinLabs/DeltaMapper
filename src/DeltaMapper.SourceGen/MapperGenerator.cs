@@ -138,7 +138,8 @@ namespace DeltaMapper.SourceGen
                     {
                         var nullValue = ConstantOrNull(args[3]);
                         config.NullSubstitutes.Add(
-                            new NullSubstituteConfig(nullSrc, nullDst, nullMember, nullValue, UnderlyingType(args[3]), attrLoc));
+                            new NullSubstituteConfig(
+                                nullSrc, nullDst, nullMember, nullValue, UnderlyingType(args[3]), EnumTypeOf(args[3]), attrLoc));
                     }
                 }
                 else if (attrFullName == MapMemberAttributeSource.AttributeName)
@@ -163,6 +164,10 @@ namespace DeltaMapper.SourceGen
             => argument.Kind == TypedConstantKind.Primitive || argument.Kind == TypedConstantKind.Enum
                 ? argument.Value
                 : null;
+
+        /// <summary>The enum type of an enum constant argument; null for any other argument.</summary>
+        private static INamedTypeSymbol? EnumTypeOf(TypedConstant argument)
+            => argument.Type is INamedTypeSymbol { TypeKind: TypeKind.Enum } enumType ? enumType : null;
 
         /// <summary>The argument's constant type; for an enum constant, the enum's underlying type.</summary>
         private static ITypeSymbol? UnderlyingType(TypedConstant argument)

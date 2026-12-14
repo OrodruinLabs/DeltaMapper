@@ -36,10 +36,11 @@
     <None Include="../../icon.png" Pack="true" PackagePath="/" />
     <None Include="../../NUGET_README.md" Pack="true" PackagePath="/README.md" />
   </ItemGroup>
-  <!-- One copy of each rule the runtime and the generated code share: where a cycle is, and what the stack error says. -->
+  <!-- One copy of each rule the runtime and the generated code share: where a cycle is, and what the stack and enum errors say. -->
   <ItemGroup>
     <Compile Include="..\DeltaMapper.Core\Planning\CycleFinder.cs" Link="Shared\CycleFinder.cs" />
     <Compile Include="..\DeltaMapper.Core\Runtime\DeepGraphMessage.cs" Link="Shared\DeepGraphMessage.cs" />
+    <Compile Include="..\DeltaMapper.Core\Runtime\MappingMessage.cs" Link="Shared\MappingMessage.cs" />
   </ItemGroup>
   <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">

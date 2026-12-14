@@ -66,6 +66,9 @@ namespace DeltaMapper.SourceGen
             var dstType = dstProp.Type;
             var srcName = srcProp.Name;
 
+            if (ValueConversion.IsEnumPair(srcProp.Type, dstType))
+                return EnumCopyOf(srcProp, dstProp, pair, knownPairs, substitute);
+
             if (substitute is not null && NullSubstitution.Read(srcProp, dstProp, substitute) is { } substituted)
                 return new MemberCopy(substituted, plainRead: true);
 
@@ -104,6 +107,20 @@ namespace DeltaMapper.SourceGen
             }
 
             return null; // type mismatch
+        }
+
+        /// <summary>Converts an enum member into another enum type through a private method of the pair.</summary>
+        private static MemberCopy? EnumCopyOf(
+            IPropertySymbol srcProp,
+            IPropertySymbol dstProp,
+            (INamedTypeSymbol Src, INamedTypeSymbol Dst) pair,
+            ProfilePairs knownPairs,
+            NullSubstituteConfig? substitute)
+        {
+            var method = PairNames.CopyMethod(dstProp.Name, pair.Src, pair.Dst, knownPairs);
+            return EnumConversion.Plan(srcProp, dstProp, substitute, method) is { } copy
+                ? new MemberCopy(copy.Call, enumCopy: copy)
+                : null;
         }
 
         /// <summary>Copies a collection member: directly for equal elements, else by mapping each element.</summary>
@@ -325,6 +342,9 @@ namespace DeltaMapper.SourceGen
             /// <summary>The private method <see cref="Value"/> calls; null when it calls none.</summary>
             public PresizedCopy? Presized { get; }
 
+            /// <summary>The private method <see cref="Value"/> calls to convert an enum; null when none.</summary>
+            public EnumCopy? EnumCopy { get; }
+
             /// <summary>The pair of the profile the value maps each item through; null when it maps none.</summary>
             public (INamedTypeSymbol Src, INamedTypeSymbol Dst)? ChildPair { get; }
 
@@ -337,12 +357,14 @@ namespace DeltaMapper.SourceGen
                 bool forgiveTypeArguments = false,
                 PresizedCopy? presized = null,
                 (INamedTypeSymbol Src, INamedTypeSymbol Dst)? childPair = null,
-                bool plainRead = false)
+                bool plainRead = false,
+                EnumCopy? enumCopy = null)
             {
                 Value = value;
                 NonNullAccess = nonNullAccess;
                 ForgiveTypeArguments = forgiveTypeArguments;
                 Presized = presized;
+                EnumCopy = enumCopy;
                 ChildPair = childPair;
                 IsPlainRead = plainRead;
             }

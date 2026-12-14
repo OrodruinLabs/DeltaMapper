@@ -30,8 +30,7 @@ internal static class EnumConversion
         if (value == null)
         {
             if (!dstIsNullable)
-                throw new DeltaMapperException(
-                    $"Cannot map null enum value to non-nullable member '{propertyName}' of type '{dstEnumType.Name}'.");
+                throw new DeltaMapperException(MappingMessage.NullIntoNonNullableEnum(propertyName, dstEnumType.Name));
             return null;
         }
 
@@ -62,7 +61,7 @@ internal static class EnumConversion
     }
 
     private static DeltaMapperException UnmatchedEnumName(string member, Type srcEnumType, Type dstEnumType)
-        => MappingFailure.ValueNotMappable(member, $"No matching name found from '{srcEnumType.Name}' to '{dstEnumType.Name}'.");
+        => new(MappingMessage.NoMatchingEnumName(member, srcEnumType.Name, dstEnumType.Name));
 
     private static object DecomposeFlagsAndMap(
         object value, Type srcEnumType, FrozenSet<string> dstNames, Type dstEnumType, string propertyName)

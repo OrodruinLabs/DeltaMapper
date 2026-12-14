@@ -88,7 +88,7 @@ internal static class CollectionMaterializer
                 if (entryVal == null)
                 {
                     if (!dValIsNullable)
-                        throw MappingFailure.ValueNotMappable(name, $"A null dictionary value cannot map to non-nullable type '{dVal.Name}'.");
+                        throw new DeltaMapperException(MappingMessage.ValueNotMappable(name, $"A null dictionary value cannot map to non-nullable type '{dVal.Name}'."));
                     newDict[key] = null;
                     continue;
                 }

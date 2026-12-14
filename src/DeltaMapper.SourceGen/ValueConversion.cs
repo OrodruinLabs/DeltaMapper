@@ -54,6 +54,17 @@ namespace DeltaMapper.SourceGen
         public static bool IsNullable(ITypeSymbol type)
             => type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
 
+        /// <summary>True when two different enum types are the value types of the two members.</summary>
+        /// <remarks>Nullability is ignored; runtime Map converts such a pair by name or by number.</remarks>
+        public static bool IsEnumPair(ITypeSymbol source, ITypeSymbol destination)
+        {
+            var sourceValue = Unwrap(source);
+            var destinationValue = Unwrap(destination);
+            return sourceValue.TypeKind == TypeKind.Enum
+                && destinationValue.TypeKind == TypeKind.Enum
+                && !SymbolEqualityComparer.Default.Equals(sourceValue, destinationValue);
+        }
+
         /// <summary>True when a <paramref name="source"/> member feeds a <paramref name="destination"/> one.</summary>
         public static bool IsAssignable(ITypeSymbol source, ITypeSymbol destination)
             => SymbolEqualityComparer.Default.Equals(source, destination) || IsConvertible(source, destination);
