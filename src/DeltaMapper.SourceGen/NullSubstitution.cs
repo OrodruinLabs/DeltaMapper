@@ -10,13 +10,21 @@ namespace DeltaMapper.SourceGen
         /// <summary>The expression <c>src.Member ?? value</c>, or null when the members take no substitute.</summary>
         /// <remarks>A widened pair takes a value whose type is the destination's or widens to it.</remarks>
         public static string? Read(IPropertySymbol srcProp, IPropertySymbol dstProp, NullSubstituteConfig substitute)
+            => Read($"src.{srcProp.Name}", srcProp.Type, CanBeNull(srcProp.Type), dstProp, substitute);
+
+        /// <summary>The expression <c>access ?? value</c>, or null when the members take no substitute.</summary>
+        /// <remarks>access reads a value of type source, which is null when sourceCanBeNull.</remarks>
+        public static string? Read(
+            string access,
+            ITypeSymbol source,
+            bool sourceCanBeNull,
+            IPropertySymbol dstProp,
+            NullSubstituteConfig substitute)
         {
             if (substitute.Value is not { } value || substitute.ValueType is not { } constantType)
                 return null; // `x ?? null` is `x`: a null substitute leaves the member's plain copy
 
-            var source = srcProp.Type;
             var destination = dstProp.Type;
-            var sourceCanBeNull = source.IsReferenceType || ValueConversion.IsNullable(source);
             var valueType = ValueConversion.Unwrap(destination);
 
             if (!sourceCanBeNull || !ValueConversion.IsSameOrWidenedValue(source, destination))
@@ -29,8 +37,27 @@ namespace DeltaMapper.SourceGen
             if (!LiteralFits(value, constantType, valueType, widened))
                 return null; // the literal's type is not the destination's: the expression would not compile
 
-            return $"src.{srcProp.Name} ?? {Literal(value, valueType, widened)}";
+            return $"{access} ?? {Literal(value, valueType, widened)}";
         }
+
+        /// <summary>The constant a member takes whatever its source holds, or null when it takes none.</summary>
+        /// <remarks>A null substitute is the member's default; the runtime sets a flattened member this way.</remarks>
+        public static string? Constant(IPropertySymbol dstProp, NullSubstituteConfig substitute)
+        {
+            var destination = dstProp.Type;
+            if (substitute.Value is not { } value || substitute.ValueType is not { } constantType)
+                return CanBeNull(destination) ? "null!" : $"default({destination.ToDisplayString()})";
+
+            var valueType = ValueConversion.Unwrap(destination);
+            if (valueType is IArrayTypeSymbol || (valueType is INamedTypeSymbol named && IsStructuredType(named)))
+                return null;
+
+            var widened = !SymbolEqualityComparer.Default.Equals(constantType, valueType);
+            return LiteralFits(value, constantType, valueType, widened) ? Literal(value, valueType, widened) : null;
+        }
+
+        /// <summary>True when a member of this type can be null: a reference type or a Nullable.</summary>
+        public static bool CanBeNull(ITypeSymbol type) => type.IsReferenceType || ValueConversion.IsNullable(type);
 
         /// <summary>True when the constant can be the destination's value.</summary>
         /// <remarks>A reference member takes the constant a boxing or reference conversion reaches.</remarks>

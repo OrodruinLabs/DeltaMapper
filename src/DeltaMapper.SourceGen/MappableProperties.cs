@@ -43,6 +43,90 @@ namespace DeltaMapper.SourceGen
                 .ToList();
         }
 
+        /// <summary>The properties a flattened name reads, such as [Customer, Name] for CustomerName.</summary>
+        /// <remarks>As in the runtime: the longest prefix first, then through nullable structs; null if none.</remarks>
+        public IReadOnlyList<IPropertySymbol>? FindFlattened(INamedTypeSymbol root, string name)
+            => Walk(root, name, intoNullableStructs: false) ?? Walk(root, name, intoNullableStructs: true);
+
+        /// <summary>True when a flattened <paramref name="leaf"/> fits <paramref name="destination"/>.</summary>
+        /// <remarks>Identity, T and T?, reference and boxing conversions: the runtime's IsAssignableFrom.</remarks>
+        public bool CanAssignFlattenedLeaf(ITypeSymbol leaf, ITypeSymbol destination)
+        {
+            if (SymbolEqualityComparer.Default.Equals(leaf, destination))
+                return true;
+
+            var leafValue = ValueConversion.Unwrap(leaf);
+            if (leafValue.IsValueType && SymbolEqualityComparer.Default.Equals(leafValue, ValueConversion.Unwrap(destination)))
+                return true;
+
+            var conversion = _compilation.ClassifyCommonConversion(leaf, destination);
+            var boxes = leaf.IsValueType && destination.IsReferenceType;
+            return conversion.IsImplicit && !conversion.IsUserDefined && (conversion.IsReference || boxes);
+        }
+
+        private IReadOnlyList<IPropertySymbol>? Walk(ITypeSymbol current, string remaining, bool intoNullableStructs)
+        {
+            var properties = ReadableOf(current);
+            for (var length = remaining.Length; length >= 1; length--)
+            {
+                if (FindByName(properties, remaining.Substring(0, length)) is not { } matched)
+                    continue;
+
+                if (length == remaining.Length)
+                    return new[] { matched };
+
+                var walked = intoNullableStructs ? ValueConversion.Unwrap(matched.Type) : matched.Type;
+                if (IsTraversable(walked) && Walk(walked, remaining.Substring(length), intoNullableStructs) is { } rest)
+                    return new[] { matched }.Concat(rest).ToList();
+            }
+
+            return null;
+        }
+
+        /// <summary>The readable properties of a named type or of an array, whose members are System.Array's.</summary>
+        private IReadOnlyList<IPropertySymbol> ReadableOf(ITypeSymbol type)
+        {
+            switch (type)
+            {
+                case INamedTypeSymbol named:
+                    return GetReadable(named);
+                case IArrayTypeSymbol _:
+                    return GetReadable(_compilation.GetSpecialType(SpecialType.System_Array));
+                default:
+                    return Array.Empty<IPropertySymbol>();
+            }
+        }
+
+        /// <summary>False for the types the runtime does not walk into: primitives, strings, decimals, enums.</summary>
+        private static bool IsTraversable(ITypeSymbol type)
+        {
+            if (type.TypeKind == TypeKind.Enum)
+                return false;
+
+            switch (type.SpecialType)
+            {
+                case SpecialType.System_Boolean:
+                case SpecialType.System_Char:
+                case SpecialType.System_SByte:
+                case SpecialType.System_Byte:
+                case SpecialType.System_Int16:
+                case SpecialType.System_UInt16:
+                case SpecialType.System_Int32:
+                case SpecialType.System_UInt32:
+                case SpecialType.System_Int64:
+                case SpecialType.System_UInt64:
+                case SpecialType.System_Single:
+                case SpecialType.System_Double:
+                case SpecialType.System_IntPtr:
+                case SpecialType.System_UIntPtr:
+                case SpecialType.System_Decimal:
+                case SpecialType.System_String:
+                    return false;
+                default:
+                    return true;
+            }
+        }
+
         /// <summary>The accessible instance properties, bases included, that have a setter of any visibility.</summary>
         public IReadOnlyList<IPropertySymbol> GetWritable(INamedTypeSymbol type)
         {

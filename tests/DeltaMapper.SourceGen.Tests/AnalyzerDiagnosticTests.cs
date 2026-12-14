@@ -867,6 +867,49 @@ public class AnalyzerDiagnosticTests
     }
 
     [Fact]
+    public void DM006_NamesTheInternalLink_WhenAFlattenedChainWalksThroughIt()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Customer { public string Name { get; set; } = ""; }
+                public class Src { internal Customer Customer { get; set; } = new Customer(); }
+                public class Dst { public string CustomerName { get; set; } = ""; }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                public partial class UserProfile { }
+            }
+            """;
+
+        DiagnosticsWith(source, "DM006").Where(d => d.Id == "DM006").Select(d => d.GetMessage())
+            .Should().ContainSingle().Which.Should().Contain("'Customer' on 'Src'",
+                "the runtime mapper does not see an internal link, so it leaves CustomerName unset");
+    }
+
+    [Fact]
+    public void DM006_NamesTheTypeThatOwnsTheInternalLeaf_WhenAFlattenedChainEndsInIt()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Customer { internal string Name { get; set; } = ""; }
+                public class Src { public Customer Customer { get; set; } = new Customer(); }
+                public class Dst { public string CustomerName { get; set; } = ""; }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                public partial class UserProfile { }
+            }
+            """;
+
+        DiagnosticsWith(source, "DM006").Where(d => d.Id == "DM006").Select(d => d.GetMessage())
+            .Should().ContainSingle().Which.Should().Contain("'Name' on 'Customer'");
+    }
+
+    [Fact]
     public void DM006_IsNotReported_WhenOnlyPublicPropertiesAreMapped()
     {
         const string source = """

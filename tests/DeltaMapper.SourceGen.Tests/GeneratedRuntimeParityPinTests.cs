@@ -118,6 +118,47 @@ public class GeneratedRuntimeParityPinTests
         }
         """;
 
+    private const string InitOnlyFlattenedSource = """
+        #nullable enable
+        using DeltaMapper;
+
+        namespace MyApp
+        {
+            public class Customer { public int Age { get; set; } }
+
+            public class Src { public Customer? Customer { get; set; } }
+
+            public class Dst { public int CustomerAge { get; init; } = 99; }
+
+            [GenerateMap(typeof(Src), typeof(Dst))]
+            public partial class P { }
+
+            public class RuntimeProfile : Profile
+            {
+                public RuntimeProfile() => CreateMap<Src, Dst>();
+            }
+
+            public static class Probe
+            {
+                private static readonly IMapper Mapper = MapperConfiguration.Create(c => c.AddProfile<RuntimeProfile>()).CreateMapper();
+
+                public static int Runtime() => Mapper.Map<Src, Dst>(new Src()).CustomerAge;
+
+                public static int Generated() => P.MapSrcToDst(new Src()).CustomerAge;
+            }
+        }
+        """;
+
+    // Observed: an initializer cannot leave a member out, so a null link gives an init-only struct member its default.
+    [Fact]
+    public void AFlattenedInitOnlyStructMember_GeneratedGivesTheDefaultWhereRuntimeKeepsTheInitialValue()
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(InitOnlyFlattenedSource);
+
+        assembly.Call<int>("MyApp.Probe", "Generated").Should().Be(0);
+        assembly.Call<int>("MyApp.Probe", "Runtime").Should().Be(99);
+    }
+
     [Fact]
     public void Collections_GeneratedCopiesWhereRuntimeSharesTheSourceInstance()
     {

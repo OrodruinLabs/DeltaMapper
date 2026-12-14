@@ -8,7 +8,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
     internal static class MappingAnalyzer
     {
         /// <summary>Reports DM001, or DM009 if inherited, for each unmatched writable destination property.</summary>
-        /// <remarks>A source property matches by name and type; [IgnoreMember] and [MapMember] suppress it.</remarks>
+        /// <remarks>A source or flattened chain matches by name and type; the attributes suppress it.</remarks>
         public static void ReportUnmappedProperties(
             List<DiagnosticInfo> diagnostics,
             MappableProperties properties,
@@ -22,19 +22,18 @@ namespace DeltaMapper.SourceGen.Diagnostics
 
             foreach (var dstProp in properties.GetWritable(dst))
             {
-                if (MappableProperties.IsMarkedIgnored(dstProp) || config.IsIgnored(src, dst, dstProp.Name))
+                if (SourceMatching.IsIgnored(config, src, dst, dstProp))
                     continue;
 
-                var sourceName = config.SourceMemberFor(src, dst, dstProp.Name);
-                var sourceProp = MappableProperties.FindByName(srcReadableProps, sourceName);
+                var match = SourceMatching.Find(properties, config, src, dst, srcReadableProps, dstProp);
 
                 // A [MapMember] from an existing source property is DM004's to judge; a typo yields DM003 and DM001.
-                if (sourceProp is not null && config.FindMapMember(src, dst, dstProp.Name) is not null)
+                if (match is not null && config.FindMapMember(src, dst, dstProp.Name) is not null)
                     continue;
 
                 bool hasMatch = properties.CanFill(dstProp) &&
-                    sourceProp is { } srcProp &&
-                    PropertyAssignment.Build(srcProp, dstProp, (src, dst), knownPairs, config.FindNullSubstitute(src, dst, dstProp.Name)) is not null;
+                    match is not null &&
+                    PropertyAssignment.Build(match, properties, dstProp, (src, dst), knownPairs) is not null;
 
                 if (hasMatch)
                     continue;

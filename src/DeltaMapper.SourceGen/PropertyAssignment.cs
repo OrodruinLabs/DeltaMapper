@@ -21,6 +21,15 @@ namespace DeltaMapper.SourceGen
             NullSubstituteConfig? substitute)
             => Resolve(srcProp, dstProp, pair, knownPairs, substitute) is { } copy ? AssignmentOf(copy, dstProp) : null;
 
+        /// <summary>The assignment statement for a matched source, or null when the generator skips it.</summary>
+        public static string? Build(
+            SourceMatch match,
+            MappableProperties properties,
+            IPropertySymbol dstProp,
+            (INamedTypeSymbol Src, INamedTypeSymbol Dst) pair,
+            ProfilePairs knownPairs)
+            => Resolve(match, properties, dstProp, pair, knownPairs) is { } copy ? AssignmentOf(copy, dstProp) : null;
+
         /// <summary>The assignment statement that sets the destination property from a resolved copy.</summary>
         public static string AssignmentOf(MemberCopy copy, IPropertySymbol dstProp)
         {
@@ -28,18 +37,25 @@ namespace DeltaMapper.SourceGen
                 return $"dst.{dstProp.Name} = {copy.Value};";
 
             // A struct destination never takes the same-type route, so ForgiveTypeArguments is false here.
-            return IsNonNullableValueType(dstProp.Type)
+            return NullHandling.IsNonNullableValueType(dstProp.Type)
                 ? $"if ({access} is not null) dst.{dstProp.Name} = {copy.Value};"
                 : $"dst.{dstProp.Name} = {NullOrForgiven(access, copy)};";
         }
 
-        /// <summary>True for a struct member that cannot hold null, so a null source leaves it as it is.</summary>
-        private static bool IsNonNullableValueType(ITypeSymbol type)
-            => type.IsValueType && !ValueConversion.IsNullable(type);
-
         /// <summary>The value an object initializer gives the destination property from a resolved copy.</summary>
         public static string InitializerValueOf(MemberCopy copy)
             => copy.NonNullAccess is { } access ? NullOrForgiven(access, copy) : copy.Value;
+
+        /// <summary>How a matched source feeds the destination property, or null when skipped.</summary>
+        public static MemberCopy? Resolve(
+            SourceMatch match,
+            MappableProperties properties,
+            IPropertySymbol dstProp,
+            (INamedTypeSymbol Src, INamedTypeSymbol Dst) pair,
+            ProfilePairs knownPairs)
+            => match.IsFlattened
+                ? FlattenedCopy.Resolve(properties, match, dstProp)
+                : Resolve(match.Leaf, dstProp, pair, knownPairs, match.Substitute);
 
         /// <summary>How the source property feeds the destination property, or null when skipped.</summary>
         public static MemberCopy? Resolve(
@@ -51,7 +67,7 @@ namespace DeltaMapper.SourceGen
         {
             var copy = ResolveValue(srcProp, dstProp, pair, knownPairs, substitute);
             if (copy is not null)
-                copy.Source = srcProp;
+                copy.SourcePath = new[] { srcProp };
 
             return copy;
         }
@@ -90,7 +106,7 @@ namespace DeltaMapper.SourceGen
                 // No known pair: a same-type class member is copied, null included; a value type copies below.
                 if (dstComplex.IsReferenceType && ValueConversion.IsAssignable(srcProp.Type, dstType))
                 {
-                    var forgive = TypeArgumentsDiffer(srcProp.Type, dstType);
+                    var forgive = NullHandling.TypeArgumentsDiffer(srcProp.Type, dstType);
                     return new MemberCopy($"src.{srcName}", NonNullAccessOf(srcName, srcProp.Type), forgive);
                 }
             }
@@ -102,7 +118,7 @@ namespace DeltaMapper.SourceGen
                 var sameType = SymbolEqualityComparer.Default.Equals(srcProp.Type, dstType);
                 var isComplex = dstType is INamedTypeSymbol named && TypeShapes.IsComplexType(named);
                 return new MemberCopy(
-                    ForgiveMember(read, srcProp.Type, dstType, IsNullableReference(srcProp.Type)),
+                    NullHandling.ForgiveMember(read, srcProp.Type, dstType, NullHandling.IsNullableReference(srcProp.Type)),
                     plainRead: sameType && !isComplex);
             }
 
@@ -155,7 +171,7 @@ namespace DeltaMapper.SourceGen
                 var unwrapsSource = !SymbolEqualityComparer.Default.Equals(srcMapped, srcElement);
                 var castsToNullable = !SymbolEqualityComparer.Default.Equals(dstMapped, dstElement);
                 var mappedElementsDiffer = dstNamed.NullableAnnotation == NullableAnnotation.Annotated
-                    || HasNullableTypeArgument(dstNamed);
+                    || NullHandling.HasNullableTypeArgument(dstNamed);
 
                 var presized = TypeShapes.IsExactListOrArray(srcProp.Type) && TypeShapes.IsExactListOrArray(dstProp.Type);
                 var element = BuildElementValue(
@@ -194,50 +210,8 @@ namespace DeltaMapper.SourceGen
             var read = $"src.{srcProp.Name}";
             var maybeNull = srcProp.Type.IsReferenceType;
             var value = maybeNull ? $"{read}?{chain}" : read + chain;
-            return Forgive(value, NullIntoNonNullable(maybeNull, dstProp.Type) || elementsDiffer);
+            return NullHandling.Forgive(value, NullHandling.NullIntoNonNullable(maybeNull, dstProp.Type) || elementsDiffer);
         }
-
-        /// <summary>The member value with `!` when null enters a non-null member or type arguments differ.</summary>
-        private static string ForgiveMember(string value, ITypeSymbol srcType, ITypeSymbol dstType, bool maybeNull)
-            => Forgive(value, NullIntoNonNullable(maybeNull, dstType) || TypeArgumentsDiffer(srcType, dstType));
-
-        /// <summary>The value with `!` appended when the compiler would otherwise warn.</summary>
-        private static string Forgive(string value, bool wouldWarn) => wouldWarn ? value + "!" : value;
-
-        /// <summary>True when a value that may be null feeds a destination that is not annotated nullable.</summary>
-        private static bool NullIntoNonNullable(bool maybeNull, ITypeSymbol dstType)
-            => maybeNull && dstType.NullableAnnotation == NullableAnnotation.NotAnnotated;
-
-        /// <summary>True when two types equal but for nullability differ in it below the top level.</summary>
-        /// <remarks>An oblivious type argument differs from an annotated one; a numeric conversion does not.</remarks>
-        private static bool TypeArgumentsDiffer(ITypeSymbol srcType, ITypeSymbol dstType)
-            => SymbolEqualityComparer.Default.Equals(srcType, dstType)
-                && !SymbolEqualityComparer.IncludeNullability.Equals(
-                    srcType.WithNullableAnnotation(NullableAnnotation.NotAnnotated),
-                    dstType.WithNullableAnnotation(NullableAnnotation.NotAnnotated));
-
-        /// <summary>True when a type argument, at any depth, is a reference type annotated nullable.</summary>
-        /// <remarks>A generated factory returns its pair's type without such arguments.</remarks>
-        private static bool HasNullableTypeArgument(ITypeSymbol type)
-        {
-            switch (type)
-            {
-                case IArrayTypeSymbol array:
-                    return IsOrContainsNullableReference(array.ElementType);
-                case INamedTypeSymbol named:
-                    return named.TypeArguments.Any(IsOrContainsNullableReference);
-                default:
-                    return false;
-            }
-        }
-
-        /// <summary>True when the type is a reference type annotated nullable, or has such a type argument.</summary>
-        private static bool IsOrContainsNullableReference(ITypeSymbol type)
-            => IsNullableReference(type) || HasNullableTypeArgument(type);
-
-        /// <summary>True when a read of this type can be null: a reference type annotated nullable.</summary>
-        private static bool IsNullableReference(ITypeSymbol type)
-            => type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.Annotated;
 
         /// <summary>The expression that gives null for a null access and the value otherwise.</summary>
         private static string NullOr(string access, string value) => $"{access} is null ? default! : {value}";
@@ -322,52 +296,6 @@ namespace DeltaMapper.SourceGen
                     return true;
             }
             return false;
-        }
-
-        /// <summary>How one member is copied: its value, and what to do when the source is null.</summary>
-        internal sealed class MemberCopy
-        {
-            /// <summary>The expression of the destination member's value.</summary>
-            public string Value { get; }
-
-            /// <summary>The source property the copy reads; set by <see cref="Resolve"/>.</summary>
-            public IPropertySymbol? Source { get; internal set; }
-
-            /// <summary>The source access whose null gives a null member; null when the value is never null.</summary>
-            public string? NonNullAccess { get; }
-
-            /// <summary>True when the value needs `!` because its type arguments differ in nullability.</summary>
-            public bool ForgiveTypeArguments { get; }
-
-            /// <summary>The private method <see cref="Value"/> calls; null when it calls none.</summary>
-            public PresizedCopy? Presized { get; }
-
-            /// <summary>The private method <see cref="Value"/> calls to convert an enum; null when none.</summary>
-            public EnumCopy? EnumCopy { get; }
-
-            /// <summary>The pair of the profile the value maps each item through; null when it maps none.</summary>
-            public (INamedTypeSymbol Src, INamedTypeSymbol Dst)? ChildPair { get; }
-
-            /// <summary>True when the value is the same-typed source member read as is.</summary>
-            public bool IsPlainRead { get; }
-
-            public MemberCopy(
-                string value,
-                string? nonNullAccess = null,
-                bool forgiveTypeArguments = false,
-                PresizedCopy? presized = null,
-                (INamedTypeSymbol Src, INamedTypeSymbol Dst)? childPair = null,
-                bool plainRead = false,
-                EnumCopy? enumCopy = null)
-            {
-                Value = value;
-                NonNullAccess = nonNullAccess;
-                ForgiveTypeArguments = forgiveTypeArguments;
-                Presized = presized;
-                EnumCopy = enumCopy;
-                ChildPair = childPair;
-                IsPlainRead = plainRead;
-            }
         }
     }
 }

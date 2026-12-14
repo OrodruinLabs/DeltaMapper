@@ -6,12 +6,12 @@ namespace DeltaMapper.SourceGen
 {
     /// <summary>The members one pair maps, each with how its source feeds it.</summary>
     /// <remarks>Built by <c>EmitHelper.MembersOf</c>; every emitter reads this one list.</remarks>
-    internal sealed class ResolvedMembers : IReadOnlyList<(IPropertySymbol Destination, PropertyAssignment.MemberCopy Copy)>
+    internal sealed class ResolvedMembers : IReadOnlyList<(IPropertySymbol Destination, MemberCopy Copy)>
     {
-        private readonly IReadOnlyList<(IPropertySymbol Destination, PropertyAssignment.MemberCopy Copy)> _members;
+        private readonly IReadOnlyList<(IPropertySymbol Destination, MemberCopy Copy)> _members;
 
         public ResolvedMembers(
-            IReadOnlyList<(IPropertySymbol Destination, PropertyAssignment.MemberCopy Copy)> members,
+            IReadOnlyList<(IPropertySymbol Destination, MemberCopy Copy)> members,
             bool skipsMatchedMember)
         {
             _members = members;
@@ -23,9 +23,9 @@ namespace DeltaMapper.SourceGen
 
         public int Count => _members.Count;
 
-        public (IPropertySymbol Destination, PropertyAssignment.MemberCopy Copy) this[int index] => _members[index];
+        public (IPropertySymbol Destination, MemberCopy Copy) this[int index] => _members[index];
 
-        public IEnumerator<(IPropertySymbol Destination, PropertyAssignment.MemberCopy Copy)> GetEnumerator() => _members.GetEnumerator();
+        public IEnumerator<(IPropertySymbol Destination, MemberCopy Copy)> GetEnumerator() => _members.GetEnumerator();
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }

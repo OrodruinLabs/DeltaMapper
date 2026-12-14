@@ -232,7 +232,7 @@ using System.Linq;
                 .Select(member => (member.Destination, PropertyAssignment.InitializerValueOf(member.Copy)));
         }
 
-        private static List<string> AssignmentLines(IEnumerable<(IPropertySymbol Destination, PropertyAssignment.MemberCopy Copy)> members)
+        private static List<string> AssignmentLines(IEnumerable<(IPropertySymbol Destination, MemberCopy Copy)> members)
             => members.Select(member => PropertyAssignment.AssignmentOf(member.Copy, member.Destination)).ToList();
 
         /// <summary>The members of a pair that generated code sets, each with how its source feeds it.</summary>
@@ -245,15 +245,16 @@ using System.Linq;
             AttributeConfig? attrConfig)
         {
             var srcProps = properties.GetReadable(src);
-            var members = new List<(IPropertySymbol, PropertyAssignment.MemberCopy)>();
+            var members = new List<(IPropertySymbol, MemberCopy)>();
             var skipsMatchedMember = false;
 
             foreach (var dstProp in properties.GetWritable(dst).Where(properties.CanFill))
             {
-                if (MatchSource(attrConfig, src, dst, srcProps, dstProp) is not { } match)
+                if (SourceMatching.IsIgnored(attrConfig, src, dst, dstProp) ||
+                    SourceMatching.Find(properties, attrConfig, src, dst, srcProps, dstProp) is not { } match)
                     continue;
 
-                if (PropertyAssignment.Resolve(match.Source, dstProp, (src, dst), knownPairs, match.Substitute) is { } copy)
+                if (PropertyAssignment.Resolve(match, properties, dstProp, (src, dst), knownPairs) is { } copy)
                     members.Add((dstProp, copy));
                 else
                     skipsMatchedMember = true;
@@ -263,7 +264,7 @@ using System.Linq;
         }
 
         /// <summary>The lines of each private method a member's value calls.</summary>
-        private static IEnumerable<IReadOnlyList<string>> CopyMethodsOf(PropertyAssignment.MemberCopy copy)
+        private static IEnumerable<IReadOnlyList<string>> CopyMethodsOf(MemberCopy copy)
         {
             if (copy.Presized is { } presized)
                 yield return BuildCopyMethod(presized);
@@ -320,28 +321,6 @@ using System.Linq;
         /// <summary>The lines as one block, each after the first at the indent; a blank line stays bare.</summary>
         private static string JoinLines(IEnumerable<string> lines, string indent)
             => string.Join("\n", lines.Select((line, position) => position == 0 || line.Length == 0 ? line : indent + line));
-
-        /// <summary>The source property and [NullSubstitute] for a destination property, or null if skipped.</summary>
-        /// <remarks>A property is skipped when ignored, or when no readable source property matches it.</remarks>
-        private static (IPropertySymbol Source, NullSubstituteConfig? Substitute)? MatchSource(
-            AttributeConfig? attrConfig,
-            INamedTypeSymbol src,
-            INamedTypeSymbol dst,
-            IReadOnlyList<IPropertySymbol> srcProps,
-            IPropertySymbol dstProp)
-        {
-            if (MappableProperties.IsMarkedIgnored(dstProp) || (attrConfig?.IsIgnored(src, dst, dstProp.Name) ?? false))
-                return null;
-
-            // [MapMember] remaps the destination property to a different source property
-            var sourceName = attrConfig?.SourceMemberFor(src, dst, dstProp.Name) ?? dstProp.Name;
-
-            var source = MappableProperties.FindByName(srcProps, sourceName);
-            return source is null
-                ? null
-                : (source, attrConfig?.FindNullSubstitute(src, dst, dstProp.Name));
-        }
-
 
         /// <summary>Emits the [ModuleInitializer] file that registers a profile class's maps.</summary>
         /// <remarks>One file per profile class; one Register call per (src, dst) pair.</remarks>

@@ -37,8 +37,8 @@ namespace DeltaMapper.SourceGen.Diagnostics
 
             foreach (var (destination, copy) in members)
             {
-                if (copy.Source is { } source)
-                    _mapped.Add(new MappedMember(source, destination));
+                if (copy.SourcePath is { } path)
+                    _mapped.Add(new MappedMember(path, destination));
             }
         }
 
@@ -59,18 +59,20 @@ namespace DeltaMapper.SourceGen.Diagnostics
 
             foreach (var member in _mapped)
             {
-                ReportIfNonPublic(reportedSources, "Source", member.Source, _src);
-                ReportIfNonPublic(reportedDestinations, "Destination", member.Destination, _dst);
+                foreach (var source in member.SourcePath)
+                    ReportIfNonPublic(reportedSources, "Source", source);
+
+                ReportIfNonPublic(reportedDestinations, "Destination", member.Destination);
             }
         }
 
-        private void ReportIfNonPublic(HashSet<IPropertySymbol> reported, string role, IPropertySymbol property, INamedTypeSymbol owner)
+        private void ReportIfNonPublic(HashSet<IPropertySymbol> reported, string role, IPropertySymbol property)
         {
             if (property.DeclaredAccessibility == Accessibility.Public || !reported.Add(property))
                 return;
 
             _diagnostics.Add(DiagnosticInfo.Create(
-                DiagnosticDescriptors.NonPublicMember, _pairLocation, role, property.Name, owner.Name));
+                DiagnosticDescriptors.NonPublicMember, _pairLocation, role, property.Name, property.ContainingType.Name));
         }
 
         /// <summary>Reports DM007 for each [MapMember] that feeds a mapped init-only destination property.</summary>
@@ -142,13 +144,17 @@ namespace DeltaMapper.SourceGen.Diagnostics
         /// <summary>A destination property the map sets, with the source property the emitter reads for it.</summary>
         private readonly struct MappedMember
         {
-            public MappedMember(IPropertySymbol source, IPropertySymbol destination)
+            public MappedMember(IReadOnlyList<IPropertySymbol> sourcePath, IPropertySymbol destination)
             {
-                Source = source;
+                SourcePath = sourcePath;
                 Destination = destination;
             }
 
-            public IPropertySymbol Source { get; }
+            /// <summary>The source properties the emitter reads, outermost first.</summary>
+            public IReadOnlyList<IPropertySymbol> SourcePath { get; }
+
+            /// <summary>The source property whose value feeds the destination.</summary>
+            public IPropertySymbol Source => SourcePath[SourcePath.Count - 1];
 
             public IPropertySymbol Destination { get; }
         }
