@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Reflection;
 using DeltaMapper.Planning;
 using static DeltaMapper.Planning.TypeInspection;
 using static DeltaMapper.Runtime.BoxedCasts;
@@ -6,7 +7,7 @@ using static DeltaMapper.Runtime.MemberValueResolvers;
 
 namespace DeltaMapper.Runtime;
 
-/// <summary>Builds the one expression that creates, fills and returns the destination of a property-path map.</summary>
+/// <summary>Builds the one expression that creates, fills and returns the destination of a map.</summary>
 /// <remarks>Direct, nested and collection members are emitted inline; every other member runs its resolver.</remarks>
 internal sealed class TypeMapExpressionBuilder(
     TypeMapPlan plan,
@@ -24,6 +25,11 @@ internal sealed class TypeMapExpressionBuilder(
     private readonly ParameterExpression? _typedDestination =
         plan.DestinationType.IsValueType ? null : Expression.Variable(plan.DestinationType, "typedDst");
 
+    // The write strategy is chosen once: a constructor-built destination may have init-only members.
+    private readonly PropertyWrite _write = plan.Constructor == null ? AssignTyped : ConstructedPropertyWrite.Create;
+
+    private delegate Expression PropertyWrite(Expression boxedDestination, MemberExpression member, Expression value);
+
     private Type DestinationType => plan.DestinationType;
 
     internal Expression<Func<object, object?, MapperContext, object>> Build()
@@ -32,7 +38,7 @@ internal sealed class TypeMapExpressionBuilder(
         List<Expression> body =
         [
             Expression.Assign(_typedSource, Expression.Convert(_source, plan.SourceType)),
-            Expression.Assign(_destination, CreateDestination()),
+            CreateDestination(),
         ];
         if (_typedDestination != null)
         {
@@ -51,9 +57,14 @@ internal sealed class TypeMapExpressionBuilder(
             _source, _existing, _ctx);
     }
 
-    // ── The destination: the passed one, or a new one ───────────────────────
+    // ── The destination: built by its constructor, or the passed one, or a new one ──
 
     private Expression CreateDestination()
+        => plan.Constructor == null
+            ? Expression.Assign(_destination, CreateWithoutConstructor())
+            : ConstructDestination(plan.Constructor);
+
+    private Expression CreateWithoutConstructor()
     {
         var customFactory = plan.Configuration.CustomFactory;
         Expression created = customFactory == null
@@ -66,6 +77,50 @@ internal sealed class TypeMapExpressionBuilder(
     private static object CreateWithFactory(Func<object, object> factory, object source, Type destinationType)
         => factory(source)
            ?? throw new DeltaMapperException($"ConstructUsing factory returned null for mapping to '{destinationType.Name}'.");
+
+    // ── A constructor: arguments read inside the construction guard, then the call ──
+
+    private Expression ConstructDestination(ConstructorInfo constructor)
+    {
+        List<ParameterExpression> arguments = [];
+        List<Expression> body = [];
+        foreach (var parameter in plan.ConstructorParameters)
+        {
+            var value = ArgumentValue(parameter);
+            var argument = Expression.Variable(value.Type, parameter.Name);
+            arguments.Add(argument);
+            body.Add(Expression.Assign(argument, value));
+        }
+
+        body.Add(Expression.Assign(_destination, ConstructorCallExpression.Create(constructor, arguments)));
+        var destinationType = Expression.Constant(DestinationType, typeof(Type));
+        return Expression.Block(
+            arguments,
+            Expression.Call(_ctx, nameof(MapperContext.BeginConstruction), null, _source, destinationType),
+            Expression.TryFinally(
+                Expression.Block(body),
+                Expression.Call(_ctx, nameof(MapperContext.EndConstruction), null, _source, destinationType)));
+    }
+
+    /// <summary>A plain copy typed as the parameter, else an object: the resolver's value or the fallback.</summary>
+    private Expression ArgumentValue(MemberPlan parameter)
+    {
+        if (parameter.EmptyCollectionType is { } collectionType)
+            return Expression.Convert(Expression.New(collectionType), typeof(object));
+        if (IsPlainCopy(parameter) && parameter.Conversion == ConversionKind.Direct
+            && ConstructorCallExpression.CanBeTyped(parameter.Type))
+            return DirectValue(parameter);
+
+        Expression fallback = Expression.Constant(parameter.Fallback, typeof(object));
+        if (resolverFor(parameter) is not { } resolver)
+            return fallback;
+
+        var value = Expression.Variable(typeof(object), "value");
+        return Expression.Block(
+            [value],
+            Expression.Assign(value, Expression.Invoke(Expression.Constant(resolver), _source, _ctx)),
+            Expression.Condition(Expression.ReferenceEqual(value, Expression.Constant(Skip)), fallback, value));
+    }
 
     private Expression RegisterDestination()
     {
@@ -82,14 +137,14 @@ internal sealed class TypeMapExpressionBuilder(
             body.Add(Expression.Invoke(Expression.Constant(hook), _source, _destination));
     }
 
-    private Expression DestinationMember(MemberPlan member)
+    private MemberExpression DestinationMember(MemberPlan member)
         => Expression.Property(_typedDestination ?? CastDestination(_destination, DestinationType), member.Property!);
 
     // ── One member: inline when it is a plain copy, else through its resolver ──
 
     private Expression? MapMember(MemberPlan member)
     {
-        var inline = member is { Kind: MemberMapKind.SourceMember, HasCondition: false }
+        var inline = IsPlainCopy(member)
             ? member.Conversion switch
             {
                 ConversionKind.Direct => AssignDirect(member),
@@ -105,13 +160,24 @@ internal sealed class TypeMapExpressionBuilder(
         return resolver == null ? null : AssignResolved(member, resolver);
     }
 
+    private static bool IsPlainCopy(MemberPlan member)
+        => member is { Kind: MemberMapKind.SourceMember, HasCondition: false };
+
+    private Expression WriteMember(MemberPlan member, Expression value)
+        => _write(_destination, DestinationMember(member), value);
+
+    /// <summary>Writes a typed value, or an object to cast.</summary>
+    private static Expression AssignTyped(Expression boxedDestination, MemberExpression member, Expression value)
+        => Expression.Assign(member, value.Type == typeof(object) ? CastValue(value, member.Type) : value);
+
     private Expression ReadSource(MemberPlan member) => Expression.Property(_typedSource, member.Source!.Properties[0]);
 
-    private Expression AssignDirect(MemberPlan member)
+    private Expression AssignDirect(MemberPlan member) => WriteMember(member, DirectValue(member));
+
+    private Expression DirectValue(MemberPlan member)
     {
         var value = ReadSource(member);
-        return Expression.Assign(DestinationMember(member),
-            value.Type == member.Type ? value : Expression.Convert(value, member.Type));
+        return value.Type == member.Type ? value : Expression.Convert(value, member.Type);
     }
 
     private Expression AssignResolved(MemberPlan member, ValueResolver resolver)
@@ -122,7 +188,7 @@ internal sealed class TypeMapExpressionBuilder(
             Expression.Assign(value, Expression.Invoke(Expression.Constant(resolver), _source, _ctx)),
             Expression.IfThen(
                 Expression.ReferenceNotEqual(value, Expression.Constant(Skip)),
-                Expression.Assign(DestinationMember(member), CastValue(value, member.Type))));
+                WriteMember(member, value)));
     }
 
     // ── A nested member: null, identity check, then the child's compiled map ──
@@ -134,10 +200,10 @@ internal sealed class TypeMapExpressionBuilder(
             return null;
 
         var value = Expression.Variable(member.SourceValueType!, "nested");
-        var assignMapped = Expression.Assign(DestinationMember(member), CastValue(MapThroughChild(value, member.Type, child), member.Type));
+        var assignMapped = WriteMember(member, MapThroughChild(value, member.Type, child));
         var isNotNull = Expression.ReferenceNotEqual(value, Expression.Constant(null, value.Type));
         Expression assignWhenNull = AssignsNullNestedValue(member)
-            ? Expression.Assign(DestinationMember(member), Expression.Constant(null, member.Type))
+            ? WriteMember(member, Expression.Constant(null, member.Type))
             : Expression.Empty();
         return Expression.Block(
             [value],
@@ -167,7 +233,7 @@ internal sealed class TypeMapExpressionBuilder(
         var copy = CollectionLoopExpression.Copy(ReadSource(member), member.Type, mapElement);
         return Expression.IfThen(
             Expression.Not(Expression.Property(_ctx, nameof(MapperContext.IsProxyMapping))),
-            Expression.Assign(DestinationMember(member), copy));
+            WriteMember(member, copy));
     }
 
     private static bool IsListOrArrayOf(Type collectionType, Type element)
