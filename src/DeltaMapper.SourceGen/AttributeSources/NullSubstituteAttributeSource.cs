@@ -21,14 +21,14 @@ namespace DeltaMapper.SourceGen.AttributeSources
                     /// <summary>The destination member that takes the value.</summary>
                     public string MemberName { get; }
                     /// <summary>The value used when the source member is null.</summary>
-                    public object Value { get; }
+                    public object? Value { get; }
 
                     /// <summary>Creates the attribute for one destination member of a pair.</summary>
                     /// <param name="sourceType">The source type of the map.</param>
                     /// <param name="destinationType">The destination type of the map.</param>
                     /// <param name="memberName">The destination member that takes the value.</param>
-                    /// <param name="value">The value used when the source member is null.</param>
-                    public NullSubstituteAttribute(System.Type sourceType, System.Type destinationType, string memberName, object value)
+                    /// <param name="value">The value used when the source member is null; null applies none.</param>
+                    public NullSubstituteAttribute(System.Type sourceType, System.Type destinationType, string memberName, object? value)
                     {
                         SourceType = sourceType;
                         DestinationType = destinationType;

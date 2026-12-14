@@ -358,11 +358,11 @@ public sealed class NullSubstituteAttribute : Attribute
         Type sourceType,
         Type destinationType,
         string memberName,
-        object value) { }
+        object? value) { }
 }
 ```
 
-Emits a null-coalesce in the generated assignment so that `value` is used when the source member is null. Equivalent to `.ForMember(d => d.Prop, o => o.NullSubstitute(value))` in a runtime Profile.
+Emits a null-coalesce in the generated assignment so that `value` is used when the source member is null. Equivalent to `.ForMember(d => d.Prop, o => o.NullSubstitute(value))` in a runtime Profile. A null `value` applies no substitute.
 
 ```csharp
 [GenerateMap(typeof(User), typeof(UserDto))]

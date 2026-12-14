@@ -130,7 +130,7 @@ namespace DeltaMapper.SourceGen
                 }
                 else if (attrFullName == NullSubstituteAttributeSource.AttributeName)
                 {
-                    // NullSubstituteAttribute(Type sourceType, Type destinationType, string memberName, object value)
+                    // NullSubstituteAttribute(Type sourceType, Type destinationType, string memberName, object? value)
                     if (args.Length == 4
                         && args[0].Value is INamedTypeSymbol nullSrc
                         && args[1].Value is INamedTypeSymbol nullDst

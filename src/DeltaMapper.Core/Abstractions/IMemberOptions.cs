@@ -12,6 +12,7 @@ public interface IMemberOptions<TSrc>
     void Ignore();
 
     /// <summary>Use the specified value when the source value is null.</summary>
+    /// <param name="value">The substitute; null applies no substitute.</param>
     void NullSubstitute(object? value);
 
     /// <summary>Only map this member when the condition is true.</summary>

@@ -126,9 +126,11 @@ public sealed class NullSubstituteAttribute : Attribute
         Type sourceType,
         Type destinationType,
         string memberName,
-        object value) { }
+        object? value) { }
 }
 ```
+
+A null `value` applies no substitute.
 
 ### Multi-pair profiles
 
