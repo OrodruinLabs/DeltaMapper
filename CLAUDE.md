@@ -54,6 +54,7 @@ Turn on the hooks once per clone: `git config core.hooksPath .githooks`.
   CI runs once (`.github/workflows/ci.yml`), then fast-forwards `main` only if CI passed at that exact SHA. Main's
   ruleset requires the `build-and-test` check.
 - Never push to `main` or `land/*` yourself (`.githooks/pre-push` refuses it). Never `git stash`.
+- A lane may push `HEAD:check/<branch>` to run the full verify on hosted runners; `land/**` and main stay the coordinator's.
 - NuGet publishing happens only through `publish.yml`, when the owner publishes a GitHub release. Never run
   `dotnet nuget push`, never create a release.
 
