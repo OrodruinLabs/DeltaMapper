@@ -26,7 +26,9 @@ public class NullSubstituteProjectionConversionTests
     public class ConcreteListOuter { public List<Inner>? Items { get; set; } }
 
     public enum Color { Red, Green }
+    public enum SmallColor : byte { Red, Green }
     public enum Shade { Green = 10, Red = 20 }
+    public class SmallColorSource { public SmallColor Tint { get; set; } }
     public class ColorSource { public Color? Tint { get; set; } }
     public class ShadeDest { public Shade? Tint { get; set; } }
     public class ShadeValueDest { public Shade Tint { get; set; } }
@@ -113,6 +115,12 @@ public class NullSubstituteProjectionConversionTests
         => Project<ColorSource, ShadeValueDest>(new ColorSource { Tint = Color.Green }, p =>
             p.Pair<ColorSource, ShadeValueDest>().ForMember(d => d.Tint, o => o.NullSubstitute(Shade.Red)))
             .Tint.Should().Be((Shade)(int)Color.Green);
+
+    [Fact]
+    public void An_enum_with_another_underlying_type_keeps_its_number_as_Map_does()
+        => Project<SmallColorSource, ShadeValueDest>(new SmallColorSource { Tint = SmallColor.Green }, p =>
+            p.Pair<SmallColorSource, ShadeValueDest>().ForMember(d => d.Tint, o => o.NullSubstitute(Shade.Red)))
+            .Tint.Should().Be((Shade)(int)SmallColor.Green);
 
     [Fact]
     public void Released_1_3_1_result_a_list_the_member_type_can_hold_keeps_its_instance()
