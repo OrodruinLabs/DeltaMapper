@@ -63,6 +63,7 @@ public class OrderProfile : Profile
 | `ForMember(dst => dst.Prop, o => o.MapFrom(src => ...))` | Custom value resolver |
 | `ForMember(dst => dst.Prop, o => o.Ignore())` | Skip this destination member |
 | `ForMember(dst => dst.Prop, o => o.NullSubstitute(value))` | Use `value` when source is null |
+| `ForMember(dst => dst.Prop, o => o.Condition(src => ...))` | Map the member only when the condition is true (see [Conditional mapping](#conditional-mapping)) |
 
 Configure each destination member in one `ForMember` call (`o => { o.Condition(...); o.MapFrom(...); }`). When a member is configured more than once, the first configuration is used and later ones are ignored; on a map that uses [`IncludeMembers`](#includemembers), it is an error when the configuration is built.
 
@@ -198,11 +199,7 @@ var array = mapper.Map<StudentDto[]>(students);             // works!
 
 ### Diff paths
 
-`Patch` names each change by a path in `PropertyChange.PropertyName`. A nested object uses dot-notation (`Address.City`). `Patch` compares a collection by its entries and nothing else: an `IDictionary` by key, an `ISet<T>` or `IReadOnlySet<T>` by membership, and any other `ICollection`, `ICollection<T>` or `IReadOnlyCollection<T>` (lists, arrays, queues, stacks, linked lists, key and value collections) by position. Any other value, including a lazy sequence, a custom `IEnumerable` or a type that is an `IDictionary<K, V>` or `IReadOnlyDictionary<K, V>` but not an `IDictionary`, is compared by its public properties, as in 1.3.1. A collection compared by position reports each entry at `Member[i]`, each element compared as a member is, by value or by its public properties (`Items[0].Name`, `Rows[0][1]`). A multi-dimensional array member is compared element by element at `Member[i,j]` (`Grid[0,1]`); when its dimensions change it is one `Modified` entry for the member. A dictionary (any `IDictionary` that is not also an `IList`) is compared by key at `Member[key]` as `Modified`, `Added` or `Removed`; keys match by `Equals` and are formatted with `CultureInfo.InvariantCulture`; an entry value is compared as a member is (`ByKey[k].Name`, `Groups[k][0]`, `Nested[k][x]`). A set is compared by membership: an element only in the source is `Added` and one only in the destination is `Removed`, both at the path of the set member (`Tags`), with the element in `To` or `From`; elements match by `Equals`, so a class without an `Equals` override shows each instance as `Removed` and `Added`. Because set entries repeat the member path, group changes by `PropertyName` with `GroupBy`, not `ToDictionary`. A member whose value changes to a different kind of collection (a set to a list, or a list to a dictionary or an object) is one `Modified` entry for the member.
-
-A pair of objects (the value before and the value after) already being compared the same way (by properties, by position, by key or by membership) higher up the same path is skipped; the same pair under two sibling members is reported under both.
-
-Paths are not escaped: the key `"0"` and the key `0` read the same, and a `]` or `.` inside a key appears as written.
+How `Patch` names each change is in [Change tracking](change-tracking.md#diff-paths).
 
 ## Projections (`ProjectTo`, `GetProjection`)
 
@@ -537,6 +534,24 @@ MapperConfigurationBuilder CreateTypeConverter<TSource, TDest>(Func<TSource, TDe
 ```
 
 A converter is only invoked when the source and destination property types differ. Same-type properties continue to use the direct convention assignment path. When the source value is null the converter is not called; the destination receives null or default.
+
+## Conditional mapping
+
+Skip a property mapping when a condition is not met. The destination property keeps its default or existing value.
+
+```csharp
+public class OrderProfile : Profile
+{
+    public OrderProfile()
+    {
+        CreateMap<Order, OrderDto>()
+            .ForMember(d => d.Discount, o => o.Condition(s => s.IsPremiumCustomer))
+            .ForMember(d => d.Notes, o => o.Condition(s => s.Notes != null));
+    }
+}
+```
+
+Conditions work alongside `MapFrom` and `NullSubstitute`. The condition is evaluated first, and if false the member option is skipped entirely. `Ignore` and `Condition` cannot be combined on the same member; use `Condition` alone to conditionally skip mapping.
 
 ## Records and Init-Only Properties
 

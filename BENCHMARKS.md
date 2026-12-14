@@ -12,7 +12,9 @@ These benchmarks compare DeltaMapper's three call paths against Mapperly, AutoMa
 
 Measured on 2026-12-14 with DeltaMapper at commit 73c6d33 (version 1.3.2 plus the changes listed under Unreleased in the [changelog](CHANGELOG.md)).
 
-Each table comes from one run of the `benchmarks.yml` workflow on a GitHub-hosted runner, with BenchmarkDotNet's default job, and lists its own environment. The runs used different CPUs: compare rows within a table, not across tables.
+Each table comes from one run of the `benchmarks.yml` workflow on a GitHub-hosted runner, with BenchmarkDotNet's default job, and lists its own environment.
+
+The peers are Mapperly 4.3.1 and AutoMapper 14.0.0. The runs used different CPUs: compare rows within a table, not across tables.
 
 Results depend on hardware and load. Run the suite on your own machine for numbers that matter to you (see [Run locally](#run-locally)).
 
