@@ -172,7 +172,9 @@ internal static class TypeInspection
         return writable.Any(IsInitOnly) && !writable.Any(HasPublicOrInternalNonInitSetter);
     }
 
-    private static bool HasPublicOrInternalNonInitSetter(PropertyInfo property)
+    /// <summary>True when the property has a non-init setter that is public, internal or protected internal.</summary>
+    /// <remarks>The generated path writes exactly these properties; the runtime in-place fill follows it.</remarks>
+    internal static bool HasPublicOrInternalNonInitSetter(PropertyInfo property)
     {
         var setter = property.GetSetMethod(nonPublic: true);
         return setter is { IsPrivate: false, IsFamily: false, IsFamilyAndAssembly: false } && !IsInitOnly(property);

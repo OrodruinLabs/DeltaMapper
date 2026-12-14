@@ -13,8 +13,10 @@ internal sealed class TypeMapExpressionBuilder(
     TypeMapPlan plan,
     InlinableChildren children,
     IdentityAnalysis analysis,
-    Func<MemberPlan, ValueResolver?> resolverFor)
+    Func<MemberPlan, ValueResolver?> resolverFor,
+    bool fillsExistingInPlace)
 {
+    private readonly Dictionary<MemberPlan, ValueResolver?> _resolvers = new(ReferenceEqualityComparer.Instance);
     private readonly MapIdentity _identity = analysis.IdentityOf(plan);
     private readonly ParameterExpression _source = Expression.Parameter(typeof(object), "src");
     private readonly ParameterExpression _existing = Expression.Parameter(typeof(object), "existing");
@@ -28,6 +30,11 @@ internal sealed class TypeMapExpressionBuilder(
 
     // The write strategy is chosen once: a constructor-built destination may have init-only members.
     private readonly PropertyWrite _write = plan.Constructor == null ? AssignTyped : ConstructedPropertyWrite.Create;
+
+    // Chosen once: a constructed class with a settable member takes the passed instance instead of a new one.
+    private readonly bool _fillsInPlace = fillsExistingInPlace
+        && plan is { Constructor: not null, DestinationType.IsValueType: false }
+        && plan.Members.Any(IsSettable);
 
     private delegate Expression PropertyWrite(Expression boxedDestination, MemberExpression member, Expression value);
 
@@ -54,7 +61,7 @@ internal sealed class TypeMapExpressionBuilder(
 
         body.Add(RegisterDestination());
         AddHook(body, plan.Configuration.BeforeMapAction);
-        body.AddRange(plan.Properties.Select(MapMember).OfType<Expression>());
+        body.AddRange(MemberWrites());
         AddHook(body, plan.Configuration.AfterMapAction);
         body.Add(_destination);
 
@@ -66,9 +73,17 @@ internal sealed class TypeMapExpressionBuilder(
     // ── The destination: built by its constructor, or the passed one, or a new one ──
 
     private Expression CreateDestination()
-        => plan.Constructor == null
-            ? Expression.Assign(_destination, CreateWithoutConstructor())
-            : ConstructDestination(plan.Constructor);
+    {
+        if (plan.Constructor == null)
+            return Expression.Assign(_destination, CreateWithoutConstructor());
+
+        var constructed = ConstructDestination(plan.Constructor);
+        return _fillsInPlace
+            ? Expression.IfThenElse(ExistingIsPassed(), Expression.Assign(_destination, _existing), constructed)
+            : constructed;
+    }
+
+    private Expression ExistingIsPassed() => Expression.ReferenceNotEqual(_existing, Expression.Constant(null));
 
     private Expression CreateWithoutConstructor()
     {
@@ -124,7 +139,7 @@ internal sealed class TypeMapExpressionBuilder(
             return DirectValue(parameter);
 
         Expression fallback = Expression.Constant(parameter.Fallback, typeof(object));
-        if (resolverFor(parameter) is not { } resolver)
+        if (ResolverOf(parameter) is not { } resolver)
             return fallback;
 
         var value = Expression.Variable(typeof(object), "value");
@@ -151,6 +166,49 @@ internal sealed class TypeMapExpressionBuilder(
     private MemberExpression DestinationMember(MemberPlan member)
         => Expression.Property(_typedDestination ?? CastDestination(_destination, DestinationType), member.Property!);
 
+    // ── The member writes; in place, init members are written only to a new instance ──
+
+    private IEnumerable<Expression> MemberWrites() => PropertyWrites().Concat(ParameterWrites());
+
+    /// <summary>The write of each property; in place, an init-only one is written only to a new instance.</summary>
+    private IEnumerable<Expression> PropertyWrites()
+    {
+        foreach (var property in plan.Properties)
+        {
+            if (MapMember(property) is not { } write)
+                continue;
+
+            yield return _fillsInPlace && IsInitOnly(property)
+                ? Expression.IfThen(Expression.Not(ExistingIsPassed()), write)
+                : write;
+        }
+    }
+
+    /// <summary>In place, a constructor parameter is written to its settable property; none otherwise.</summary>
+    private IEnumerable<Expression> ParameterWrites()
+    {
+        if (!_fillsInPlace)
+            yield break;
+
+        foreach (var parameter in plan.ConstructorParameters.Where(IsSettable))
+        {
+            if (MapMember(parameter) is { } write)
+                yield return Expression.IfThen(ExistingIsPassed(), write);
+        }
+    }
+
+    private static bool IsInitOnly(MemberPlan member) => member.Property is { } property && TypeInspection.IsInitOnly(property);
+
+    private static bool IsSettable(MemberPlan member)
+        => member.Property is { } property && HasPublicOrInternalNonInitSetter(property);
+
+    private ValueResolver? ResolverOf(MemberPlan member)
+    {
+        if (!_resolvers.TryGetValue(member, out var resolver))
+            _resolvers[member] = resolver = resolverFor(member);
+        return resolver;
+    }
+
     // ── One member: inline when it is a plain copy, else through its resolver ──
 
     private Expression? MapMember(MemberPlan member)
@@ -167,7 +225,7 @@ internal sealed class TypeMapExpressionBuilder(
         if (inline != null)
             return inline;
 
-        var resolver = resolverFor(member);
+        var resolver = ResolverOf(member);
         return resolver == null ? null : AssignResolved(member, resolver);
     }
 

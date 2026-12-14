@@ -12,6 +12,7 @@ public sealed class MapperConfigurationBuilder
     private readonly List<Profile> _profiles = [];
     private readonly List<IMappingMiddleware> _middlewares = [];
     private readonly Dictionary<(Type, Type), Func<object?, object?>> _typeConverters = new();
+    private bool _fillsExistingDestinationsInPlace;
 
     /// <summary>Adds a mapping profile by type (instantiates via parameterless constructor).</summary>
     public MapperConfigurationBuilder AddProfile<TProfile>() where TProfile : Profile, new()
@@ -111,6 +112,13 @@ public sealed class MapperConfigurationBuilder
         return this;
     }
 
+    /// <summary>Fills a passed instance of a constructed class that has a settable member; init values stay.</summary>
+    public MapperConfigurationBuilder FillExistingDestinationsInPlace()
+    {
+        _fillsExistingDestinationsInPlace = true;
+        return this;
+    }
+
     /// <summary>Compiles all registered profiles into an immutable configuration.</summary>
     /// <remarks>Each type map resolves once into a plan shared by delegates, projections and validation.</remarks>
     public MapperConfiguration Build()
@@ -135,7 +143,7 @@ public sealed class MapperConfigurationBuilder
             .ToDictionary(
                 pair => pair.Key,
                 pair => MemberPlanResolver.Resolve(pair.Value, _typeConverters, latestMaps.Keys));
-        var compiled = TypeMapCompiler.CompileAll(latestPlans, _typeConverters, _middlewares.Count > 0);
+        var compiled = TypeMapCompiler.CompileAll(latestPlans, _typeConverters, _middlewares.Count > 0, _fillsExistingDestinationsInPlace);
 
         var buildErrors = ConfigurationValidator.BuildErrors(latestPlans.Values);
         if (buildErrors.Count > 0)

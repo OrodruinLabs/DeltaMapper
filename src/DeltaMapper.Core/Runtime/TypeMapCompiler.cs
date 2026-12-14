@@ -11,7 +11,8 @@ internal static class TypeMapCompiler
     internal static Dictionary<(Type, Type), CompiledMap> CompileAll(
         IReadOnlyDictionary<(Type, Type), TypeMapPlan> plans,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
-        bool hasMiddleware)
+        bool hasMiddleware,
+        bool fillsExistingInPlace)
     {
         var maps = plans.ToDictionary(plan => plan.Key, _ => new CompiledMap());
         var children = hasMiddleware ? InlinableChildren.None : InlinableChildren.For(maps);
@@ -19,7 +20,7 @@ internal static class TypeMapCompiler
         var contextUse = ContextUseAnalysis.For(plans, children, identity);
         foreach (var ((sourceType, destinationType), plan) in plans)
             maps[(sourceType, destinationType)].Bind(
-                Compile(plan, typeConverters, children, identity), contextUse.Uses(sourceType, destinationType));
+                Compile(plan, typeConverters, children, identity, fillsExistingInPlace), contextUse.Uses(sourceType, destinationType));
         return maps;
     }
 
@@ -27,10 +28,11 @@ internal static class TypeMapCompiler
         TypeMapPlan plan,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
         InlinableChildren children,
-        IdentityAnalysis identity)
+        IdentityAnalysis identity,
+        bool fillsExistingInPlace)
     {
         var builder = new TypeMapExpressionBuilder(
-            plan, children, identity, member => BuildValue(member, typeConverters, NullResultOf(member)));
+            plan, children, identity, member => BuildValue(member, typeConverters, NullResultOf(member)), fillsExistingInPlace);
         return builder.Build().Compile();
     }
 

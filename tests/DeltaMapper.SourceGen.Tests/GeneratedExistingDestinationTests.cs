@@ -62,13 +62,20 @@ public class GeneratedExistingDestinationTests
                     CreateMap<Visit, InitOnlyVisit>();
                     CreateMap<Visit, MixedVisit>();
                     CreateMap<Visit, SettableVisit>();
+                    CreateMap<Visit, OptionalArgumentVisit>();
+                    CreateMap<Visit, InternalSetVisit>();
+                    CreateMap<Visit, ProtectedInternalSetVisit>();
                 }
             }
 
             public static class Probe
             {
-                private static IMapper MapperFor(bool runtime) => MapperConfiguration
-                    .Create(c => { if (runtime) c.AddProfile<RuntimeProfile>(); else c.AddProfile<GeneratedOnlyProfile>(); })
+                private static IMapper MapperFor(bool runtime, bool fillInPlace = false) => MapperConfiguration
+                    .Create(c =>
+                    {
+                        if (fillInPlace) c.FillExistingDestinationsInPlace();
+                        if (runtime) c.AddProfile<RuntimeProfile>(); else c.AddProfile<GeneratedOnlyProfile>();
+                    })
                     .CreateMapper();
 
                 private static IMapper MapperWithMiddleware() => MapperConfiguration
@@ -107,6 +114,24 @@ public class GeneratedExistingDestinationTests
                 public static string MapIntoMixed(bool runtime) => MapInto(runtime, new MixedVisit { Id = 1, Label = "old" },
                     (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
 
+                public static string MapIntoMixedFillingInPlace(bool runtime) => MapInto(MapperFor(runtime, fillInPlace: true),
+                    new MixedVisit { Id = 1, Label = "old" }, (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
+                public static string PatchMixedFillingInPlace(bool runtime) => Patch(MapperFor(runtime, fillInPlace: true),
+                    new MixedVisit { Id = 1, Label = "old" }, d => (d.Id, d.Label));
+
+                public static string MapIntoInitOnlyFillingInPlace(bool runtime) => MapInto(MapperFor(runtime, fillInPlace: true),
+                    new InitOnlyVisit { Id = 1, Label = "old" }, (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
+                public static string MapIntoOptionalArgumentFillingInPlace(bool runtime) => MapInto(MapperFor(runtime, fillInPlace: true),
+                    new OptionalArgumentVisit { Id = 1, Label = "old" }, (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
+                public static string MapIntoInternalSetFillingInPlace(bool runtime) => MapInto(MapperFor(runtime, fillInPlace: true),
+                    new InternalSetVisit { Id = 1, Label = "old" }, (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
+                public static string MapIntoProtectedInternalSetFillingInPlace(bool runtime) => MapInto(MapperFor(runtime, fillInPlace: true),
+                    new ProtectedInternalSetVisit { Id = 1, Label = "old" }, (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
                 public static string MapIntoOptionalArgument(bool runtime) => MapInto(runtime, new OptionalArgumentVisit { Id = 1, Label = "old" },
                     (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
 
@@ -136,8 +161,11 @@ public class GeneratedExistingDestinationTests
                 }
 
                 private static string Patch<TDestination>(bool runtime, TDestination existing, Func<TDestination, (int Id, string Label)> read)
+                    => Patch(MapperFor(runtime), existing, read);
+
+                private static string Patch<TDestination>(IMapper mapper, TDestination existing, Func<TDestination, (int Id, string Label)> read)
                 {
-                    var diff = MapperFor(runtime).Patch(Visit(), existing);
+                    var diff = mapper.Patch(Visit(), existing);
                     return $"{ReferenceEquals(diff.Result, existing)}|{read(diff.Result)}|{read(existing)}|{string.Join(",", diff.Changes.Select(c => c.PropertyName))}";
                 }
             }
@@ -176,6 +204,21 @@ public class GeneratedExistingDestinationTests
     {
         var assembly = GeneratorTestHelper.CompileAndLoad(Source);
 
+        assembly.Call<string>("MyApp.Probe", probe, false).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("MapIntoMixedFillingInPlace", "True|(3, old)|(3, old)")]
+    [InlineData("PatchMixedFillingInPlace", "True|(3, old)|(3, old)|Id")]
+    [InlineData("MapIntoInitOnlyFillingInPlace", "False|(3, VIP)|(1, old)")]
+    [InlineData("MapIntoOptionalArgumentFillingInPlace", "True|(3, VIP)|(3, VIP)")]
+    [InlineData("MapIntoInternalSetFillingInPlace", "True|(3, old)|(3, old)")]
+    [InlineData("MapIntoProtectedInternalSetFillingInPlace", "True|(3, old)|(3, old)")]
+    public void ARuntimeMapThatFillsInPlace_GivesTheGeneratedResult(string probe, string expected)
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(Source);
+
+        assembly.Call<string>("MyApp.Probe", probe, true).Should().Be(expected);
         assembly.Call<string>("MyApp.Probe", probe, false).Should().Be(expected);
     }
 
