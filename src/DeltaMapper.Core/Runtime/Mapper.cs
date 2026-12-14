@@ -31,7 +31,7 @@ public sealed class Mapper : IMapper
         if (_config.TryGetMap(srcType, dstType, out var map))
         {
             return _fastPathEnabled
-                ? (TDestination)map.Execute(source, null, MapperContext.ForSingleRoot(_config))
+                ? (TDestination)map.Execute(source, null, MapperContext.ForCompiledMap(_config, map))
                 : MapFromSingleRoot<TDestination>(source, srcType);
         }
 

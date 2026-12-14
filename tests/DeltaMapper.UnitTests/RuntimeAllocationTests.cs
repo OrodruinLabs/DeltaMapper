@@ -21,31 +21,29 @@ public class RuntimeAllocationTests
     }
 
     [Fact]
-    public void Map_FlatPair_AllocatesOnlyTheDestinationAndTheContext()
+    public void Map_FlatPair_AllocatesOnlyTheDestination()
     {
         var config = ConfigurationFor(p => p.Add<StringSource, StringDestination>());
         var mapper = config.CreateMapper();
         var source = new StringSource { First = "a", Second = "b", Third = "c" };
 
         var mapped = AllocationMeter.BytesPerCall(() => mapper.Map<StringSource, StringDestination>(source));
-        var expected = AllocationMeter.BytesPerCall(() => new StringDestination { First = source.First, Second = source.Second, Third = source.Third })
-            + AllocationMeter.BytesPerCall(() => new MapperContext(config));
+        var expected = AllocationMeter.BytesPerCall(() => new StringDestination { First = source.First, Second = source.Second, Third = source.Third });
 
-        mapped.Should().BeLessThanOrEqualTo(expected, "a pair no other map can reach again keeps no identity table");
+        mapped.Should().BeLessThanOrEqualTo(expected, "a pair that keeps no identity state runs on a shared read-only context");
     }
 
     [Fact]
-    public void Map_NestedMemberReachedOnce_AllocatesOnlyTheDestinationsAndTheContext()
+    public void Map_NestedMemberReachedOnce_AllocatesOnlyTheDestinations()
     {
         var config = ConfigurationFor(p => { p.Add<Line, LineDto>(); p.Add<NestedOrder, NestedOrderDto>(); });
         var mapper = config.CreateMapper();
         var order = new NestedOrder { Main = new Line { Id = 1, Label = "a" } };
 
         var mapped = AllocationMeter.BytesPerCall(() => mapper.Map<NestedOrder, NestedOrderDto>(order));
-        var expected = AllocationMeter.BytesPerCall(() => new NestedOrderDto { Main = new LineDto { Id = order.Main.Id, Label = order.Main.Label } })
-            + AllocationMeter.BytesPerCall(() => new MapperContext(config));
+        var expected = AllocationMeter.BytesPerCall(() => new NestedOrderDto { Main = new LineDto { Id = order.Main.Id, Label = order.Main.Label } });
 
-        mapped.Should().BeLessThanOrEqualTo(expected, "a child reached by one member keeps no identity table and boxes no value");
+        mapped.Should().BeLessThanOrEqualTo(expected, "a child reached by one member keeps no identity state and boxes no value");
     }
 
     [Fact]
@@ -105,7 +103,7 @@ public class RuntimeAllocationTests
 
     private const int PiecesInBasket = 10;
 
-    /// <summary>A one-off allocation in the measured window adds a byte or two to the average.</summary>
+    /// <summary>AllocationMeter floors each average, and 8 B is below the smallest heap object.</summary>
     private const long OneOffAllocationBytes = 8;
 
     private const int TreeDepth = 2;

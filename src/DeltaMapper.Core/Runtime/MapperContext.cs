@@ -10,11 +10,22 @@ public sealed class MapperContext
     internal MapperConfiguration Config { get; }
     private Dictionary<(object, Type), object>? _visited;
     private HashSet<(object, Type)>? _constructing;
+    private bool _isProxyMapping;
 
     internal MapperContext(MapperConfiguration config) => Config = config;
 
     /// <summary>A context for one root map; a middleware may call <c>next</c> twice, so it records every map.</summary>
     internal static MapperContext ForSingleRoot(MapperConfiguration config) => new(config) { TracksAll = config.HasMiddleware };
+
+    /// <summary>The context a configuration shares between calls of maps that keep no state in it.</summary>
+    internal static MapperContext ReadOnly(MapperConfiguration config) => new(config) { IsReadOnly = true };
+
+    /// <summary>The context for one root map: the shared one when <paramref name="map"/> keeps no state.</summary>
+    internal static MapperContext ForCompiledMap(MapperConfiguration config, CompiledMap map)
+        => map.UsesContextState ? ForSingleRoot(config) : config.ReadOnlyContext;
+
+    /// <summary>True for the shared context, which never records a map or marks a construction.</summary>
+    private bool IsReadOnly { get; init; }
 
     /// <summary>True when every map records its destination, as when many roots share the context.</summary>
     internal bool TracksAll { get; init; }
@@ -24,7 +35,16 @@ public sealed class MapperContext
         => registration == IdentityRegistration.WhenTrackingAll;
 
     /// <summary>True when the mapping source is an EF Core proxy, so collection navigations are skipped.</summary>
-    internal bool IsProxyMapping { get; set; }
+    internal bool IsProxyMapping
+    {
+        get => _isProxyMapping;
+        set
+        {
+            if (IsReadOnly)
+                throw SharedContextWritten("while marking the source as an EF Core proxy");
+            _isProxyMapping = value;
+        }
+    }
 
     /// <summary>Retrieves a previously mapped destination, keyed by source identity and destination type.</summary>
     /// <remarks>The destination type is in the key so one source can map to several destination types.</remarks>
@@ -41,6 +61,7 @@ public sealed class MapperContext
     /// <summary>Registers a source-to-destination mapping for circular reference detection.</summary>
     internal void Register(object source, Type destType, object dest)
     {
+        EnsureWritable(source, destType);
         _visited ??= new Dictionary<(object, Type), object>(SourceTypeKeyComparer.Instance);
         _visited[(source, destType)] = dest;
     }
@@ -48,6 +69,7 @@ public sealed class MapperContext
     /// <summary>Marks a source as being built into a constructor type, so a cycle back to it is reported.</summary>
     internal void BeginConstruction(object source, Type destType)
     {
+        EnsureWritable(source, destType);
         _constructing ??= new HashSet<(object, Type)>(SourceTypeKeyComparer.Instance);
         if (!_constructing.Add((source, destType)))
             throw new DeltaMapperException(
@@ -57,6 +79,16 @@ public sealed class MapperContext
                 $"object that does not exist yet. Ignore the member that closes the cycle, or map into a type " +
                 $"with settable properties, which keeps shared references.");
     }
+
+    private void EnsureWritable(object source, Type destType)
+    {
+        if (IsReadOnly)
+            throw SharedContextWritten($"while mapping {source.GetType().Name} to {destType.Name}");
+    }
+
+    private static DeltaMapperException SharedContextWritten(string whileDoing)
+        => new($"A map wrote to the context shared by maps that keep no state, {whileDoing}. " +
+               "Its plan should have asked for a context of its own; please report this with the two types.");
 
     /// <summary>Ends <see cref="BeginConstruction"/> for the source object.</summary>
     internal void EndConstruction(object source, Type destType) => _constructing?.Remove((source, destType));

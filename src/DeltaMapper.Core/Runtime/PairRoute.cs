@@ -14,7 +14,7 @@ internal sealed class CompiledMapRoute<TSource, TDestination>(MapperConfiguratio
     : PairRoute<TSource, TDestination>
 {
     public override TDestination Execute(object source)
-        => (TDestination)map.Execute(source, null, MapperContext.ForSingleRoot(config));
+        => (TDestination)map.Execute(source, null, MapperContext.ForCompiledMap(config, map));
 }
 
 /// <summary>Hands the pair to the configuration: a map found later or a late-registered factory.</summary>

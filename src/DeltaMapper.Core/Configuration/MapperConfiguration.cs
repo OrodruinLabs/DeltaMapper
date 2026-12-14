@@ -37,6 +37,7 @@ public sealed class MapperConfiguration
         _planList = planList;
         _plans = plans;
         _typeMaps = new Lazy<IReadOnlyList<TypeMapInfo>>(BuildTypeMaps);
+        ReadOnlyContext = MapperContext.ReadOnly(this);
     }
 
     /// <summary>Creates an empty configuration.</summary>
@@ -48,6 +49,7 @@ public sealed class MapperConfiguration
         _planList = [];
         _plans = new Dictionary<(Type, Type), TypeMapPlan>().ToFrozenDictionary();
         _typeMaps = new Lazy<IReadOnlyList<TypeMapInfo>>(BuildTypeMaps);
+        ReadOnlyContext = MapperContext.ReadOnly(this);
     }
 
     /// <summary>Creates a MapperConfiguration by scanning profiles and compiling all mappings.</summary>
@@ -62,6 +64,9 @@ public sealed class MapperConfiguration
     public IMapper CreateMapper() => new Mapper(this);
 
     internal bool HasMiddleware => _hasMiddleware;
+
+    /// <summary>The one context shared by calls of maps that keep no state in it; it is never written.</summary>
+    internal MapperContext ReadOnlyContext { get; }
 
     internal object Execute(object source, Type srcType, Type dstType, MapperContext ctx)
         => Execute(source, srcType, dstType, ctx, null);

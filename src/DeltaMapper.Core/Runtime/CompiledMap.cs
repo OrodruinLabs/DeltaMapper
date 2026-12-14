@@ -5,7 +5,14 @@ internal sealed class CompiledMap
 {
     private Func<object, object?, MapperContext, object> _mapFunc = NotBound;
 
-    internal void Bind(Func<object, object?, MapperContext, object> mapFunc) => _mapFunc = mapFunc;
+    /// <summary>False only when the map and the children it calls directly leave the call's context alone.</summary>
+    internal bool UsesContextState { get; private set; } = true;
+
+    internal void Bind(Func<object, object?, MapperContext, object> mapFunc, bool usesContextState)
+    {
+        _mapFunc = mapFunc;
+        UsesContextState = usesContextState;
+    }
 
     internal object Execute(object source, object? existingDest, MapperContext ctx)
         => _mapFunc(source, existingDest, ctx);

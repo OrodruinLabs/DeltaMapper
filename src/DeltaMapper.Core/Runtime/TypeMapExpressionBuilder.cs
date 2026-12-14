@@ -198,12 +198,11 @@ internal sealed class TypeMapExpressionBuilder(
 
     private Expression? AssignNested(MemberPlan member)
     {
-        if (member.NestedSource == NestedSource.ByInstance
-            || !children.TryGet(member.SourceValueType!, member.Type, out var child))
+        if (DirectChildCall.Of(member, children) is not { } child)
             return null;
 
         var value = Expression.Variable(member.SourceValueType!, "nested");
-        var assignMapped = WriteMember(member, MapThroughChild(value, member.Type, child));
+        var assignMapped = WriteMember(member, MapThroughChild(value, child));
         var isNotNull = Expression.ReferenceNotEqual(value, Expression.Constant(null, value.Type));
         Expression assignWhenNull = AssignsNullNestedValue(member)
             ? WriteMember(member, Expression.Constant(null, member.Type))
@@ -215,12 +214,12 @@ internal sealed class TypeMapExpressionBuilder(
     }
 
     /// <summary>The destination already mapped for <paramref name="value"/>, else the child map's result.</summary>
-    private Expression MapThroughChild(Expression value, Type destinationType, CompiledMap child)
+    private Expression MapThroughChild(Expression value, DirectChild child)
         => Expression.Call(_ctx, nameof(MapperContext.MapOrReuse), null,
             value,
-            Expression.Constant(destinationType, typeof(Type)),
+            Expression.Constant(child.Destination, typeof(Type)),
             Expression.Constant(null, typeof(object)),
-            Expression.Constant(child));
+            Expression.Constant(child.Map));
 
     // ── A collection member: a typed copy loop into a List<T> or T[] ──────────
 
@@ -247,15 +246,13 @@ internal sealed class TypeMapExpressionBuilder(
             return new ElementMap(
                 item => item.Type == destinationElement ? item : Expression.Convert(item, destinationElement));
 
-        // A null element of a non-nullable struct list is left to the resolver, which reports it as it always has.
-        if (sourceElement.IsValueType || IsNonNullableValueType(destinationElement)
-            || !children.TryGet(sourceElement, destinationElement, out var child))
+        if (DirectChildCall.Of(member, children) is not { } child)
             return null;
 
         Func<Expression, Expression> mapElement = item => Expression.Condition(
             Expression.ReferenceEqual(item, Expression.Constant(null, sourceElement)),
             Expression.Constant(null, destinationElement),
-            Expression.Convert(MapThroughChild(item, destinationElement, child), destinationElement));
+            Expression.Convert(MapThroughChild(item, child), destinationElement));
         return new ElementMap(
             mapElement,
             analysis.RepeatsOnlyInItsList(destinationElement) ? new InListRepeats(_ctx, destinationElement) : null);

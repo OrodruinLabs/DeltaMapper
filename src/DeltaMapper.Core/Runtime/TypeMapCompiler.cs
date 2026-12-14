@@ -7,7 +7,7 @@ namespace DeltaMapper.Runtime;
 internal static class TypeMapCompiler
 {
     /// <summary>Compiles one map per plan, then binds each, so a map can call its children directly.</summary>
-    /// <remarks>With middleware a nested map is never called directly, so the pipeline sees every one.</remarks>
+    /// <remarks>With middleware no child is called directly; the context flag is read only without it.</remarks>
     internal static Dictionary<(Type, Type), CompiledMap> CompileAll(
         IReadOnlyDictionary<(Type, Type), TypeMapPlan> plans,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
@@ -16,10 +16,10 @@ internal static class TypeMapCompiler
         var maps = plans.ToDictionary(plan => plan.Key, _ => new CompiledMap());
         var children = hasMiddleware ? InlinableChildren.None : InlinableChildren.For(maps);
         var identity = IdentityAnalysis.For(plans, children);
-        foreach (var (pair, plan) in plans)
-        {
-            maps[pair].Bind(Compile(plan, typeConverters, children, identity));
-        }
+        var contextUse = ContextUseAnalysis.For(plans, children, identity);
+        foreach (var ((sourceType, destinationType), plan) in plans)
+            maps[(sourceType, destinationType)].Bind(
+                Compile(plan, typeConverters, children, identity), contextUse.Uses(sourceType, destinationType));
         return maps;
     }
 
