@@ -18,8 +18,7 @@ internal static class TypeMapCompiler
         var identity = IdentityAnalysis.For(plans);
         foreach (var (pair, plan) in plans)
         {
-            var registration = identity.RegistrationFor(plan.SourceType, plan.DestinationType);
-            maps[pair].Bind(Compile(plan, typeConverters, children, registration));
+            maps[pair].Bind(Compile(plan, typeConverters, children, identity.IdentityOf(plan)));
         }
         return maps;
     }
@@ -28,10 +27,10 @@ internal static class TypeMapCompiler
         TypeMapPlan plan,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
         InlinableChildren children,
-        IdentityRegistration registration)
+        MapIdentity identity)
     {
         var builder = new TypeMapExpressionBuilder(
-            plan, children, registration, member => BuildValue(member, typeConverters, NullResultOf(member)));
+            plan, children, identity, member => BuildValue(member, typeConverters, NullResultOf(member)));
         return builder.Build().Compile();
     }
 

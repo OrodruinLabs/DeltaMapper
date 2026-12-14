@@ -11,7 +11,7 @@ internal static class ConstructorCallExpression
     private static readonly MethodInfo InvokeConstructor =
         typeof(ConstructorInfo).GetMethod(nameof(ConstructorInfo.Invoke), [typeof(object[])])!;
 
-    /// <summary>True when a value can be passed typed: not a by-reference, pointer or ref struct type.</summary>
+    /// <summary>True when a value can be passed typed: not a by-ref, pointer, function pointer or ref struct.</summary>
     internal static bool CanBeTyped(Type parameterType)
         => !parameterType.IsByRef && !parameterType.IsByRefLike
            && !parameterType.IsPointer && !parameterType.IsFunctionPointer;
@@ -38,10 +38,12 @@ internal static class ConstructorCallExpression
         return Expression.Condition(allFit, typed, Reflected(constructor, arguments));
     }
 
-    /// <summary>An abstract type has no typed call to compile; <c>Invoke</c> reports it when the map runs.</summary>
+    /// <summary>True when the type is concrete and every parameter can be typed.</summary>
+    /// <remarks>An abstract type has no typed call to compile; <c>Invoke</c> reports it when the map runs.</remarks>
     private static bool CanBeCalledTyped(ConstructorInfo constructor, IEnumerable<Type> parameterTypes)
         => constructor.DeclaringType is { IsAbstract: false } && parameterTypes.All(CanBeTyped);
 
+    /// <summary>The call through <c>ConstructorInfo.Invoke</c>, which converts each argument as 1.3.1 did.</summary>
     private static Expression Reflected(ConstructorInfo constructor, IEnumerable<Expression> arguments)
         => Expression.Call(
             Expression.Constant(constructor),

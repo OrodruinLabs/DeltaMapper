@@ -10,15 +10,25 @@ internal enum IdentityRegistration
     Always,
 }
 
-/// <summary>Decides which destination types one call can map the same source object to twice.</summary>
+/// <summary>What a map needs so one call meets the same source object twice safely.</summary>
+/// <param name="Registration">When the map records the destination it builds.</param>
+/// <param name="GuardsConstruction">True when a constructor map marks its source while its arguments are read.</param>
+internal readonly record struct MapIdentity(IdentityRegistration Registration, bool GuardsConstruction);
+
+/// <summary>Decides which destination types one call can map the same source to twice, or reach again.</summary>
 /// <remarks>The tracker key is the source object and the destination type, so this is per destination type.</remarks>
 internal sealed class IdentityAnalysis
 {
     private const int FewestCallsThatCanRepeat = 2;
 
     private readonly HashSet<Type> _mayRepeat;
+    private readonly HashSet<Type> _onCycles;
 
-    private IdentityAnalysis(HashSet<Type> mayRepeat) => _mayRepeat = mayRepeat;
+    private IdentityAnalysis(HashSet<Type> mayRepeat, HashSet<Type> onCycles)
+    {
+        _mayRepeat = mayRepeat;
+        _onCycles = onCycles;
+    }
 
     /// <summary>One member of a map calling the map of <see cref="Child"/>.</summary>
     /// <param name="Parent">The destination type of the map holding the member.</param>
@@ -32,10 +42,15 @@ internal sealed class IdentityAnalysis
     {
         var calls = plans.Values.SelectMany(CallsOf).ToList();
         var mayRepeat = DestinationsAnEdgeCanRepeat(calls, plans);
-        mayRepeat.UnionWith(DestinationsOnCycles(calls));
+        var onCycles = DestinationsOnCycles(calls);
+        mayRepeat.UnionWith(onCycles);
         SpreadToChildren(mayRepeat, calls.ToLookup(call => call.Parent));
-        return new IdentityAnalysis(mayRepeat);
+        return new IdentityAnalysis(mayRepeat, onCycles);
     }
+
+    /// <summary>The registration and the construction guard the map of the plan needs.</summary>
+    internal MapIdentity IdentityOf(TypeMapPlan plan)
+        => new(RegistrationFor(plan.SourceType, plan.DestinationType), CanReachItself(plan.DestinationType));
 
     /// <summary>When the map of the pair records its destination.</summary>
     /// <remarks>A struct source is boxed afresh on each read, so only a tracking context can find it again.</remarks>
@@ -43,6 +58,10 @@ internal sealed class IdentityAnalysis
         => !sourceType.IsValueType && _mayRepeat.Contains(destinationType)
             ? IdentityRegistration.Always
             : IdentityRegistration.WhenTrackingAll;
+
+    /// <summary>True when a chain of member maps leads from the destination type back to itself.</summary>
+    /// <remarks>A pair with no plan is a leaf: generated maps, ConstructUsing, hooks, MapFrom get no context.</remarks>
+    internal bool CanReachItself(Type destinationType) => _onCycles.Contains(destinationType);
 
     private static IEnumerable<Call> CallsOf(TypeMapPlan plan)
     {

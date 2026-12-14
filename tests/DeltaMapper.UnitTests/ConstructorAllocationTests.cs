@@ -1,3 +1,4 @@
+using DeltaMapper.Runtime;
 using FluentAssertions;
 using Xunit;
 using static DeltaMapper.UnitTests.TestMappers;
@@ -30,6 +31,20 @@ public class ConstructorAllocationTests
             s => new StringInitDestination(s.Name) { First = s.First, Second = s.Second, Third = s.Third });
 
         intOverhead.Should().Be(stringOverhead, "a Direct init property is written without boxing its value");
+    }
+
+    [Fact]
+    public void Map_RecordOnNoCycle_AllocatesOnlyTheRecordAndTheContext()
+    {
+        var config = ConfigurationFor(p => p.Add<StringSource, StringRecord>());
+        var mapper = config.CreateMapper();
+        var source = new StringSource { First = "a", Second = "b", Third = "c" };
+
+        var mapped = AllocationMeter.BytesPerCall(() => mapper.Map<StringSource, StringRecord>(source));
+        var expected = AllocationMeter.BytesPerCall(() => new StringRecord(source.First, source.Second, source.Third))
+            + AllocationMeter.BytesPerCall(() => new MapperContext(config));
+
+        mapped.Should().BeLessThanOrEqualTo(expected, "a constructor type on no cycle keeps no construction guard");
     }
 
     /// <summary>The bytes one runtime Map allocates beyond a hand-written map of the same pair.</summary>

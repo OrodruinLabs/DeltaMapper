@@ -12,7 +12,7 @@ namespace DeltaMapper.Runtime;
 internal sealed class TypeMapExpressionBuilder(
     TypeMapPlan plan,
     InlinableChildren children,
-    IdentityRegistration registration,
+    MapIdentity identity,
     Func<MemberPlan, ValueResolver?> resolverFor)
 {
     private readonly ParameterExpression _source = Expression.Parameter(typeof(object), "src");
@@ -78,7 +78,7 @@ internal sealed class TypeMapExpressionBuilder(
         => factory(source)
            ?? throw new DeltaMapperException($"ConstructUsing factory returned null for mapping to '{destinationType.Name}'.");
 
-    // ── A constructor: arguments read inside the construction guard, then the call ──
+    // ── A constructor: arguments read, guarded only when the type can reach itself, then the call ──
 
     private Expression ConstructDestination(ConstructorInfo constructor)
     {
@@ -93,9 +93,15 @@ internal sealed class TypeMapExpressionBuilder(
         }
 
         body.Add(Expression.Assign(_destination, ConstructorCallExpression.Create(constructor, arguments)));
+        var construction = identity.GuardsConstruction ? GuardConstruction(body) : Expression.Block(body);
+        return Expression.Block(arguments, construction);
+    }
+
+    /// <summary>Runs the body between marking the source as under construction and clearing it.</summary>
+    private Expression GuardConstruction(List<Expression> body)
+    {
         var destinationType = Expression.Constant(DestinationType, typeof(Type));
         return Expression.Block(
-            arguments,
             Expression.Call(_ctx, nameof(MapperContext.BeginConstruction), null, _source, destinationType),
             Expression.TryFinally(
                 Expression.Block(body),
@@ -126,7 +132,7 @@ internal sealed class TypeMapExpressionBuilder(
     {
         Expression register = Expression.Call(_ctx, nameof(MapperContext.Register), null,
             _source, Expression.Constant(DestinationType, typeof(Type)), _destination);
-        return MapperContext.RecordsOnlyWhenTrackingAll(registration)
+        return MapperContext.RecordsOnlyWhenTrackingAll(identity.Registration)
             ? Expression.IfThen(Expression.Property(_ctx, nameof(MapperContext.TracksAll)), register)
             : register;
     }

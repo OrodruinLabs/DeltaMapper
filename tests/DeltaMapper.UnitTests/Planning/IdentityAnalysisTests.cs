@@ -132,6 +132,38 @@ public class IdentityAnalysisTests
             p.Add<MarkedList, MarkedListDto>();
         }).Should().Be(IdentityRegistration.WhenTrackingAll);
 
+    // ── Destination types that can reach themselves ─────────────────────────
+
+    [Theory]
+    [InlineData(typeof(RingRecordDto), true)]
+    [InlineData(typeof(RingBackDto), true)]
+    [InlineData(typeof(LeafRecordDto), false)]
+    [InlineData(typeof(HolderRecordDto), false)]
+    [InlineData(typeof(LeafDto), false)]
+    public void CanReachItself_ConstructorTypeOnACycleOfTwo_IsReportedAndAnyOtherTypeIsNot(Type destination, bool expected)
+    {
+        var analysis = IdentityAnalysis.For(PlansFor.Maps(p =>
+        {
+            p.Add<RingRecord, RingRecordDto>();
+            p.Add<RingBack, RingBackDto>();
+            p.Add<Leaf, LeafRecordDto>();
+            p.Add<Leaf, LeafDto>();
+            p.Add<Holder, HolderRecordDto>();
+        }));
+
+        analysis.CanReachItself(destination).Should().Be(expected);
+    }
+
+    [Fact]
+    public void CanReachItself_ConstructorTypeHoldingAListOfItself_IsReported()
+        => IdentityAnalysis.For(PlansFor.Maps(p => p.Add<RingList, RingListDto>()))
+            .CanReachItself(typeof(RingListDto)).Should().BeTrue();
+
+    [Fact]
+    public void CanReachItself_ConstructorTypeWhoseOnlyEdgeGoesToAPairWithNoMap_IsNotReported()
+        => IdentityAnalysis.For(PlansFor.Maps(p => p.Add<Holder, HolderRecordDto>()))
+            .CanReachItself(typeof(HolderRecordDto)).Should().BeFalse();
+
     // ── Models ──────────────────────────────────────────────────────────────
 
     private sealed class Leaf { public string Name { get; set; } = ""; }
@@ -143,6 +175,20 @@ public class IdentityAnalysisTests
     private sealed class HolderDto { public LeafDto? Only { get; set; } }
 
     private sealed record HolderRecordDto(LeafDto? Only);
+
+    private sealed class RingRecord { public RingBack? Back { get; set; } }
+
+    private sealed record RingRecordDto(RingBackDto? Back);
+
+    private sealed class RingBack { public RingRecord? Owner { get; set; } }
+
+    private sealed class RingBackDto { public RingRecordDto? Owner { get; set; } }
+
+    private sealed class RingList { public List<RingList> Items { get; set; } = []; }
+
+    private sealed record RingListDto(List<RingListDto> Items);
+
+    private sealed record LeafRecordDto(string Name);
 
     private sealed class SelfLink { public SelfLink? Next { get; set; } }
 
