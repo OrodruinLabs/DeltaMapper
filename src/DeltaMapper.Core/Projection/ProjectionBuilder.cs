@@ -202,7 +202,7 @@ internal static class ProjectionBuilder
         }
 
         /// <summary>A flattened source gives the substitute only, as 1.3.1 did: its path has no null guard.</summary>
-        private static Expression NullSubstitute(TypeMapPlan plan, MemberPlan member, Expression source)
+        private Expression? NullSubstitute(TypeMapPlan plan, MemberPlan member, Expression source)
         {
             var substituteValue = member.Configuration!.NullSubstituteValue;
             var nullIntoValueMember = substituteValue == null && IsNonNullableValueType(member.Type);
@@ -219,6 +219,9 @@ internal static class ProjectionBuilder
             if (nullIntoValueMember)
                 return CastDefaultingNull(member, access) ?? throw NoConversion(plan, member, access.Type);
 
+            if (NeedsMapping(member, access))
+                return SubstituteOrMapped(plan, member, access, substituteValue);
+
             if (substituteValue is { } value && IsOrWidensToMember(value, member.Type))
             {
                 var resultType = NullableOrSame(member.Type);
@@ -226,6 +229,33 @@ internal static class ProjectionBuilder
             }
 
             return Expression.Coalesce(access, Expression.Constant(substituteValue, access.Type));
+        }
+
+        /// <summary>True when no cast carries the source as the member's value, so 1.3.1 threw on the pair.</summary>
+        /// <remarks>A list cast to a member type with other elements cannot hold it, so it is mapped.</remarks>
+        private static bool NeedsMapping(MemberPlan member, Expression access)
+            => member.ProjectionConversion switch
+            {
+                ConversionKind.NestedMap => TryCast(access, member.Type) is null,
+                ConversionKind.Collection => IsCollectionWithOtherElements(member, access) || TryCast(access, member.Type) is null,
+                _ => false,
+            };
+
+        private static bool IsCollectionWithOtherElements(MemberPlan member, Expression access)
+            => member.SourceElementType != member.DestinationElementType && !member.Type.IsAssignableFrom(access.Type);
+
+        /// <summary>The substitute for a null source, else the source mapped as the plain member is.</summary>
+        /// <remarks>Only a pair no cast carries comes here; 1.3.1 threw on it.</remarks>
+        private Expression? SubstituteOrMapped(TypeMapPlan plan, MemberPlan member, Expression access, object? substituteValue)
+        {
+            // Convert's own null test never fires here; a self-referential pair is omitted, its substitute unused.
+            var mapped = Convert(plan, member, access);
+            return mapped is null
+                ? null
+                : Expression.Condition(
+                    Expression.Equal(access, Expression.Constant(null, access.Type)),
+                    SubstituteAs(substituteValue, member.Type),
+                    ConvertIfNeeded(mapped, member.Type));
         }
 
         /// <summary>True when the substitute is of the member's underlying type or widens to it.</summary>
