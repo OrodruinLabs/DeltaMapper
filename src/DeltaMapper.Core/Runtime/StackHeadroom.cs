@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
+using DeltaMapper.Diff;
 
 namespace DeltaMapper.Runtime;
 
@@ -17,12 +18,12 @@ internal static class StackHeadroom
 
     /// <summary>Throws when the thread has too little stack left to compare one level deeper.</summary>
     /// <param name="root">The object being patched; its type is read only when the check fails.</param>
-    /// <param name="memberPath">The path of the value being compared; its first member names the branch.</param>
+    /// <param name="path">The path of the value being compared; its first member names the branch.</param>
     /// <exception cref="DeltaMapperException">The stack is too low; it names the type and the branch.</exception>
-    internal static void EnsureForDiff(object root, string memberPath)
+    internal static void EnsureForDiff(object root, DiffPath path)
     {
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
-            throw TooDeepToDiff(root.GetType(), memberPath);
+            throw TooDeepToDiff(root.GetType(), path);
     }
 
     /// <summary>The check as the first step of a compiled map: it reads no argument and allocates nothing.</summary>
@@ -40,12 +41,6 @@ internal static class StackHeadroom
     internal static DeltaMapperException TooDeepToMap(Type sourceType, Type destinationType)
         => new(DeepGraphMessage.ForMap(sourceType.Name, destinationType.Name));
 
-    private static DeltaMapperException TooDeepToDiff(Type destinationType, string memberPath)
-        => new(DeepGraphMessage.ForDiff(destinationType.Name, RootMember(memberPath)));
-
-    private static string RootMember(string memberPath)
-    {
-        var end = memberPath.AsSpan().IndexOfAny('.', '[');
-        return end < 0 ? memberPath : memberPath[..end];
-    }
+    private static DeltaMapperException TooDeepToDiff(Type destinationType, DiffPath path)
+        => new(DeepGraphMessage.ForDiff(destinationType.Name, path.RootMember));
 }

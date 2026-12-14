@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Collections.Frozen;
 using System.Diagnostics;
-using System.Globalization;
 using DeltaMapper.Planning;
 using DeltaMapper.Runtime;
 
@@ -41,12 +40,12 @@ internal static class DiffEngine
     internal static List<PropertyChange> Compare(Snapshot before, Snapshot after, object beforeRoot, object afterRoot)
     {
         var run = new DiffRun(beforeRoot, afterRoot);
-        CompareMembers(before, after, string.Empty, run);
+        CompareMembers(before, after, null, run);
         return run.Changes;
     }
 
     /// <summary>Compares the members of two snapshots, by position for one layout and by name otherwise.</summary>
-    private static void CompareMembers(Snapshot before, Snapshot after, string prefix, DiffRun run)
+    private static void CompareMembers(Snapshot before, Snapshot after, DiffPath.Node? parent, DiffRun run)
     {
         var sameLayout = before.SharesLayoutWith(after);
 
@@ -55,7 +54,7 @@ internal static class DiffEngine
             var name = before.NameAt(position);
             var afterValue = sameLayout ? after.ValueAt(position) : after.ValueOf(name);
             var declared = sameLayout ? before.SimplicityAt(position) : DeclaredSimplicity.Undecided;
-            CompareValue(prefix + name, before.ValueAt(position), afterValue, run, declared);
+            CompareValue(DiffPath.Member(parent, name), before.ValueAt(position), afterValue, run, declared);
         }
     }
 
@@ -66,7 +65,7 @@ internal static class DiffEngine
     /// <param name="run">The changes found so far and the object pairs being compared above this value.</param>
     /// <param name="declared">What the declared type says; undecided for a collection entry.</param>
     private static void CompareValue(
-        string path,
+        DiffPath path,
         object? before,
         object? after,
         DiffRun run,
@@ -77,7 +76,7 @@ internal static class DiffEngine
 
         if (before is null || after is null)
         {
-            run.Changes.Add(new PropertyChange(path, before, after, ChangeKind.Modified));
+            run.Record(path, before, after, ChangeKind.Modified);
             return;
         }
 
@@ -87,21 +86,21 @@ internal static class DiffEngine
         if (IsSimpleValue(before, declared))
         {
             if (!Equals(before, after))
-                run.Changes.Add(new PropertyChange(path, before, after, ChangeKind.Modified));
+                run.Record(path, before, after, ChangeKind.Modified);
             return;
         }
 
         var kind = CollectionKinds.Of(before);
         if (kind != CollectionKinds.Of(after))
         {
-            run.Changes.Add(new PropertyChange(path, before, after, ChangeKind.Modified));
+            run.Record(path, before, after, ChangeKind.Modified);
             return;
         }
 
         if (!run.Enter(before, after, kind, path))
             return;
 
-        CompareComplexValue(path, before, after, kind, run);
+        CompareComplexValue(path.AsParent(), before, after, kind, run);
         run.Leave();
     }
 
@@ -114,7 +113,12 @@ internal static class DiffEngine
     };
 
     /// <summary>Compares a non-null, non-simple pair of one kind in the way of that kind.</summary>
-    private static void CompareComplexValue(string path, object before, object after, CollectionKind kind, DiffRun run)
+    private static void CompareComplexValue(
+        DiffPath.Node path,
+        object before,
+        object after,
+        CollectionKind kind,
+        DiffRun run)
     {
         switch (kind)
         {
@@ -139,59 +143,55 @@ internal static class DiffEngine
     }
 
     /// <summary>Compares two objects by their properties, each read through the layout of its own type.</summary>
-    private static void CompareObjects(object before, object after, string path, DiffRun run)
+    private static void CompareObjects(object before, object after, DiffPath.Node path, DiffRun run)
     {
         var beforeSnapshot = SnapshotLayout.For(before.GetType()).Read(before);
         var afterSnapshot = SnapshotLayout.For(after.GetType()).Read(after);
-        CompareMembers(beforeSnapshot, afterSnapshot, path + ".", run);
+        CompareMembers(beforeSnapshot, afterSnapshot, path, run);
     }
 
     /// <summary>Compares two lists element by element by index; extra items are Added or Removed.</summary>
-    private static void CompareCollection(IList before, IList after, string path, DiffRun run)
+    private static void CompareCollection(IList before, IList after, DiffPath.Node path, DiffRun run)
     {
         var shared = Math.Min(before.Count, after.Count);
 
         for (var i = 0; i < shared; i++)
-            CompareValue(EntryPath(path, i), before[i], after[i], run, DeclaredSimplicity.Undecided);
+            CompareValue(DiffPath.Entry(path, i), before[i], after[i], run, DeclaredSimplicity.Undecided);
 
         // Items added (after is longer)
         for (var i = shared; i < after.Count; i++)
-            run.Changes.Add(new PropertyChange(EntryPath(path, i), null, after[i], ChangeKind.Added));
+            run.Record(DiffPath.Entry(path, i), null, after[i], ChangeKind.Added);
 
         // Items removed (before was longer)
         for (var i = shared; i < before.Count; i++)
-            run.Changes.Add(new PropertyChange(EntryPath(path, i), before[i], null, ChangeKind.Removed));
+            run.Record(DiffPath.Entry(path, i), before[i], null, ChangeKind.Removed);
     }
 
     /// <summary>Gets the sequence as a list, enumerating it once when it is not one.</summary>
     private static IList AsList(IEnumerable sequence) => sequence as IList ?? sequence.Cast<object?>().ToList();
 
     /// <summary>Compares same-shape arrays element by element at <c>Member[i,j]</c>; others are one change.</summary>
-    private static void CompareMultiDimensionalArrays(Array before, Array after, string path, DiffRun run)
+    private static void CompareMultiDimensionalArrays(Array before, Array after, DiffPath.Node path, DiffRun run)
     {
         if (HaveSameShape(before, after))
             CompareArrayElements(before, after, path, run);
         else
-            run.Changes.Add(new PropertyChange(path, before, after, ChangeKind.Modified));
+            run.Record(path.Path, before, after, ChangeKind.Modified);
     }
 
     /// <summary>Compares two same-shape arrays element by element in row-major order.</summary>
-    private static void CompareArrayElements(Array before, Array after, string path, DiffRun run)
+    private static void CompareArrayElements(Array before, Array after, DiffPath.Node path, DiffRun run)
     {
         var indices = new int[before.Rank];
         var afterItems = after.GetEnumerator();
         foreach (var beforeItem in before)
         {
             afterItems.MoveNext();
-            var entryPath = EntryPath(path, FormatIndices(indices));
-            CompareValue(entryPath, beforeItem, afterItems.Current, run, DeclaredSimplicity.Undecided);
+            var elementPath = DiffPath.Element(path, indices);
+            CompareValue(elementPath, beforeItem, afterItems.Current, run, DeclaredSimplicity.Undecided);
             Advance(indices, before);
         }
     }
-
-    /// <summary>Formats the indices of an array element as <c>i,j</c>, with the invariant culture.</summary>
-    private static string FormatIndices(int[] indices)
-        => string.Join(',', indices.Select(index => index.ToString(CultureInfo.InvariantCulture)));
 
     /// <summary>Tells whether two arrays have the same rank and the same length in every dimension.</summary>
     private static bool HaveSameShape(Array first, Array second)
@@ -222,7 +222,7 @@ internal static class DiffEngine
     }
 
     /// <summary>Compares two dictionaries by key, paired by <c>Equals</c>; the rest are Added or Removed.</summary>
-    private static void CompareDictionary(IDictionary before, IDictionary after, string path, DiffRun run)
+    private static void CompareDictionary(IDictionary before, IDictionary after, DiffPath.Node path, DiffRun run)
     {
         var beforeKeys = new HashSet<object>(before.Keys.Cast<object>());
         var afterEntries = new Dictionary<object, object?>();
@@ -231,36 +231,32 @@ internal static class DiffEngine
 
         foreach (DictionaryEntry entry in before)
         {
-            var entryPath = EntryPath(path, entry.Key);
+            var entryPath = DiffPath.Entry(path, entry.Key);
             if (afterEntries.TryGetValue(entry.Key, out var afterValue))
                 CompareValue(entryPath, entry.Value, afterValue, run, DeclaredSimplicity.Undecided);
             else
-                run.Changes.Add(new PropertyChange(entryPath, entry.Value, null, ChangeKind.Removed));
+                run.Record(entryPath, entry.Value, null, ChangeKind.Removed);
         }
 
         foreach (DictionaryEntry entry in after)
         {
             if (!beforeKeys.Contains(entry.Key))
-                run.Changes.Add(new PropertyChange(EntryPath(path, entry.Key), null, entry.Value, ChangeKind.Added));
+                run.Record(DiffPath.Entry(path, entry.Key), null, entry.Value, ChangeKind.Added);
         }
     }
 
     /// <summary>Compares two sets by <c>Equals</c> membership; an element in one only is Removed or Added.</summary>
-    private static void CompareSet(IEnumerable before, IEnumerable after, string path, DiffRun run)
+    private static void CompareSet(IEnumerable before, IEnumerable after, DiffPath.Node path, DiffRun run)
     {
         var beforeItems = new HashSet<object?>(before.Cast<object?>());
         var afterItems = new HashSet<object?>(after.Cast<object?>());
 
         foreach (var item in beforeItems.Where(item => !afterItems.Contains(item)))
-            run.Changes.Add(new PropertyChange(path, item, null, ChangeKind.Removed));
+            run.Record(path.Path, item, null, ChangeKind.Removed);
 
         foreach (var item in afterItems.Where(item => !beforeItems.Contains(item)))
-            run.Changes.Add(new PropertyChange(path, null, item, ChangeKind.Added));
+            run.Record(path.Path, null, item, ChangeKind.Added);
     }
-
-    /// <summary>Builds the path of an entry: <c>Member[0]</c> for a position, <c>Member[key]</c> for a key.</summary>
-    private static string EntryPath(string path, object entry)
-        => string.Create(CultureInfo.InvariantCulture, $"{path}[{entry}]");
 
     /// <summary>The changes of one comparison and the object pairs being compared above the current value.</summary>
     /// <param name="rootBefore">The root before the patch; the root pair is on the path from the start.</param>
@@ -272,13 +268,17 @@ internal static class DiffEngine
         /// <summary>Gets the changes found so far.</summary>
         internal List<PropertyChange> Changes { get; } = new();
 
+        /// <summary>Adds a change at the path, the one place where the full path string is built.</summary>
+        internal void Record(DiffPath path, object? before, object? after, ChangeKind kind)
+            => Changes.Add(new PropertyChange(path.ToString(), before, after, kind));
+
         /// <summary>The pairs being compared above the current value, created when the first is added.</summary>
         private List<ObjectPair> Nested => _nested ??= new();
 
         /// <summary>Adds the pair to the path, unless it is already being compared the same way above.</summary>
         /// <returns>True when the pair was added; false when it is already on the path.</returns>
         /// <exception cref="DeltaMapperException">The stack is too low to go deeper.</exception>
-        internal bool Enter(object before, object after, CollectionKind kind, string path)
+        internal bool Enter(object before, object after, CollectionKind kind, DiffPath path)
         {
             StackHeadroom.EnsureForDiff(rootBefore, path);
             var pair = new ObjectPair(before, after, kind);
