@@ -128,6 +128,7 @@ public class PatchDeclaredTypeTests
             new PropertyChange("Sealed.Label", "a", "b", ChangeKind.Modified));
     }
 
+    /// <summary>Characterization pin: an array property is compared entry by entry.</summary>
     [Fact]
     public void Compare_AnArrayProperty_ComparesItsEntriesByPosition()
     {
@@ -136,6 +137,7 @@ public class PatchDeclaredTypeTests
         changes.Should().Equal(new PropertyChange("Scores[1]", 2, 3, ChangeKind.Modified));
     }
 
+    /// <summary>Characterization pin: a nullable struct property is compared member by member.</summary>
     [Fact]
     public void Compare_ANullableStructProperty_ComparesItByItsProperties()
     {
@@ -146,6 +148,7 @@ public class PatchDeclaredTypeTests
         changes.Should().Equal(new PropertyChange("Corner.X", 1, 2, ChangeKind.Modified));
     }
 
+    /// <summary>Characterization pin: a property redeclared as int compares as a value.</summary>
     [Fact]
     public void Compare_AHiddenPropertyRedeclaredAsInt_DecidesByTheLastDeclarationItReads()
     {
@@ -159,6 +162,7 @@ public class PatchDeclaredTypeTests
         changes.Should().Equal(new PropertyChange("Hidden.Label", "a", "b", ChangeKind.Modified));
     }
 
+    /// <summary>Characterization pin: a property redeclared as a sealed class compares by its members.</summary>
     [Fact]
     public void Compare_AHiddenPropertyRedeclaredAsSealedClass_DecidesByTheLastDeclarationItReads()
     {

@@ -10,8 +10,10 @@ namespace DeltaMapper.UnitTests;
 public class GeneratedExistingDestinationAllocationTests : IDisposable
 {
     private const string Name = "Ada";
-    private const string KeptName = "Grace";
-    private const long PatchAllocationCeilingBytes = 256;
+    private const int GivenRank = 7;
+
+    // Two snapshots, the MappingDiff and its empty changes list measure 176 B on net8, net9 and net10; 16 B headroom.
+    private const long PatchAllocationCeilingBytes = 192;
 
     public GeneratedExistingDestinationAllocationTests()
     {
@@ -49,7 +51,7 @@ public class GeneratedExistingDestinationAllocationTests : IDisposable
     }
 
     [Fact]
-    public void Patch_GeneratedOnlyPair_StaysUnderTheAllocationCeiling()
+    public void Patch_GeneratedOnlyPair_BuildsNoContextForTheMap()
     {
         var mapper = MapperFor(p => p.Add<RuntimeSource, RuntimeDestination>());
         var source = new GeneratedSource { Name = Name };
@@ -57,9 +59,10 @@ public class GeneratedExistingDestinationAllocationTests : IDisposable
 
         var bytes = AllocationMeter.BytesPerCall(() => mapper.Patch(source, destination));
 
-        bytes.Should().BeLessThanOrEqualTo(PatchAllocationCeilingBytes, "the patch builds no context for the generated map");
+        bytes.Should().BeLessThanOrEqualTo(PatchAllocationCeilingBytes, "a generated-only pair builds no context for the patch");
     }
 
+    /// <summary>Characterization pin: an init-only destination comes back as the factory's instance.</summary>
     [Fact]
     public void Map_FactoryPairOntoInitOnlyDestination_ReturnsTheFactoryBuiltInstance()
     {
@@ -73,6 +76,7 @@ public class GeneratedExistingDestinationAllocationTests : IDisposable
         result.Should().NotBeSameAs(existing, "an init-only destination cannot be filled in place");
     }
 
+    /// <summary>Characterization pin: a registry-served pair still tracks its destination under middleware.</summary>
     [Fact]
     public void Map_GeneratedOnlyPairWithMiddleware_TracksTheDestination()
     {
@@ -87,16 +91,19 @@ public class GeneratedExistingDestinationAllocationTests : IDisposable
         TrackingMiddleware.Tracked.Should().BeSameAs(destination, "the pipeline's context records the mapped destination");
     }
 
+    /// <summary>Characterization pin: a generated delegate receives the struct it was given.</summary>
     [Fact]
     public void Map_GeneratedDelegateOntoExistingStruct_RunsOnTheStructItWasGiven()
     {
-        GeneratedMapRegistry.Register<GeneratedSource, GeneratedStruct>((s, d) => d.Names.Add(s.Name));
+        var rankSeen = 0;
+        GeneratedMapRegistry.Register<GeneratedSource, GeneratedStruct>((_, d) => rankSeen = d.Rank);
         var mapper = MapperFor(p => p.Add<RuntimeSource, RuntimeDestination>());
-        var existing = new GeneratedStruct { Names = [KeptName] };
+        var existing = new GeneratedStruct { Rank = GivenRank };
 
         var result = mapper.Map(new GeneratedSource { Name = Name }, existing);
 
-        result.Names.Should().Equal(KeptName, Name);
+        rankSeen.Should().Be(GivenRank, "a default struct would have a rank of zero");
+        result.Rank.Should().Be(GivenRank, "the result is the struct the delegate ran on, not a rebuilt one");
     }
 
     public sealed class GeneratedSource { public string Name { get; set; } = ""; }
@@ -111,23 +118,21 @@ public class GeneratedExistingDestinationAllocationTests : IDisposable
 
     public struct GeneratedStruct
     {
-        public List<string> Names { get; set; }
+        public int Rank { get; set; }
     }
 
-    /// <summary>Records the destination its context tracked for the source, in static state.</summary>
+    /// <summary>Records the destination its context tracked, in static state, so tests run in turn.</summary>
     public sealed class TrackingMiddleware : IMappingMiddleware
     {
-        private static object? _tracked;
+        internal static object? Tracked { get; private set; }
 
-        internal static object? Tracked => Volatile.Read(ref _tracked);
-
-        internal static void Reset() => Volatile.Write(ref _tracked, null);
+        internal static void Reset() => Tracked = null;
 
         public object Map(object source, Type destType, MapperContext ctx, Func<object> next)
         {
             var result = next();
             ctx.TryGetMapped(source, destType, out var mapped);
-            Volatile.Write(ref _tracked, mapped);
+            Tracked = mapped;
             return result;
         }
     }

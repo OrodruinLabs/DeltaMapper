@@ -157,7 +157,9 @@ public class GeneratedPresizedCopyMemberTests
             {
                 public static Action? OnIdSet;
 
-                public int Id { get => 0; set => OnIdSet?.Invoke(); }
+                private int _id;
+
+                public int Id { get => _id; set { _id = value; OnIdSet?.Invoke(); } }
             }
 
             public class Src { public List<Item> Items { get; set; } = new(); }
@@ -176,19 +178,21 @@ public class GeneratedPresizedCopyMemberTests
                 private static void ShrinkOnEachElement(Src source)
                     => ItemDto.OnIdSet = () => source.Items.RemoveAt(source.Items.Count - 1);
 
-                public static int ListCountWhenSourceShrinksMidCopy()
+                private static string Ids(IEnumerable<ItemDto> items) => string.Join(",", items.Select(item => item is null ? "-" : item.Id.ToString()));
+
+                public static string ListWhenSourceShrinksMidCopy()
                 {
                     var source = Ten();
                     ShrinkOnEachElement(source);
-                    try { return P.MapSrcToListDst(source).Items.Count; }
+                    try { return Ids(P.MapSrcToListDst(source).Items); }
                     finally { ItemDto.OnIdSet = null; }
                 }
 
-                public static int ArrayLengthWhenSourceShrinksMidCopy()
+                public static string ArrayWhenSourceShrinksMidCopy()
                 {
                     var source = Ten();
                     ShrinkOnEachElement(source);
-                    try { return P.MapSrcToArrayDst(source).Items.Length; }
+                    try { return Ids(P.MapSrcToArrayDst(source).Items); }
                     finally { ItemDto.OnIdSet = null; }
                 }
             }
@@ -215,7 +219,7 @@ public class GeneratedPresizedCopyMemberTests
         assembly.Call<string>("MyApp.Probe", probe).Should().Be("1,2,3");
     }
 
-    /// <summary>An empty source gives the shared empty array, as the 1.3.2 ToArray did.</summary>
+    /// <summary>Characterization pin: an empty source gives the shared empty array, as 1.3.2 did.</summary>
     [Fact]
     public void EmptySourceIntoAnArray_GivesTheSharedEmptyArray()
     {
@@ -233,7 +237,7 @@ public class GeneratedPresizedCopyMemberTests
         assembly.Call<string>("MyApp.Probe", "Ids").Should().Be("1|2,3");
     }
 
-    /// <summary>An empty array source gives the shared empty array, as the 1.3.2 ToArray did.</summary>
+    /// <summary>Characterization pin: an empty array source gives the shared empty array, as 1.3.2 did.</summary>
     [Fact]
     public void EmptyArraySourceIntoAnArray_GivesTheSharedEmptyArray()
     {
@@ -242,15 +246,15 @@ public class GeneratedPresizedCopyMemberTests
         assembly.Call<bool>("MyApp.Probe", "EmptyArraySourceGivesTheSharedEmptyArray").Should().BeTrue();
     }
 
-    /// <summary>A list that shrinks while it is copied maps the elements it held at the start, as 1.3.2 did.</summary>
+    /// <summary>Pins today's copy of a source shrunk mid-copy: a span snapshot, cleared slots read null.</summary>
     [Theory]
-    [InlineData("ListCountWhenSourceShrinksMidCopy")]
-    [InlineData("ArrayLengthWhenSourceShrinksMidCopy")]
-    public void ListShrunkMidCopy_MapsTheSnapshotWithoutThrowing(string probe)
+    [InlineData("ListWhenSourceShrinksMidCopy")]
+    [InlineData("ArrayWhenSourceShrinksMidCopy")]
+    public void ListShrunkMidCopy_KeepsItsLengthWithTheRemovedTailNull(string probe)
     {
         var assembly = GeneratorTestHelper.CompileAndLoad(ShrinkingSource);
 
-        assembly.Call<int>("MyApp.Probe", probe).Should().Be(10);
+        assembly.Call<string>("MyApp.Probe", probe).Should().Be("0,1,2,3,4,-,-,-,-,-");
     }
 
     /// <summary>Members that echo a pair name or lead with <c>_O</c> keep their own copy methods.</summary>
