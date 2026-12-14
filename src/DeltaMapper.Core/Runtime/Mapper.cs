@@ -207,10 +207,25 @@ public sealed class Mapper : IMapper
     }
 
     /// <inheritdoc />
+    public IQueryable<TDestination> ProjectTo<TSource, TDestination>(
+        IQueryable<TSource> source, IReadOnlyDictionary<string, object?> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return source.Select(_config.GetProjection<TSource, TDestination>(parameters));
+    }
+
+    /// <inheritdoc />
     public IQueryable<TDestination> ProjectTo<TDestination>(IQueryable source)
     {
         ArgumentNullException.ThrowIfNull(source);
         return (IQueryable<TDestination>)ProjectTo(source, typeof(TDestination));
+    }
+
+    /// <inheritdoc />
+    public IQueryable<TDestination> ProjectTo<TDestination>(IQueryable source, IReadOnlyDictionary<string, object?> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return (IQueryable<TDestination>)ProjectTo(source, typeof(TDestination), parameters);
     }
 
     /// <inheritdoc />
@@ -222,10 +237,26 @@ public sealed class Mapper : IMapper
     }
 
     /// <inheritdoc />
+    public IQueryable ProjectTo(IQueryable source, Type destinationType, IReadOnlyDictionary<string, object?> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(destinationType);
+        return QueryableProjection.Select(source, _config.GetProjection(source.ElementType, destinationType, parameters));
+    }
+
+    /// <inheritdoc />
     public Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>()
         => _config.GetProjection<TSource, TDestination>();
 
     /// <inheritdoc />
+    public Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>(IReadOnlyDictionary<string, object?> parameters)
+        => _config.GetProjection<TSource, TDestination>(parameters);
+
+    /// <inheritdoc />
     public LambdaExpression GetProjection(Type sourceType, Type destinationType)
         => _config.GetProjection(sourceType, destinationType);
+
+    /// <inheritdoc />
+    public LambdaExpression GetProjection(Type sourceType, Type destinationType, IReadOnlyDictionary<string, object?> parameters)
+        => _config.GetProjection(sourceType, destinationType, parameters);
 }

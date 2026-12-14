@@ -11,6 +11,7 @@ public sealed class TypeMapInfo
         bool isProjectable,
         bool runsCustomCode,
         IReadOnlyList<string> includedMembers,
+        IReadOnlyDictionary<string, Type> projectionParameters,
         IReadOnlyList<MemberMapInfo> members)
     {
         SourceType = sourceType;
@@ -20,6 +21,7 @@ public sealed class TypeMapInfo
         IsProjectable = isProjectable;
         RunsCustomCode = runsCustomCode;
         IncludedMembers = includedMembers;
+        ProjectionParameters = projectionParameters;
         Members = members;
     }
 
@@ -45,6 +47,10 @@ public sealed class TypeMapInfo
 
     /// <summary>Names of the source members given to IncludeMembers, in precedence order.</summary>
     public IReadOnlyList<string> IncludedMembers { get; }
+
+    /// <summary>The parameters <see cref="MapperConfiguration.GetProjection(Type, Type)"/> needs, by name.</summary>
+    /// <remarks>Includes those of nested and element maps; empty when the map cannot be projected.</remarks>
+    public IReadOnlyDictionary<string, Type> ProjectionParameters { get; }
 
     /// <summary>Every destination member: constructor parameters first, then settable properties.</summary>
     public IReadOnlyList<MemberMapInfo> Members { get; }

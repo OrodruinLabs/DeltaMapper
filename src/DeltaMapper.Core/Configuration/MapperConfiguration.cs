@@ -13,12 +13,14 @@ namespace DeltaMapper;
 /// <summary>Holds compiled mapping configuration. Created at startup, immutable after construction.</summary>
 public sealed class MapperConfiguration
 {
+    private static readonly IReadOnlyDictionary<string, object?> NoParameters = FrozenDictionary<string, object?>.Empty;
+
     private readonly FrozenDictionary<(Type, Type), CompiledMap> _registry;
     private readonly MappingPipeline _pipeline;
     private readonly bool _hasMiddleware;
     private readonly IReadOnlyList<TypeMapPlan> _planList;
     private readonly FrozenDictionary<(Type, Type), TypeMapPlan> _plans;
-    private readonly ConcurrentDictionary<(Type, Type), LambdaExpression> _projections = new();
+    private readonly ConcurrentDictionary<(Type, Type), ProjectionTemplate> _projections = new();
     private readonly ConcurrentDictionary<(Type, Type, Type), Type?> _instanceMapSources = new();
     private readonly ConcurrentDictionary<(Type, Type), bool> _instanceMapCandidates = new();
     private readonly ConcurrentDictionary<Type, bool> _initOnlyDestinations = new();
@@ -210,21 +212,37 @@ public sealed class MapperConfiguration
         return plan;
     }
 
-    /// <summary>Returns the cached, immutable projection expression of a registered map; safe to share.</summary>
+    /// <summary>Returns the cached, immutable projection of a map without parameters; safe to share.</summary>
     /// <remarks>Throws <see cref="DeltaMapperException"/> when the map is missing or a member cannot project.</remarks>
     public Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>()
-        => (Expression<Func<TSource, TDestination>>)GetProjection(typeof(TSource), typeof(TDestination));
+        => GetProjection<TSource, TDestination>(NoParameters);
 
     /// <summary>Returns the projection expression of a registered map for the given types.</summary>
     public LambdaExpression GetProjection(Type sourceType, Type destinationType)
+        => GetProjection(sourceType, destinationType, NoParameters);
+
+    /// <summary>Returns the map's projection with its parameters bound to <paramref name="parameters"/>.</summary>
+    /// <remarks>Throws <see cref="DeltaMapperException"/> naming a parameter that is missing or mistyped.</remarks>
+    public Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>(IReadOnlyDictionary<string, object?> parameters)
+        => (Expression<Func<TSource, TDestination>>)GetProjection(typeof(TSource), typeof(TDestination), parameters);
+
+    /// <summary>Returns the projection for the types, binding <paramref name="parameters"/>.</summary>
+    public LambdaExpression GetProjection(Type sourceType, Type destinationType, IReadOnlyDictionary<string, object?> parameters)
     {
         ArgumentNullException.ThrowIfNull(sourceType);
         ArgumentNullException.ThrowIfNull(destinationType);
-        return _projections.GetOrAdd(
-            (sourceType, destinationType),
-            static (key, config) => ProjectionBuilder.Build(key.Item1, key.Item2, config),
-            this);
+        ArgumentNullException.ThrowIfNull(parameters);
+        return TemplateFor(sourceType, destinationType).Bind(parameters);
     }
+
+    /// <summary>The pair's projection template, built on first use and shared by every caller.</summary>
+    private ProjectionTemplate TemplateFor(Type sourceType, Type destinationType)
+        => _projections.TryGetValue((sourceType, destinationType), out var cached)
+            ? cached
+            : Cache(sourceType, destinationType, ProjectionBuilder.Build(sourceType, destinationType, this));
+
+    private ProjectionTemplate Cache(Type sourceType, Type destinationType, LambdaExpression built)
+        => _projections.GetOrAdd((sourceType, destinationType), static (_, expression) => ProjectionTemplate.From(expression), built);
 
     /// <summary>Every registered map, reverse maps included, with how each destination member is bound.</summary>
     /// <remarks>Built once on first call; the same read-only list is returned after.</remarks>
@@ -232,7 +250,7 @@ public sealed class MapperConfiguration
 
     private IReadOnlyList<TypeMapInfo> BuildTypeMaps() => _planList.Select(ToInfo).ToArray();
 
-    private static TypeMapInfo ToInfo(TypeMapPlan plan)
+    private TypeMapInfo ToInfo(TypeMapPlan plan)
     {
         var configuration = plan.Configuration;
         var members = plan.Members.Select(m =>
@@ -263,7 +281,32 @@ public sealed class MapperConfiguration
             plan.ProjectionBlocker == null,
             plan.RunsCustomCode,
             plan.IncludedMembers.Select(p => p.Name).ToArray(),
+            ProjectionParametersOf(plan),
             members);
+    }
+
+    /// <summary>What the projection needs, nested and element maps included; empty when it cannot be built.</summary>
+    /// <remarks>Only the parameter rule's own error propagates; the template is cached for GetProjection.</remarks>
+    private IReadOnlyDictionary<string, Type> ProjectionParametersOf(TypeMapPlan plan)
+    {
+        if (plan.ProjectionBlocker != null)
+            return FrozenDictionary<string, Type>.Empty;
+
+        if (_projections.TryGetValue((plan.SourceType, plan.DestinationType), out var cached))
+            return cached.Parameters;
+
+        LambdaExpression built;
+        try
+        {
+            built = ProjectionBuilder.Build(plan.SourceType, plan.DestinationType, this);
+        }
+        catch (Exception)
+        {
+            // Listing never fails for a map that cannot project, whatever the reason; GetProjection reports it.
+            return FrozenDictionary<string, Type>.Empty;
+        }
+
+        return Cache(plan.SourceType, plan.DestinationType, built).Parameters;
     }
 
     /// <summary>Validates registered maps by their <see cref="MemberList"/> mode; throws listing every error.</summary>

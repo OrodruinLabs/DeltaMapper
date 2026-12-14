@@ -54,4 +54,24 @@ public interface IMapper
     /// <summary>Returns the projection expression of a registered map for the given types.</summary>
     LambdaExpression GetProjection(Type sourceType, Type destinationType)
         => throw new NotSupportedException("This IMapper implementation does not support GetProjection.");
+
+    /// <summary>Projects the query, binding the map's parameters to <paramref name="parameters"/>.</summary>
+    IQueryable<TDestination> ProjectTo<TSource, TDestination>(IQueryable<TSource> source, IReadOnlyDictionary<string, object?> parameters)
+        => throw new NotSupportedException("This IMapper implementation does not support ProjectTo.");
+
+    /// <summary>Projects to <typeparamref name="TDestination"/>, inferring the source; binds parameters.</summary>
+    IQueryable<TDestination> ProjectTo<TDestination>(IQueryable source, IReadOnlyDictionary<string, object?> parameters)
+        => throw new NotSupportedException("This IMapper implementation does not support ProjectTo.");
+
+    /// <summary>Projects to <paramref name="destinationType"/>, binding <paramref name="parameters"/>.</summary>
+    IQueryable ProjectTo(IQueryable source, Type destinationType, IReadOnlyDictionary<string, object?> parameters)
+        => throw new NotSupportedException("This IMapper implementation does not support ProjectTo.");
+
+    /// <summary>Returns the map's projection with its parameters bound to <paramref name="parameters"/>.</summary>
+    Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>(IReadOnlyDictionary<string, object?> parameters)
+        => throw new NotSupportedException("This IMapper implementation does not support GetProjection.");
+
+    /// <summary>Returns the projection for the types, binding <paramref name="parameters"/>.</summary>
+    LambdaExpression GetProjection(Type sourceType, Type destinationType, IReadOnlyDictionary<string, object?> parameters)
+        => throw new NotSupportedException("This IMapper implementation does not support GetProjection.");
 }

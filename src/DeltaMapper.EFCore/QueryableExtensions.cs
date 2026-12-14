@@ -15,6 +15,16 @@ public static class QueryableExtensions
         return source.Select(config.GetProjection<TSrc, TDst>());
     }
 
+    /// <summary>Projects to <typeparamref name="TDst"/>, binding <paramref name="parameters"/>.</summary>
+    public static IQueryable<TDst> ProjectTo<TSrc, TDst>(
+        this IQueryable<TSrc> source, MapperConfiguration config, IReadOnlyDictionary<string, object?> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(config);
+
+        return source.Select(config.GetProjection<TSrc, TDst>(parameters));
+    }
+
     /// <summary>Projects the queryable source to <typeparamref name="TDst"/>, inferring the element type.</summary>
     public static IQueryable<TDst> ProjectTo<TDst>(
         this IQueryable source, MapperConfiguration config)
@@ -23,6 +33,17 @@ public static class QueryableExtensions
         ArgumentNullException.ThrowIfNull(config);
 
         var projection = config.GetProjection(source.ElementType, typeof(TDst));
+        return (IQueryable<TDst>)QueryableProjection.Select(source, projection);
+    }
+
+    /// <summary>Projects to <typeparamref name="TDst"/> with <paramref name="parameters"/>, source inferred.</summary>
+    public static IQueryable<TDst> ProjectTo<TDst>(
+        this IQueryable source, MapperConfiguration config, IReadOnlyDictionary<string, object?> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(config);
+
+        var projection = config.GetProjection(source.ElementType, typeof(TDst), parameters);
         return (IQueryable<TDst>)QueryableProjection.Select(source, projection);
     }
 }
