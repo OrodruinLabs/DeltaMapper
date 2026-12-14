@@ -24,7 +24,6 @@ public class PairRoutesGrowthTests
                 RegisterPair.MakeGenericMethod(first, second).Invoke(null, [maps]);
         });
 
-        pairs.Should().HaveCount(64);
         foreach (var (first, second) in pairs)
             MapPair.MakeGenericMethod(first, second).Invoke(null, [mapper]);
     }

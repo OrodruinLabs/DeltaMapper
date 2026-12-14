@@ -13,7 +13,7 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- `IMapper.Map` on a mapper that maps many type pairs keeps one route slot per pair instead of reallocating on each new pair; 1.3.3 could throw past about 30 pairs.
+- `IMapper.Map` lengthens a mapper's route table only when a type pair's slot lies past its end; 1.3.3 doubled the table on every new type pair, so a mapper that maps many pairs could throw an `ArgumentException` or an `OutOfMemoryException`.
 
 ## [1.3.3] — 2026-12-14
 

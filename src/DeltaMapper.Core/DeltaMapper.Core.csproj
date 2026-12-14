@@ -19,7 +19,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
-    <PackageReleaseNotes>v1.3.4: fixes IMapper.Map failing on a mapper with many type pairs; see CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.3.4: IMapper.Map no longer fails on a mapper that maps many type pairs. See CHANGELOG.md.</PackageReleaseNotes>
   </PropertyGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.0" />

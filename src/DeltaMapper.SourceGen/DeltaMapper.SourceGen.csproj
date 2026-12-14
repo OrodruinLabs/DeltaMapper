@@ -18,7 +18,7 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
-    <PackageReleaseNotes>v1.3.4: fixes IMapper.Map failing on a mapper with many type pairs; see CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.3.4: no change in this package; released with DeltaMapper 1.3.4 (an IMapper.Map fix). See CHANGELOG.md.</PackageReleaseNotes>
     <!-- RS2008: release-tracking manifests are intentionally omitted for this prerelease source generator package -->
     <NoWarn>$(NoWarn);RS2008</NoWarn>
   </PropertyGroup>
