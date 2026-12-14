@@ -44,7 +44,7 @@ The IMapper path automatically detects and uses source-gen delegates when availa
 
 The generated factory fills `init`-only destination members when the destination is a value type or a non-abstract class with a constructor the profile class can call without arguments. `MapUserToUserDto(src)` and every `IMapper.Map` overload that builds the destination, with or without middleware, reach the factory for a pair that only generated code serves.
 
-A null source class member gives null for every member, also one that a constructor or an initializer sets and one that an existing destination holds, as `Map` does. A `[NullSubstitute]` member gets its substitute, and a non-nullable struct member that is neither `init`-only nor `required` keeps its value.
+A null source class member gives null for every member, also one that a constructor or an initializer sets and one that an existing destination holds, as `Map` does. A `[NullSubstitute]` member gets its substitute where the generated map converts the member (see [`[NullSubstitute]`](#nullsubstitute)), and a non-nullable struct member that is neither `init`-only nor `required` keeps its value.
 
 Mapping into an existing instance of a destination with `init`-only members and no public property whose setter other than `init` is public, internal or protected internal builds a new one and returns it, as it does for a runtime map: use the returned object. Any other destination is filled in place and the same instance is returned, its `init`-only members left as they were. The mapper reads the declared accessibility of the setter, wherever the profile is declared.
 
@@ -131,6 +131,8 @@ public sealed class NullSubstituteAttribute : Attribute
 ```
 
 A null `value` applies no substitute.
+
+A generated map does not convert between two different enum types, with or without `[NullSubstitute]`: it reports DM001 and leaves the member unset; map such a pair with `CreateMap`.
 
 ### Multi-pair profiles
 
