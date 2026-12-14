@@ -21,6 +21,7 @@ public sealed class MapperConfiguration
     private readonly ConcurrentDictionary<(Type, Type), LambdaExpression> _projections = new();
     private readonly ConcurrentDictionary<(Type, Type, Type), Type?> _instanceMapSources = new();
     private readonly ConcurrentDictionary<(Type, Type), bool> _instanceMapCandidates = new();
+    private readonly ConcurrentDictionary<Type, bool> _initOnlyDestinations = new();
     private readonly Lazy<IReadOnlyList<TypeMapInfo>> _typeMaps;
 
     private MapperConfiguration(
@@ -87,7 +88,8 @@ public sealed class MapperConfiguration
             return cached;
 
         // Fall back to source-generated code registered via GeneratedMapRegistry
-        if (existingDest is null && GeneratedMapRegistry.TryGetFactory(srcType, dstType, out var factory))
+        if (GeneratedMapRegistry.TryGetFactory(srcType, dstType, out var factory)
+            && (existingDest is null || IsInitOnlyDestination(dstType)))
             return CreateWithFactory(source, dstType, ctx, factory);
 
         if (GeneratedMapRegistry.TryGet(srcType, dstType, out var generatedDelegate))
@@ -101,6 +103,10 @@ public sealed class MapperConfiguration
 
         throw DeltaMapperException.ForMissingMapping(srcType, dstType);
     }
+
+    /// <summary>True for a destination only an initializer fills, which Map_ cannot fill in place.</summary>
+    private bool IsInitOnlyDestination(Type dstType)
+        => _initOnlyDestinations.GetOrAdd(dstType, static type => TypeInspection.IsFilledOnlyByInitializer(type));
 
     /// <summary>Builds the destination with the generated factory, which fills <c>init</c> members.</summary>
     private static object CreateWithFactory(

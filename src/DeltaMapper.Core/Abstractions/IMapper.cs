@@ -12,7 +12,7 @@ public interface IMapper
     TDestination Map<TSource, TDestination>(TSource source);
 
     /// <summary>Maps from TSource onto an existing TDestination instance, updating its properties.</summary>
-    /// <remarks>Records, init-only and constructor-only types are created new; use the returned instance.</remarks>
+    /// <remarks>Records, init-only and constructor-only types may be created new; use the returned instance.</remarks>
     TDestination Map<TSource, TDestination>(TSource source, TDestination destination);
 
     /// <summary>Maps each element in the source enumerable to TDestination, returning a list.</summary>
@@ -22,11 +22,11 @@ public interface IMapper
     object Map(object source, Type sourceType, Type destinationType);
 
     /// <summary>Maps the source object onto an existing destination; both types are inferred at runtime.</summary>
-    /// <remarks>Records, init-only and constructor-only types are created new; use the returned instance.</remarks>
+    /// <remarks>Records, init-only and constructor-only types may be created new; use the returned instance.</remarks>
     object Map(object source, object destination);
 
     /// <summary>Maps the source object onto an existing TDestination; the source type is inferred at runtime.</summary>
-    /// <remarks>Records, init-only and constructor-only types are created new; use the returned instance.</remarks>
+    /// <remarks>Records, init-only and constructor-only types may be created new; use the returned instance.</remarks>
     TDestination Map<TDestination>(object source, TDestination destination);
 
     /// <summary>Maps TSource onto the existing TDestination and returns a diff of changed properties.</summary>

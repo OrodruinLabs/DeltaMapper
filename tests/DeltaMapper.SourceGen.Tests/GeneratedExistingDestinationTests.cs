@@ -1,0 +1,206 @@
+using DeltaMapper.SourceGen.Tests.Helpers;
+using FluentAssertions;
+using Xunit;
+
+namespace DeltaMapper.SourceGen.Tests;
+
+/// <summary>A generated-only pair builds an all-init-only destination new and fills any other in place.</summary>
+public class GeneratedExistingDestinationTests
+{
+    private const string Source = """
+        using System;
+        using System.Linq;
+        using DeltaMapper;
+        using DeltaMapper.Middleware;
+        using DeltaMapper.Runtime;
+
+        namespace MyApp
+        {
+            public class Visit { public int Id { get; set; } public string Label { get; set; } = ""; }
+            public class InitOnlyVisit { public int Id { get; init; } public string Label { get; init; } = ""; }
+            public class MixedVisit { public int Id { get; set; } public string Label { get; init; } = ""; }
+            public class SettableVisit { public int Id { get; set; } public string Label { get; set; } = ""; }
+            public class PrivateSetVisit { public int Id { get; private set; } public string Label { get; init; } = ""; }
+            public class InternalSetVisit { public int Id { get; internal set; } public string Label { get; init; } = ""; }
+            public class OptionalArgumentVisit
+            {
+                public OptionalArgumentVisit(int seed = 0) { }
+                public int Id { get; set; }
+                public string Label { get; set; } = "";
+            }
+
+            [GenerateMap(typeof(Visit), typeof(InitOnlyVisit))]
+            [GenerateMap(typeof(Visit), typeof(MixedVisit))]
+            [GenerateMap(typeof(Visit), typeof(SettableVisit))]
+            [GenerateMap(typeof(Visit), typeof(OptionalArgumentVisit))]
+            [GenerateMap(typeof(Visit), typeof(PrivateSetVisit))]
+            [GenerateMap(typeof(Visit), typeof(InternalSetVisit))]
+            public partial class P { }
+
+            public class Unrelated { }
+
+            public class PassThrough : IMappingMiddleware
+            {
+                public object Map(object source, Type destType, MapperContext ctx, Func<object> next) => next();
+            }
+
+            public class GeneratedOnlyProfile : Profile
+            {
+                public GeneratedOnlyProfile() => CreateMap<Unrelated, Unrelated>();
+            }
+
+            public class RuntimeProfile : Profile
+            {
+                public RuntimeProfile()
+                {
+                    CreateMap<Visit, InitOnlyVisit>();
+                    CreateMap<Visit, MixedVisit>();
+                    CreateMap<Visit, SettableVisit>();
+                }
+            }
+
+            public static class Probe
+            {
+                private static IMapper MapperFor(bool runtime) => MapperConfiguration
+                    .Create(c => { if (runtime) c.AddProfile<RuntimeProfile>(); else c.AddProfile<GeneratedOnlyProfile>(); })
+                    .CreateMapper();
+
+                private static IMapper MapperWithMiddleware() => MapperConfiguration
+                    .Create(c => c.AddProfile<GeneratedOnlyProfile>().Use<PassThrough>())
+                    .CreateMapper();
+
+                private static Visit Visit() => new Visit { Id = 3, Label = "VIP" };
+
+                public static string MapIntoInitOnly(bool runtime) => MapInto(runtime, new InitOnlyVisit { Id = 1, Label = "old" },
+                    (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
+                public static string MapIntoInitOnlyByObjects(bool runtime) => MapInto(runtime, new InitOnlyVisit { Id = 1, Label = "old" },
+                    (m, v, d) => (InitOnlyVisit)m.Map((object)v, (object)d), d => (d.Id, d.Label));
+
+                public static string MapIntoInitOnlyByDestinationType(bool runtime) => MapInto(runtime, new InitOnlyVisit { Id = 1, Label = "old" },
+                    (m, v, d) => m.Map<InitOnlyVisit>((object)v, d), d => (d.Id, d.Label));
+
+                public static string MapIntoInitOnlyThroughMiddleware(bool runtime) => MapInto(MapperWithMiddleware(), new InitOnlyVisit { Id = 1, Label = "old" },
+                    (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
+                public static string MapIntoPrivateSet(bool runtime) => MapInto(runtime, new PrivateSetVisit { Label = "old" },
+                    (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
+                public static string MapIntoInternalSet(bool runtime) => MapInto(runtime, new InternalSetVisit { Id = 1, Label = "old" },
+                    (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
+                public static string MapIntoMixed(bool runtime) => MapInto(runtime, new MixedVisit { Id = 1, Label = "old" },
+                    (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
+                public static string MapIntoOptionalArgument(bool runtime) => MapInto(runtime, new OptionalArgumentVisit { Id = 1, Label = "old" },
+                    (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
+                public static string MapIntoSettable(bool runtime) => MapInto(runtime, new SettableVisit { Id = 1, Label = "old" },
+                    (m, v, d) => m.Map(v, d), d => (d.Id, d.Label));
+
+                public static string PatchInitOnly(bool runtime) => Patch(runtime, new InitOnlyVisit { Id = 1, Label = "old" },
+                    d => (d.Id, d.Label));
+
+                public static string PatchMixed(bool runtime) => Patch(runtime, new MixedVisit { Id = 1, Label = "old" },
+                    d => (d.Id, d.Label));
+
+                public static string PatchSettable(bool runtime) => Patch(runtime, new SettableVisit { Id = 1, Label = "old" },
+                    d => (d.Id, d.Label));
+
+                private static string MapInto<TDestination>(
+                    bool runtime, TDestination existing, Func<IMapper, Visit, TDestination, TDestination> map,
+                    Func<TDestination, (int Id, string Label)> read)
+                    => MapInto(MapperFor(runtime), existing, map, read);
+
+                private static string MapInto<TDestination>(
+                    IMapper mapper, TDestination existing, Func<IMapper, Visit, TDestination, TDestination> map,
+                    Func<TDestination, (int Id, string Label)> read)
+                {
+                    var result = map(mapper, Visit(), existing);
+                    return $"{ReferenceEquals(result, existing)}|{read(result)}|{read(existing)}";
+                }
+
+                private static string Patch<TDestination>(bool runtime, TDestination existing, Func<TDestination, (int Id, string Label)> read)
+                {
+                    var diff = MapperFor(runtime).Patch(Visit(), existing);
+                    return $"{ReferenceEquals(diff.Result, existing)}|{read(diff.Result)}|{read(existing)}|{string.Join(",", diff.Changes.Select(c => c.PropertyName))}";
+                }
+            }
+        }
+        """;
+
+    [Theory]
+    [InlineData("MapIntoInitOnly", "False|(3, VIP)|(1, old)")]
+    [InlineData("MapIntoInitOnlyByObjects", "False|(3, VIP)|(1, old)")]
+    [InlineData("MapIntoInitOnlyByDestinationType", "False|(3, VIP)|(1, old)")]
+    [InlineData("PatchInitOnly", "False|(3, VIP)|(1, old)|Id,Label")]
+    public void ADestinationWithOnlyInitOnlyMembers_IsBuiltNew_AsTheRuntimeMapBuildsIt(string probe, string expected)
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(Source);
+
+        assembly.Call<string>("MyApp.Probe", probe, true).Should().Be(expected);
+        assembly.Call<string>("MyApp.Probe", probe, false).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("MapIntoSettable", "True|(3, VIP)|(3, VIP)")]
+    [InlineData("PatchSettable", "True|(3, VIP)|(3, VIP)|Id,Label")]
+    public void ADestinationWithOnlySettableMembers_IsFilledInPlace_AsTheRuntimeMapFillsIt(string probe, string expected)
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(Source);
+
+        assembly.Call<string>("MyApp.Probe", probe, true).Should().Be(expected);
+        assembly.Call<string>("MyApp.Probe", probe, false).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("MapIntoMixed", "True|(3, old)|(3, old)")]
+    [InlineData("PatchMixed", "True|(3, old)|(3, old)|Id")]
+    public void AGeneratedOnlyDestinationWithSettableAndInitOnlyMembers_IsFilledInPlace_KeepingItsInitOnlyMembers(
+        string probe, string expected)
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(Source);
+
+        assembly.Call<string>("MyApp.Probe", probe, false).Should().Be(expected);
+    }
+
+    [Fact]
+    public void ADestinationWithOnlyInitOnlyMembers_IsBuiltNew_ThroughMiddleware()
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(Source);
+
+        assembly.Call<string>("MyApp.Probe", "MapIntoInitOnlyThroughMiddleware", false).Should().Be("False|(3, VIP)|(1, old)");
+    }
+
+    [Fact]
+    public void ADestinationWhoseOnlyNonInitSetterIsPrivate_IsBuiltNew_BecauseGeneratedCodeCannotFillItInPlace()
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(Source);
+
+        assembly.Call<string>("MyApp.Probe", "MapIntoPrivateSet", false).Should().Be("False|(0, VIP)|(0, old)");
+    }
+
+    [Fact]
+    public void ADestinationWithAnInternalSetterAndAnInitOnlyMember_IsFilledInPlace()
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(Source);
+
+        assembly.Call<string>("MyApp.Probe", "MapIntoInternalSet", false).Should().Be("True|(3, old)|(3, old)");
+    }
+
+    [Fact]
+    public void ARuntimeMapOfADestinationWithSettableAndInitOnlyMembers_BuildsANewInstance()
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(Source);
+
+        assembly.Call<string>("MyApp.Probe", "MapIntoMixed", true).Should().Be("False|(3, VIP)|(1, old)");
+    }
+
+    [Fact]
+    public void ADestinationWithSettableMembersAndOnlyAnOptionalArgumentConstructor_IsFilledInPlace()
+    {
+        var assembly = GeneratorTestHelper.CompileAndLoad(Source);
+
+        assembly.Call<string>("MyApp.Probe", "MapIntoOptionalArgument", false).Should().Be("True|(3, VIP)|(3, VIP)");
+    }
+}
