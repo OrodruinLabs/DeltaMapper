@@ -149,19 +149,15 @@ public sealed class Mapper : IMapper
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
 
-        var props = TypeInspection.MatchableProperties(typeof(TDestination));
+        var props = TypeInspection.CachedMatchableProperties(typeof(TDestination));
 
-        var before = new Dictionary<string, object?>(props.Length);
-        foreach (var prop in props)
-            before[prop.Name] = prop.GetValue(destination);
+        var before = DiffEngine.Snapshot(props, destination);
 
         // Constructor-built types come back as a new instance; the diff compares the destination with it.
         var result = Map<TSource, TDestination>(source, destination);
         ArgumentNullException.ThrowIfNull(result);
 
-        var after = new Dictionary<string, object?>(props.Length);
-        foreach (var prop in props)
-            after[prop.Name] = prop.GetValue(result);
+        var after = DiffEngine.Snapshot(props, result);
 
         var changes = DiffEngine.Compare(before, after, destination, result);
         return new MappingDiff<TDestination> { Result = result, Changes = changes };

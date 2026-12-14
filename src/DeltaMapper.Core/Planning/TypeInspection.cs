@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace DeltaMapper.Planning;
 
@@ -10,6 +11,8 @@ internal static class TypeInspection
     private const BindingFlags PublicInstance = BindingFlags.Public | BindingFlags.Instance;
     private const string NullableValueName = "Value";
     private const string ParamCollectionAttributeName = "System.Runtime.CompilerServices.ParamCollectionAttribute";
+
+    private static readonly ConditionalWeakTable<Type, PropertyInfo[]> MatchablePropertiesByType = new();
 
     /// <summary>The type a <see cref="Nullable{T}"/> holds, else <paramref name="type"/> itself.</summary>
     internal static Type UnderlyingOrSame(Type type) => Nullable.GetUnderlyingType(type) ?? type;
@@ -39,6 +42,11 @@ internal static class TypeInspection
         => PublicProperties(type)
             .Where(p => p.CanRead && p.GetIndexParameters().Length == 0)
             .ToArray();
+
+    /// <summary>The <see cref="MatchableProperties"/> of <paramref name="type"/>, found once; do not edit.</summary>
+    /// <remarks>The table holds a collectible type weakly, so it does not keep one loaded.</remarks>
+    internal static PropertyInfo[] CachedMatchableProperties(Type type)
+        => MatchablePropertiesByType.GetValue(type, MatchableProperties);
 
     /// <summary>Public instance properties with a public getter, no indexers; MemberList.Source needs these.</summary>
     /// <remarks>A non-public getter is matchable but not required to be consumed, as in 1.2.0.</remarks>

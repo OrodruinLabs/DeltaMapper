@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using DeltaMapper.Planning;
 
 namespace DeltaMapper.Diff;
@@ -239,12 +240,15 @@ internal static class DiffEngine
 
     /// <summary>Snapshots the target's readable public properties, indexers excluded; it does not recurse.</summary>
     internal static Dictionary<string, object?> Snapshot(object target)
-    {
-        var props = TypeInspection.MatchableProperties(target.GetType());
-        var snapshot = new Dictionary<string, object?>(props.Length);
+        => Snapshot(TypeInspection.CachedMatchableProperties(target.GetType()), target);
 
-        foreach (var prop in props)
-            snapshot[prop.Name] = prop.GetValue(target);
+    /// <summary>Snapshots the given properties of the target by name; it does not recurse.</summary>
+    internal static Dictionary<string, object?> Snapshot(PropertyInfo[] properties, object target)
+    {
+        var snapshot = new Dictionary<string, object?>(properties.Length);
+
+        foreach (var property in properties)
+            snapshot[property.Name] = property.GetValue(target);
 
         return snapshot;
     }
