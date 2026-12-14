@@ -4,6 +4,8 @@ using DeltaMapper.UnitTests.TestModels;
 using FluentAssertions;
 using Xunit;
 using static DeltaMapper.UnitTests.TestMappers;
+using ListRoster = DeltaMapper.UnitTests.TestModels.IdentityRoster<System.Collections.Generic.List<DeltaMapper.UnitTests.TestModels.IdentityItem>>;
+using ListRosterDto = DeltaMapper.UnitTests.TestModels.IdentityRoster<System.Collections.Generic.List<DeltaMapper.UnitTests.TestModels.IdentityItemDto>>;
 
 namespace DeltaMapper.UnitTests;
 
@@ -16,6 +18,11 @@ public class RuntimeIdentityCharacterizationTests
     private const string TagLabel = "x";
     private const string DogName = "rex";
     private const string FactoryPrefix = "factory:";
+    private const int AdjacentRepeatLength = 2;
+    private const int BelowInListBoundLength = 10;
+    private const int AboveInListBoundLength = 20; // above the planned in-list bound (16)
+    private const int FirstMiddleIndex = 3;
+    private const int SecondMiddleIndex = 7;
 
     private sealed class MapperSlot
     {
@@ -47,8 +54,38 @@ public class RuntimeIdentityCharacterizationTests
 
     private static IMapper BundleMapper() => MapperFor(AddBundleMaps);
 
-    private static IMapper CountingBundleMapper()
-        => ConfigurationFor(AddBundleMaps, cfg => cfg.Use<CountingMiddleware>()).CreateMapper();
+    private static IMapper CountingMapper(Action<MapsProfile> maps)
+        => ConfigurationFor(maps, cfg => cfg.Use<CountingMiddleware>()).CreateMapper();
+
+    private static IMapper CountingBundleMapper() => CountingMapper(AddBundleMaps);
+
+    private static void AddItemMap(MapsProfile profile) => profile.Add<IdentityItem, IdentityItemDto>();
+
+    private static void AddListRosterMaps(MapsProfile profile)
+    {
+        AddItemMap(profile);
+        profile.Add<ListRoster, ListRosterDto>();
+    }
+
+    private static IMapper RosterMapper<TMembers, TDestination>(Action<MapsProfile> addElementMaps)
+        => MapperFor(profile =>
+        {
+            addElementMaps(profile);
+            profile.Add<IdentityRoster<TMembers>, TDestination>();
+        });
+
+    private static TDestination MapItemRoster<TMembers, TDestination>(TMembers members)
+        => RosterMapper<TMembers, TDestination>(AddItemMap)
+            .Map<IdentityRoster<TMembers>, TDestination>(new IdentityRoster<TMembers> { Members = members });
+
+    private static ListRoster RosterOf(params IdentityItem[] items) => new() { Members = [.. items] };
+
+    private static IdentityItem[] ItemsRepeating(RepeatShape shape)
+    {
+        var items = Enumerable.Range(0, shape.Length).Select(i => new IdentityItem { Name = ItemName + i }).ToArray();
+        items[shape.Second] = items[shape.First];
+        return items;
+    }
 
     private static IdentityKennelDto MapKennelHoldingOneDog()
     {
@@ -159,9 +196,9 @@ public class RuntimeIdentityCharacterizationTests
         result.Summary.Name.Should().Be(ItemName);
     }
 
-    public delegate IdentityBundleDto MapOntoExisting(IMapper mapper, IdentityBundle source, IdentityBundleDto destination);
+    public delegate TDestination MapOntoExisting<in TSource, TDestination>(IMapper mapper, TSource source, TDestination destination);
 
-    public static TheoryData<string, MapOntoExisting> ExistingDestinationOverloads => new()
+    public static TheoryData<string, MapOntoExisting<IdentityBundle, IdentityBundleDto>> ExistingDestinationOverloads => new()
     {
         { "Map<TSource, TDestination>(source, destination)", (m, s, d) => m.Map<IdentityBundle, IdentityBundleDto>(s, d) },
         { "Map<TDestination>(object, destination)", (m, s, d) => m.Map<IdentityBundleDto>((object)s, d) },
@@ -170,7 +207,7 @@ public class RuntimeIdentityCharacterizationTests
 
     [Theory]
     [MemberData(nameof(ExistingDestinationOverloads))]
-    public void Map_OntoExistingDestination_GivesOneInstanceForOneSourceChild(string overload, MapOntoExisting map)
+    public void Map_OntoExistingDestination_GivesOneInstanceForOneSourceChild(string overload, MapOntoExisting<IdentityBundle, IdentityBundleDto> map)
     {
         var existing = new IdentityBundleDto();
 
@@ -192,6 +229,195 @@ public class RuntimeIdentityCharacterizationTests
         result[1].Should().NotBeSameAs(result[0]);
         result[1].First.Should().BeSameAs(result[0].First);
         result[1].Items[0].Should().BeSameAs(result[0].First);
+    }
+
+    // ── A list or array member as the only edge into the element map ────────
+
+    public sealed record RepeatShape(string Name, int Length, int First, int Second)
+    {
+        public static RepeatShape AdjacentPair => new("adjacent pair", AdjacentRepeatLength, 0, 1);
+
+        public static RepeatShape FirstAndLast(int length) => new("first and last", length, 0, length - 1);
+
+        public static RepeatShape TwoMiddlePositions(int length) => new("two middle positions", length, FirstMiddleIndex, SecondMiddleIndex);
+    }
+
+    public delegate IReadOnlyList<IdentityItemDto> MapMembers(IdentityItem[] members);
+
+    private static IReadOnlyList<IdentityItemDto> MapListMember(IdentityItem[] members)
+        => MapItemRoster<List<IdentityItem>, ListRosterDto>([.. members]).Members;
+
+    private static IReadOnlyList<IdentityItemDto> MapArrayMember(IdentityItem[] members)
+        => MapItemRoster<IdentityItem[], IdentityRoster<IdentityItemDto[]>>(members).Members;
+
+    private static IReadOnlyList<IdentityItemDto> MapListMemberIntoArray(IdentityItem[] members)
+        => MapItemRoster<List<IdentityItem>, IdentityRoster<IdentityItemDto[]>>([.. members]).Members;
+
+    private static IReadOnlyList<IdentityItemDto> MapReadOnlyListMember(IdentityItem[] members)
+        => MapItemRoster<IReadOnlyList<IdentityItem>, IdentityRoster<IReadOnlyList<IdentityItemDto>>>([.. members]).Members;
+
+    private static IReadOnlyList<IdentityItemDto> MapListConstructorArgument(IdentityItem[] members)
+        => MapItemRoster<List<IdentityItem>, IdentityConstructedRoster<List<IdentityItemDto>>>([.. members]).Members;
+
+    private static IReadOnlyList<IdentityItemDto> MapListFromMapFrom(IdentityItem[] members)
+    {
+        var mapper = MapperFor(p =>
+        {
+            AddItemMap(p);
+            p.Add<ListRoster, ListRosterDto>().ForMember(d => d.Members, o => o.MapFrom(s => s.Members));
+        });
+
+        return mapper.Map<ListRoster, ListRosterDto>(RosterOf(members)).Members;
+    }
+
+    private static readonly RepeatShape[] ShapesBelowAndAboveTheInListBound =
+    [
+        RepeatShape.AdjacentPair,
+        RepeatShape.FirstAndLast(BelowInListBoundLength),
+        RepeatShape.FirstAndLast(AboveInListBoundLength),
+        RepeatShape.TwoMiddlePositions(BelowInListBoundLength),
+        RepeatShape.TwoMiddlePositions(AboveInListBoundLength),
+    ];
+
+    public static TheoryData<string, MapMembers, RepeatShape> OnlyEdgeIsOneCollectionMember()
+    {
+        var data = new TheoryData<string, MapMembers, RepeatShape>();
+        foreach (var shape in ShapesBelowAndAboveTheInListBound)
+        {
+            data.Add("List<T>", MapListMember, shape);
+            data.Add("T[]", MapArrayMember, shape);
+        }
+
+        return data;
+    }
+
+    public static TheoryData<string, MapMembers> CollectionMembersOutsideTheExactListPair => new()
+    {
+        { "List<T> into T[]", MapListMemberIntoArray },
+        { "IReadOnlyList<T> member", MapReadOnlyListMember },
+        { "list passed as a constructor argument", MapListConstructorArgument },
+        { "list produced by MapFrom", MapListFromMapFrom },
+    };
+
+    [Theory]
+    [MemberData(nameof(OnlyEdgeIsOneCollectionMember))]
+    public void Map_SameElementRepeatedInTheOnlyCollectionMember_GivesOneDestinationInstance(
+        string memberType, MapMembers map, RepeatShape shape)
+    {
+        var result = map(ItemsRepeating(shape));
+
+        result.Should().HaveCount(shape.Length, memberType);
+        result[shape.Second].Should().BeSameAs(result[shape.First], $"{memberType}, {shape.Name}");
+        result.Distinct().Should().HaveCount(shape.Length - 1, "only the repeated element is shared");
+    }
+
+    [Theory]
+    [MemberData(nameof(CollectionMembersOutsideTheExactListPair))]
+    public void Map_SameElementRepeatedInACollectionOutsideTheExactListPair_GivesOneDestinationInstance(
+        string memberType, MapMembers map)
+    {
+        var shape = RepeatShape.TwoMiddlePositions(AboveInListBoundLength);
+
+        var result = map(ItemsRepeating(shape));
+
+        result.Should().HaveCount(shape.Length, memberType);
+        result[shape.Second].Should().BeSameAs(result[shape.First], memberType);
+        result.Distinct().Should().HaveCount(shape.Length - 1, "only the repeated element is shared");
+    }
+
+    [Fact]
+    public void Map_SameElementRepeatedWhenItsTypeLiesOnACycle_GivesOneDestinationInstance()
+    {
+        var node = new IdentityNode();
+        var members = new List<IdentityNode> { node, new(), node };
+        var mapper = RosterMapper<List<IdentityNode>, IdentityRoster<List<IdentityNodeDto>>>(p => p.Add<IdentityNode, IdentityNodeDto>());
+
+        var result = mapper.Map<IdentityRoster<List<IdentityNode>>, IdentityRoster<List<IdentityNodeDto>>>(
+            new IdentityRoster<List<IdentityNode>> { Members = members }).Members;
+
+        result[2].Should().BeSameAs(result[0]);
+        result[1].Should().NotBeSameAs(result[0]);
+    }
+
+    [Fact]
+    public void Map_TwoDistinctEqualRecordsInTheOnlyCollectionMember_GiveTwoInstances()
+    {
+        var mapper = RosterMapper<List<IdentityTag>, IdentityRoster<List<IdentityTagDto>>>(p => p.Add<IdentityTag, IdentityTagDto>());
+        var first = new IdentityTag { Label = TagLabel };
+        var second = new IdentityTag { Label = TagLabel };
+        first.Should().Be(second);
+
+        var result = mapper.Map<IdentityRoster<List<IdentityTag>>, IdentityRoster<List<IdentityTagDto>>>(
+            new IdentityRoster<List<IdentityTag>> { Members = [first, second] });
+
+        result.Members.Should().HaveCount(2);
+        result.Members[1].Should().NotBeSameAs(result.Members[0]);
+    }
+
+    [Fact]
+    public void Map_TwoRostersInAListSharingAnElement_GiveOneDestinationInstanceAcrossRosters()
+    {
+        var mapper = MapperFor(p =>
+        {
+            AddListRosterMaps(p);
+            p.Add<IdentityRosterGroup, IdentityRosterGroupDto>();
+        });
+        var shared = new IdentityItem { Name = ItemName };
+        var group = new IdentityRosterGroup { Rosters = [RosterOf(shared), RosterOf(new IdentityItem { Name = OtherItemName }, shared)] };
+
+        var result = mapper.Map<IdentityRosterGroup, IdentityRosterGroupDto>(group);
+
+        result.Rosters[1].Should().NotBeSameAs(result.Rosters[0]);
+        result.Rosters[1].Members[1].Should().BeSameAs(result.Rosters[0].Members[0]);
+        result.Rosters[1].Members[0].Should().NotBeSameAs(result.Rosters[0].Members[0]);
+    }
+
+    [Fact]
+    public void Map_EnumerableOfRostersSharingAnElement_GivesOneDestinationInstanceAcrossRosters()
+    {
+        var shared = new IdentityItem { Name = ItemName };
+
+        var result = MapperFor(AddListRosterMaps).Map<ListRoster, ListRosterDto>(new[] { RosterOf(shared), RosterOf(shared) });
+
+        result[1].Should().NotBeSameAs(result[0]);
+        result[1].Members[0].Should().BeSameAs(result[0].Members[0]);
+    }
+
+    public static TheoryData<string, MapOntoExisting<ListRoster, ListRosterDto>> RosterExistingDestinationOverloads => new()
+    {
+        { "Map<TSource, TDestination>(source, destination)", (m, s, d) => m.Map<ListRoster, ListRosterDto>(s, d) },
+        { "Map<TDestination>(object, destination)", (m, s, d) => m.Map<ListRosterDto>((object)s, d) },
+        { "Map(object, object)", (m, s, d) => (ListRosterDto)m.Map((object)s, (object)d) },
+    };
+
+    [Theory]
+    [MemberData(nameof(RosterExistingDestinationOverloads))]
+    public void Map_RosterOntoExistingDestination_GivesOneInstanceForTheRepeatedElement(
+        string overload, MapOntoExisting<ListRoster, ListRosterDto> map)
+    {
+        var existing = new ListRosterDto { Members = [] };
+        var shared = new IdentityItem { Name = ItemName };
+
+        var result = map(MapperFor(AddListRosterMaps), RosterOf(shared, shared), existing);
+
+        result.Should().BeSameAs(existing, overload);
+        result.Members.Should().HaveCount(2);
+        result.Members[1].Should().BeSameAs(result.Members[0]);
+    }
+
+    [Fact]
+    public void Map_RosterWithMiddleware_RunsOncePerMapAndStillGivesOneInstanceForTheRepeatedElement()
+    {
+        var mapper = CountingMapper(AddListRosterMaps);
+        var shared = new IdentityItem { Name = ItemName };
+        var roster = RosterOf(shared, shared);
+        const int topLevelMap = 1;
+
+        var calls = CallsDuring(() => mapper.Map<ListRoster, ListRosterDto>(roster));
+        var result = mapper.Map<ListRoster, ListRosterDto>(roster);
+
+        calls.Should().Be(topLevelMap + roster.Members.Count, "a repeated source still passes through the pipeline");
+        result.Members[1].Should().BeSameAs(result.Members[0]);
     }
 
     // ── Source objects that contain themselves ──────────────────────────────

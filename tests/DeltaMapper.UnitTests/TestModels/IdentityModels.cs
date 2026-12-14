@@ -138,3 +138,34 @@ public class IdentityKennelDto
     public IdentityAnimalDto AsAnimal { get; set; } = new();
     public IdentityAnimalDto AsDog { get; set; } = new();
 }
+
+/// <summary>Reaches its elements only through one collection member, the only edge into the element map.</summary>
+public class IdentityRoster<TMembers>
+{
+    public required TMembers Members { get; set; }
+}
+
+/// <summary>Takes its collection as a constructor argument, so its elements are mapped for a constructor.</summary>
+public class IdentityConstructedRoster<TMembers>
+{
+    public IdentityConstructedRoster(TMembers members) => Members = members;
+
+    public TMembers Members { get; }
+}
+
+/// <summary>Holds a list of rosters, so the roster type itself repeats within one map.</summary>
+public class IdentityRosterGroup
+{
+    public List<IdentityRoster<List<IdentityItem>>> Rosters { get; set; } = [];
+}
+
+public class IdentityRosterGroupDto
+{
+    public List<IdentityRoster<List<IdentityItemDto>>> Rosters { get; set; } = [];
+}
+
+/// <summary>The destination of <see cref="IdentityNode"/>, whose element map lies on a type cycle.</summary>
+public class IdentityNodeDto
+{
+    public List<IdentityNodeDto> Children { get; set; } = [];
+}
