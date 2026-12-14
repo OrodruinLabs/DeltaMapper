@@ -10,7 +10,7 @@ These benchmarks compare DeltaMapper's three call paths against Mapperly, AutoMa
 
 ## Environment
 
-Measured on 2026-12-14 with DeltaMapper at commit 73c6d33 (version 1.3.2 plus the changes listed under Unreleased in the [changelog](CHANGELOG.md)).
+Measured on 2026-12-14 with DeltaMapper at commit 0c7aff0 (the 1.4.0 release, see the [changelog](CHANGELOG.md)).
 
 Each table comes from one run of the `benchmarks.yml` workflow on a GitHub-hosted runner, with BenchmarkDotNet's default job, and lists its own environment.
 
@@ -24,7 +24,7 @@ Results depend on hardware and load. Run the suite on your own machine for numbe
 
 ### Flat object (5 properties)
 
-[Run 49324725815](https://github.com/OrodruinLabs/DeltaMapper/actions/runs/49324725815) on a GitHub-hosted runner.
+[Run 49417452798](https://github.com/OrodruinLabs/DeltaMapper/actions/runs/49417452798) on a GitHub-hosted runner.
 
 ```
 BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
@@ -36,22 +36,22 @@ Intel Xeon 6975P-C 2.70GHz, 1 CPU, 4 logical and 2 physical cores
 
 | Method | Mean | Error | StdDev | Allocated |
 |--------|-----:|------:|-------:|----------:|
-| HandWritten | 8.534 ns | 0.2096 ns | 0.3833 ns | 48 B |
-| Mapperly | 8.832 ns | 0.1915 ns | 0.3955 ns | 48 B |
-| DeltaMapper_DirectCall | 9.814 ns | 0.2429 ns | 0.2272 ns | 48 B |
-| DeltaMapper_SourceGen | 17.130 ns | 0.3868 ns | 0.6774 ns | 48 B |
-| DeltaMapper_Runtime | 19.166 ns | 0.1237 ns | 0.1157 ns | 48 B |
-| AutoMapper | 41.991 ns | 0.2531 ns | 0.2368 ns | 48 B |
+| DeltaMapper_DirectCall | 8.691 ns | 0.2234 ns | 0.6041 ns | 48 B |
+| Mapperly | 8.890 ns | 0.1825 ns | 0.1707 ns | 48 B |
+| HandWritten | 9.169 ns | 0.2254 ns | 0.2595 ns | 48 B |
+| DeltaMapper_SourceGen | 14.319 ns | 0.3447 ns | 1.0162 ns | 48 B |
+| DeltaMapper_Runtime | 17.717 ns | 0.2423 ns | 0.2267 ns | 48 B |
+| AutoMapper | 40.112 ns | 0.4289 ns | 0.4012 ns | 48 B |
 
 ---
 
 ### Nested object (parent + `Address` child)
 
-[Run 49324990862](https://github.com/OrodruinLabs/DeltaMapper/actions/runs/49324990862) on a GitHub-hosted runner.
+[Run 49417461562](https://github.com/OrodruinLabs/DeltaMapper/actions/runs/49417461562) on a GitHub-hosted runner.
 
 ```
 BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
-AMD EPYC 9V45 4.30GHz, 1 CPU, 4 logical and 2 physical cores
+AMD EPYC 9V45 4.10GHz, 1 CPU, 4 logical and 2 physical cores
 .NET SDK 11.0.101
   [Host]     : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
   DefaultJob : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
@@ -59,35 +59,35 @@ AMD EPYC 9V45 4.30GHz, 1 CPU, 4 logical and 2 physical cores
 
 | Method | Mean | Error | StdDev | Allocated |
 |--------|-----:|------:|-------:|----------:|
-| DeltaMapper_DirectCall | 16.79 ns | 0.368 ns | 0.344 ns | 120 B |
-| Mapperly | 16.94 ns | 0.370 ns | 0.440 ns | 120 B |
-| HandWritten | 16.95 ns | 0.363 ns | 0.340 ns | 120 B |
-| DeltaMapper_SourceGen | 20.11 ns | 0.438 ns | 0.767 ns | 120 B |
-| DeltaMapper_Runtime | 26.35 ns | 0.562 ns | 0.923 ns | 120 B |
-| AutoMapper | 40.84 ns | 0.847 ns | 0.792 ns | 120 B |
+| Mapperly | 16.37 ns | 0.193 ns | 0.180 ns | 120 B |
+| HandWritten | 16.43 ns | 0.246 ns | 0.218 ns | 120 B |
+| DeltaMapper_DirectCall | 16.80 ns | 0.309 ns | 0.274 ns | 120 B |
+| DeltaMapper_SourceGen | 19.80 ns | 0.268 ns | 0.237 ns | 120 B |
+| DeltaMapper_Runtime | 27.25 ns | 0.341 ns | 0.319 ns | 120 B |
+| AutoMapper | 38.97 ns | 0.316 ns | 0.280 ns | 120 B |
 
 ---
 
 ### Collection (10 items)
 
-[Run 49324493777](https://github.com/OrodruinLabs/DeltaMapper/actions/runs/49324493777) on a GitHub-hosted runner.
+[Run 49417468900](https://github.com/OrodruinLabs/DeltaMapper/actions/runs/49417468900) on a GitHub-hosted runner.
 
 ```
 BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
-AMD EPYC 7763 2.64GHz, 1 CPU, 4 logical and 2 physical cores
+AMD EPYC 9V74 3.69GHz, 1 CPU, 4 logical and 2 physical cores
 .NET SDK 11.0.101
-  [Host]     : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
-  DefaultJob : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  [Host]     : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+  DefaultJob : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
 ```
 
 | Method | Mean | Error | StdDev | Allocated |
 |--------|-----:|------:|-------:|----------:|
-| DeltaMapper_DirectCall | 120.3 ns | 1.06 ns | 0.99 ns | 520 B |
-| DeltaMapper_SourceGen | 130.0 ns | 1.43 ns | 1.34 ns | 520 B |
-| HandWritten | 131.5 ns | 1.08 ns | 0.96 ns | 520 B |
-| Mapperly | 133.2 ns | 1.33 ns | 1.25 ns | 520 B |
-| DeltaMapper_Runtime | 278.0 ns | 4.23 ns | 3.95 ns | 568 B |
-| AutoMapper | 282.1 ns | 0.85 ns | 0.66 ns | 712 B |
+| Mapperly | 116.6 ns | 0.82 ns | 0.73 ns | 520 B |
+| HandWritten | 123.5 ns | 2.46 ns | 2.53 ns | 520 B |
+| DeltaMapper_DirectCall | 125.4 ns | 2.55 ns | 3.57 ns | 520 B |
+| DeltaMapper_SourceGen | 134.6 ns | 2.12 ns | 1.99 ns | 520 B |
+| DeltaMapper_Runtime | 208.9 ns | 3.69 ns | 4.10 ns | 568 B |
+| AutoMapper | 219.8 ns | 1.88 ns | 1.76 ns | 712 B |
 
 The HandWritten row copies lists with a presized loop.
 
@@ -95,56 +95,11 @@ The HandWritten row copies lists with a presized loop.
 
 ### Constructor destination (4 constructor parameters)
 
-[Run 49324510750](https://github.com/OrodruinLabs/DeltaMapper/actions/runs/49324510750) on a GitHub-hosted runner.
+[Run 49417474791](https://github.com/OrodruinLabs/DeltaMapper/actions/runs/49417474791) on a GitHub-hosted runner.
 
 ```
 BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
-AMD EPYC 9V45 4.38GHz, 1 CPU, 4 logical and 2 physical cores
-.NET SDK 11.0.101
-  [Host]     : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
-  DefaultJob : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
-```
-
-| Method | Mean | Error | StdDev | Allocated |
-|--------|-----:|------:|-------:|----------:|
-| HandWritten | 6.134 ns | 0.1241 ns | 0.1100 ns | 40 B |
-| Mapperly | 6.243 ns | 0.1646 ns | 0.2361 ns | 40 B |
-| DeltaMapper_Runtime | 13.309 ns | 0.3063 ns | 0.3405 ns | 40 B |
-| AutoMapper | 31.288 ns | 0.6618 ns | 0.7621 ns | 40 B |
-
----
-
-### Recursive tree (depth 3, three children per node)
-
-[Run 49324531130](https://github.com/OrodruinLabs/DeltaMapper/actions/runs/49324531130) on a GitHub-hosted runner.
-
-```
-BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
-Intel Xeon 6973P-C 4.08GHz, 1 CPU, 4 logical and 2 physical cores
-.NET SDK 11.0.101
-  [Host]     : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
-  DefaultJob : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
-```
-
-| Method | Mean | Error | StdDev | Allocated |
-|--------|-----:|------:|-------:|----------:|
-| HandWritten | 1.182 us | 0.0221 us | 0.0217 us | 4.67 KB |
-| DeltaMapper_SourceGen | 1.228 us | 0.0189 us | 0.0167 us | 4.67 KB |
-| Mapperly | 1.487 us | 0.0295 us | 0.0451 us | 5.18 KB |
-| DeltaMapper_Runtime | 2.825 us | 0.0564 us | 0.1017 us | 10.43 KB |
-| AutoMapper | 4.578 us | 0.0909 us | 0.1443 us | 10.53 KB |
-
-The HandWritten row copies lists with a presized loop.
-
----
-
-### Patch (map and compute a `MappingDiff<T>`)
-
-[Run 49324548166](https://github.com/OrodruinLabs/DeltaMapper/actions/runs/49324548166) on a GitHub-hosted runner.
-
-```
-BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
-AMD EPYC 9V74 2.87GHz, 1 CPU, 4 logical and 2 physical cores
+AMD EPYC 7763 3.09GHz, 1 CPU, 4 logical and 2 physical cores
 .NET SDK 11.0.101
   [Host]     : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
   DefaultJob : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
@@ -152,22 +107,44 @@ AMD EPYC 9V74 2.87GHz, 1 CPU, 4 logical and 2 physical cores
 
 | Method | Mean | Error | StdDev | Allocated |
 |--------|-----:|------:|-------:|----------:|
-| HandWritten_Overwrite | 14.18 ns | 0.156 ns | 0.146 ns | 48 B |
-| AutoMapper_Map | 71.56 ns | 0.389 ns | 0.364 ns | 48 B |
-| DeltaMapper_Patch_Runtime | 251.21 ns | 1.865 ns | 1.654 ns | 680 B |
-| DeltaMapper_Patch_SourceGen | 271.62 ns | 3.051 ns | 2.704 ns | 680 B |
-
-`Patch` maps **and** returns a structured `MappingDiff<T>` with per-property changes. The hand-written and AutoMapper rows are plain overwrites, for reference.
+| HandWritten | 10.50 ns | 0.183 ns | 0.163 ns | 40 B |
+| Mapperly | 10.50 ns | 0.268 ns | 0.287 ns | 40 B |
+| DeltaMapper_Runtime | 24.75 ns | 0.309 ns | 0.274 ns | 40 B |
+| AutoMapper | 80.00 ns | 0.142 ns | 0.119 ns | 40 B |
 
 ---
 
-### Interface-typed member
+### Recursive tree (depth 3, three children per node)
 
-[Run 49324566160](https://github.com/OrodruinLabs/DeltaMapper/actions/runs/49324566160) on a GitHub-hosted runner.
+[Run 49417482010](https://github.com/OrodruinLabs/DeltaMapper/actions/runs/49417482010) on a GitHub-hosted runner.
 
 ```
 BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
-INTEL XEON PLATINUM 8573C 2.87GHz, 1 CPU, 4 logical and 2 physical cores
+AMD EPYC 7763 2.72GHz, 1 CPU, 4 logical and 2 physical cores
+.NET SDK 11.0.101
+  [Host]     : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+  DefaultJob : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v3
+```
+
+| Method | Mean | Error | StdDev | Allocated |
+|--------|-----:|------:|-------:|----------:|
+| HandWritten | 1.314 us | 0.0258 us | 0.0265 us | 4.67 KB |
+| DeltaMapper_SourceGen | 1.338 us | 0.0268 us | 0.0469 us | 4.67 KB |
+| Mapperly | 1.617 us | 0.0310 us | 0.0345 us | 5.18 KB |
+| DeltaMapper_Runtime | 4.227 us | 0.0416 us | 0.0389 us | 10.43 KB |
+| AutoMapper | 7.219 us | 0.0361 us | 0.0338 us | 10.53 KB |
+
+The HandWritten row copies lists with a presized loop.
+
+---
+
+### Patch (map and compute a `MappingDiff<T>`)
+
+[Run 49417487618](https://github.com/OrodruinLabs/DeltaMapper/actions/runs/49417487618) on a GitHub-hosted runner.
+
+```
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V45 4.19GHz, 1 CPU, 4 logical and 2 physical cores
 .NET SDK 11.0.101
   [Host]     : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
   DefaultJob : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
@@ -175,7 +152,30 @@ INTEL XEON PLATINUM 8573C 2.87GHz, 1 CPU, 4 logical and 2 physical cores
 
 | Method | Mean | Error | StdDev | Allocated |
 |--------|-----:|------:|-------:|----------:|
-| DeltaMapper_Runtime | 161.3 ns | 2.18 ns | 1.93 ns | 344 B |
+| HandWritten_Overwrite | 8.859 ns | 0.1701 ns | 0.1591 ns | 48 B |
+| AutoMapper_Map | 35.560 ns | 0.4619 ns | 0.3857 ns | 48 B |
+| DeltaMapper_Patch_Runtime | 165.889 ns | 3.2197 ns | 3.5787 ns | 680 B |
+| DeltaMapper_Patch_SourceGen | 172.433 ns | 2.4625 ns | 1.9226 ns | 680 B |
+
+`Patch` maps **and** returns a structured `MappingDiff<T>` with per-property changes. The hand-written and AutoMapper rows are plain overwrites, for reference.
+
+---
+
+### Interface-typed member
+
+[Run 49417494522](https://github.com/OrodruinLabs/DeltaMapper/actions/runs/49417494522) on a GitHub-hosted runner.
+
+```
+BenchmarkDotNet v0.15.8, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+INTEL XEON PLATINUM 8573C 3.09GHz, 1 CPU, 4 logical and 2 physical cores
+.NET SDK 11.0.101
+  [Host]     : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+  DefaultJob : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+```
+
+| Method | Mean | Error | StdDev | Allocated |
+|--------|-----:|------:|-------:|----------:|
+| DeltaMapper_Runtime | 113.8 ns | 0.41 ns | 0.34 ns | 344 B |
 
 ---
 
@@ -183,9 +183,9 @@ INTEL XEON PLATINUM 8573C 2.87GHz, 1 CPU, 4 logical and 2 physical cores
 
 | Path | Call | Flat mean | When |
 |------|------|----------:|------|
-| Direct call | `FlatGenProfile.MapFlatSourceToFlatDest(src)` | 9.814 ns | Hot paths; no middleware, hooks or DI |
-| Generated, through `IMapper` | `mapper.Map<Src, Dest>(src)` with `[GenerateMap]` | 17.130 ns | DI, `Patch`, one API for everything |
-| Runtime profile | `mapper.Map<Src, Dest>(src)` with a `Profile` | 19.166 ns | Full feature set (`ForMember`, hooks, `IncludeMembers`, `ProjectTo`), no code generation |
+| Direct call | `FlatGenProfile.MapFlatSourceToFlatDest(src)` | 8.691 ns | Hot paths; no middleware, hooks or DI |
+| Generated, through `IMapper` | `mapper.Map<Src, Dest>(src)` with `[GenerateMap]` | 14.319 ns | DI, `Patch`, one API for everything |
+| Runtime profile | `mapper.Map<Src, Dest>(src)` with a `Profile` | 17.717 ns | Full feature set (`ForMember`, hooks, `IncludeMembers`, `ProjectTo`), no code generation |
 
 ---
 

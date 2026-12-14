@@ -48,11 +48,11 @@ Mean time per map in nanoseconds on .NET 10; lower is better. DeltaMapper rows u
 
 | | Flat object | Nested object | 10-item list |
 |---|--:|--:|--:|
-| **DeltaMapper**, direct call | 9.8 | 16.8 | 120.3 |
-| **DeltaMapper**, through `IMapper` | 17.1 | 20.1 | 130.0 |
-| Mapperly 4.3.1 | 8.8 | 16.9 | 133.2 |
-| AutoMapper 14.0.0 | 42.0 | 40.8 | 282.1 |
-| Hand-written | 8.5 | 17.0 | 131.5 |
+| **DeltaMapper**, direct call | 8.7 | 16.8 | 125.4 |
+| **DeltaMapper**, through `IMapper` | 14.3 | 19.8 | 134.6 |
+| Mapperly 4.3.1 | 8.9 | 16.4 | 116.6 |
+| AutoMapper 14.0.0 | 40.1 | 39.0 | 219.8 |
+| Hand-written | 9.2 | 16.4 | 123.5 |
 
 Each column is one run on a GitHub-hosted runner, so compare down a column. Allocations and the runtime `Profile` path: [BENCHMARKS.md](https://github.com/OrodruinLabs/DeltaMapper/blob/main/BENCHMARKS.md).
 
