@@ -15,6 +15,12 @@ public static class GeneratedMapRegistry
     // Factories create AND map in one call: Mapper.Map<S, D> uses the typed one, MapperConfiguration the boxed one.
     private static readonly ConcurrentDictionary<(Type, Type), RegisteredFactory> _factoryRegistry = new();
 
+    private static int _writeGeneration;
+
+    /// <summary>Counts the writes to the registry, so a cached lookup of it can tell it went stale.</summary>
+    /// <remarks>One counter serves every pair, as any write can change which map an interface member picks.</remarks>
+    internal static int WriteGeneration => Volatile.Read(ref _writeGeneration);
+
     private readonly record struct RegisteredFactory(Delegate Typed, Func<object, object> Boxed);
 
     /// <summary>Registers a source-generated mapping delegate for the given type pair.</summary>
@@ -25,6 +31,7 @@ public static class GeneratedMapRegistry
         var key = (typeof(TSource), typeof(TDestination));
         _registry[key] = mapAction;
         _boxedRegistry[key] = (src, dst) => mapAction((TSource)src, (TDestination)dst);
+        Interlocked.Increment(ref _writeGeneration);
     }
 
     /// <summary>Attempts to retrieve a registered mapping delegate for the given type pair.</summary>
@@ -45,6 +52,7 @@ public static class GeneratedMapRegistry
         ArgumentNullException.ThrowIfNull(factory);
         _factoryRegistry[(typeof(TSource), typeof(TDestination))] =
             new RegisteredFactory(factory, src => factory((TSource)src)!);
+        Interlocked.Increment(ref _writeGeneration);
     }
 
     /// <summary>Attempts to retrieve a registered factory delegate for the given type pair.</summary>
@@ -107,5 +115,6 @@ public static class GeneratedMapRegistry
         _registry.Clear();
         _boxedRegistry.Clear();
         _factoryRegistry.Clear();
+        Interlocked.Increment(ref _writeGeneration);
     }
 }

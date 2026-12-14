@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using DeltaMapper.Configuration;
 using DeltaMapper.Planning;
 using static DeltaMapper.Planning.TypeInspection;
 using static DeltaMapper.Runtime.BoxedCasts;
@@ -258,11 +259,12 @@ internal static class MemberValueResolvers
             return (src, ctx) =>
                 read(src) is { } value ? ctx.Config.Execute(value, declared, destination, ctx) : nullResult;
 
+        var chosen = new InstanceMapChoice(declared, destination);
         return (src, ctx) =>
         {
             if (read(src) is not { } value)
                 return nullResult;
-            return ctx.Config.SelectMapSource(declared, destination).For(value.GetType()) is { } mapped
+            return chosen.For(value.GetType(), ctx.Config) is { } mapped
                 ? ctx.Config.Execute(value, mapped, destination, ctx)
                 : Skip;
         };
