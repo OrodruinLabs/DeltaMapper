@@ -92,7 +92,7 @@ public sealed class MapperConfiguration
         if (_registry.TryGetValue((srcType, dstType), out var compiledMap))
             return compiledMap.Execute(source, destination, MapperContext.ForExistingDestination(this, compiledMap));
 
-        return ExecuteWithoutCompiledMap(source, srcType, dstType, MapperContext.TrackingAll(this), destination);
+        return ExecuteWithoutCompiledMap(source, srcType, dstType, null, destination);
     }
 
     private object ExecuteCore(object source, Type srcType, Type dstType, MapperContext ctx, object? existingDest)
@@ -104,22 +104,23 @@ public sealed class MapperConfiguration
         return ExecuteWithoutCompiledMap(source, srcType, dstType, ctx, existingDest);
     }
 
+    /// <summary>Runs the source-generated route; a null context records and reuses nothing.</summary>
     private object ExecuteWithoutCompiledMap(
-        object source, Type srcType, Type dstType, MapperContext ctx, object? existingDest)
+        object source, Type srcType, Type dstType, MapperContext? ctx, object? existingDest)
     {
-        if (ctx.TryGetMapped(source, dstType, out var cached))
+        if (ctx is not null && ctx.TryGetMapped(source, dstType, out var cached))
             return cached;
 
         // Fall back to source-generated code registered via GeneratedMapRegistry
-        if (GeneratedMapRegistry.TryGetFactory(srcType, dstType, out var factory)
-            && (existingDest is null || IsInitOnlyDestination(dstType)))
+        if ((existingDest is null || IsInitOnlyDestination(dstType))
+            && GeneratedMapRegistry.TryGetFactory(srcType, dstType, out var factory))
             return CreateWithFactory(source, dstType, ctx, factory);
 
         if (GeneratedMapRegistry.TryGet(srcType, dstType, out var generatedDelegate))
         {
             var destination = existingDest ?? Activator.CreateInstance(dstType)
                 ?? throw new InvalidOperationException($"Cannot create an instance of '{dstType.FullName}'.");
-            ctx.Register(source, dstType, destination);
+            ctx?.Register(source, dstType, destination);
             generatedDelegate!(source, destination);
             return destination;
         }
@@ -133,10 +134,10 @@ public sealed class MapperConfiguration
 
     /// <summary>Builds the destination with the generated factory, which fills <c>init</c> members.</summary>
     private static object CreateWithFactory(
-        object source, Type dstType, MapperContext ctx, Func<object, object> factory)
+        object source, Type dstType, MapperContext? ctx, Func<object, object> factory)
     {
         var destination = factory(source);
-        ctx.Register(source, dstType, destination);
+        ctx?.Register(source, dstType, destination);
         return destination;
     }
 
