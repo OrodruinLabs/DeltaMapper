@@ -33,10 +33,10 @@ gives it one.
 
 | Call Pattern | Mean (flat) | Use When |
 |---|---:|---|
-| `UserProfile.MapUserToUserDto(src)` | **5.9 ns** | Hot path, no middleware needed |
-| `mapper.Map<User, UserDto>(src)` | **9.3 ns** | DI and one `IMapper` API |
+| `UserProfile.MapUserToUserDto(src)` | **9.8 ns** | Hot path, no middleware needed |
+| `mapper.Map<User, UserDto>(src)` | **17.1 ns** | DI and one `IMapper` API |
 
-5-property object, .NET 10, AMD EPYC 9V45 on a GitHub-hosted runner; hand-written code took 5.9 ns in the same run. See [BENCHMARKS.md](../BENCHMARKS.md).
+5-property object, .NET 10, Intel Xeon 6975P-C on a GitHub-hosted runner; hand-written code took 8.5 ns in the same run. See [BENCHMARKS.md](../BENCHMARKS.md).
 
 The IMapper path automatically detects and uses source-gen delegates when available, unless an explicit runtime profile is registered for the same type pair (compiled maps take precedence).
 

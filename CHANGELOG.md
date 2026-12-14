@@ -18,7 +18,11 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Patch` allocates less: it reads each destination property through a getter compiled once per type and keeps the values in an array; its entries and the exceptions its getters throw are unchanged.
 - `IMapper.Map<TSource, TDestination>` on a pair mapped by a runtime profile finds its compiled map through a per-mapper array indexed by a per-pair number instead of a dictionary lookup; a dropped mapper stays collectable.
 - A member declared as an interface remembers the map it chose for each instance type, for as long as the registered generated maps are unchanged; registering or clearing a generated map takes effect on the next call, and middleware still sees the map.
-- `Map` and `Patch` onto an existing destination run a map that keeps no state on the shared read-only context, so they allocate less; a map that keeps state, and any call with middleware, run as before. The patch benchmark's runtime path allocates 816 B.
+- `Map` and `Patch` onto an existing destination run a map that keeps no state on the shared read-only context, so they allocate less; a map that keeps state, and any call with middleware, run as before. The patch benchmark's runtime path allocates 680 B.
+- A generated map copies a `List<T>` or `T[]` member into a `List<T>` or `T[]` through a presized loop; the result for a source list that changes during the copy is the same as in 1.3.2. The collection benchmark's source-generated path allocates 520 B, the same as Mapperly in the same run.
+- `Map` and `Patch` of a pair served only by generated code onto an existing destination allocate no mapping context. The patch benchmark's source-generated path allocates 680 B, the same as its runtime path in the same run.
+- `Patch` allocates less and runs faster: it keeps the root pair in fields and decides from a member's declared type whether it is a simple value; its entries, their order and their paths are unchanged.
+- The hand-written baseline in the benchmark suite copies its lists with a presized loop; the collection and recursive tables in `BENCHMARKS.md` are re-measured.
 
 ## [1.3.2] — 2026-12-14
 

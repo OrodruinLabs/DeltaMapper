@@ -2,7 +2,7 @@ namespace DeltaMapper.Benchmarks.Competitors;
 
 using Models;
 
-/// <summary>Baseline hand-written mapper — direct property assignment with no abstraction overhead.</summary>
+/// <summary>Baseline: direct assignment; lists copied by the presized loop a careful hand-writer uses.</summary>
 public static class HandWrittenMapper
 {
     public static FlatDest MapFlat(FlatSource source) => new()
@@ -28,7 +28,6 @@ public static class HandWrittenMapper
         Zip = source.Zip,
     };
 
-    // Presized typed loop: the baseline a careful hand-writer produces, with no list regrowth.
     public static CollectionDest MapCollection(CollectionSource source)
     {
         var items = new List<ItemDest>(source.Items.Count);
