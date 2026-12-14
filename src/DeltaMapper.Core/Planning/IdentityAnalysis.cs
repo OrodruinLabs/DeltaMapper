@@ -73,6 +73,9 @@ internal sealed class IdentityAnalysis
     /// <remarks>A pair with no plan is a leaf: the code behind it gets no context.</remarks>
     internal bool CanReachItself(Type destinationType) => _onCycles.Contains(destinationType);
 
+    /// <summary>True when the map can recurse: it reaches itself or runs user code.</summary>
+    internal bool CanRecurse(TypeMapPlan plan) => CanReachItself(plan.DestinationType) || plan.RunsUserCode;
+
     private static IEnumerable<Call> CallsOf(TypeMapPlan plan, InlinableChildren children)
     {
         var planIsOpaque = plan.RunsCustomCode || plan.Constructor != null;

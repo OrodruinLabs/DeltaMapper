@@ -14,7 +14,8 @@ internal sealed class TypeMapExpressionBuilder(
     InlinableChildren children,
     IdentityAnalysis analysis,
     Func<MemberPlan, ValueResolver?> resolverFor,
-    bool fillsExistingInPlace)
+    bool fillsExistingInPlace,
+    Func<(Type, Type), LambdaExpression?> newInlinedBodyOf)
 {
     private readonly Dictionary<MemberPlan, ValueResolver?> _resolvers = new(ReferenceEqualityComparer.Instance);
     private readonly MapIdentity _identity = analysis.IdentityOf(plan);
@@ -42,7 +43,7 @@ internal sealed class TypeMapExpressionBuilder(
 
     /// <summary>True when the map can recurse without end: it reaches itself, or user code may call back.</summary>
     /// <remarks>User code that calls IMapper.Map enters at a root, so each lap needs a check in its own plan.</remarks>
-    private bool NeedsStackCheck => analysis.CanReachItself(DestinationType) || plan.RunsUserCode;
+    private bool NeedsStackCheck => analysis.CanRecurse(plan);
 
     internal Expression<Func<object, object?, MapperContext, object>> Build()
     {
@@ -277,12 +278,30 @@ internal sealed class TypeMapExpressionBuilder(
     }
 
     /// <summary>The destination already mapped for <paramref name="value"/>, else the child map's result.</summary>
+    /// <remarks>A leaf child's body runs in place; any other child runs through its compiled map.</remarks>
     private Expression MapThroughChild(Expression value, DirectChild child)
-        => Expression.Call(_ctx, nameof(MapperContext.MapOrReuse), null,
-            value,
-            Expression.Constant(child.Destination, typeof(Type)),
-            Expression.Constant(null, typeof(object)),
-            Expression.Constant(child.Map));
+        => newInlinedBodyOf(child.Pair) is { } body
+            ? ReuseOrRun(value, child.Destination, body)
+            : Expression.Call(_ctx, nameof(MapperContext.MapOrReuse), null,
+                value,
+                Expression.Constant(child.Destination, typeof(Type)),
+                Expression.Constant(null, typeof(object)),
+                Expression.Constant(child.Map));
+
+    /// <summary>The lookup of <c>MapOrReuse</c>, with the body of the child in place of its call.</summary>
+    private Expression ReuseOrRun(Expression value, Type destination, LambdaExpression body)
+    {
+        var mapped = Expression.Variable(typeof(object), "mapped");
+        var isMapped = Expression.Call(_ctx, nameof(MapperContext.TryGetMapped), null,
+            value, Expression.Constant(destination, typeof(Type)), mapped);
+        return Expression.Block(
+            typeof(object),
+            [mapped],
+            Expression.Condition(
+                isMapped,
+                mapped,
+                Expression.Invoke(body, value, Expression.Constant(null, typeof(object)), _ctx)));
+    }
 
     // ── A collection member: a typed copy loop into a List<T> or T[] ──────────
 

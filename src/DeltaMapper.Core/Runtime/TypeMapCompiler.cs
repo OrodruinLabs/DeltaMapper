@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using DeltaMapper.Planning;
 using static DeltaMapper.Runtime.MemberValueResolvers;
 
@@ -18,22 +19,16 @@ internal static class TypeMapCompiler
         var children = hasMiddleware ? InlinableChildren.None : InlinableChildren.For(maps);
         var identity = IdentityAnalysis.For(plans, children);
         var contextUse = ContextUseAnalysis.For(plans, children, identity);
+        Expression<Func<object, object?, MapperContext, object>> BodyOf(
+            TypeMapPlan plan, Func<(Type, Type), LambdaExpression?> newInlinedBodyOf)
+            => new TypeMapExpressionBuilder(
+                plan, children, identity, member => BuildValue(member, typeConverters, NullResultOf(member)),
+                fillsExistingInPlace, newInlinedBodyOf).Build();
+        var leafChildren = new LeafChildBodies(plans, identity, plan => BodyOf(plan, _ => null));
         foreach (var ((sourceType, destinationType), plan) in plans)
             maps[(sourceType, destinationType)].Bind(
-                Compile(plan, typeConverters, children, identity, fillsExistingInPlace), contextUse.Uses(sourceType, destinationType));
+                BodyOf(plan, leafChildren.NewBodyOf).Compile(), contextUse.Uses(sourceType, destinationType));
         return maps;
-    }
-
-    private static Func<object, object?, MapperContext, object> Compile(
-        TypeMapPlan plan,
-        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
-        InlinableChildren children,
-        IdentityAnalysis identity,
-        bool fillsExistingInPlace)
-    {
-        var builder = new TypeMapExpressionBuilder(
-            plan, children, identity, member => BuildValue(member, typeConverters, NullResultOf(member)), fillsExistingInPlace);
-        return builder.Build().Compile();
     }
 
     /// <summary>What a null nested value gives: a parameter's fallback, else null or nothing for a struct.</summary>
