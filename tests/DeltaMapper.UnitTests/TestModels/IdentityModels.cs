@@ -169,3 +169,29 @@ public class IdentityNodeDto
 {
     public List<IdentityNodeDto> Children { get; set; } = [];
 }
+
+/// <summary>A self-referencing source that tests serve only through <c>GeneratedMapRegistry</c>.</summary>
+public class IdentityGeneratedNode
+{
+    public string Name { get; set; } = "";
+    public List<IdentityGeneratedNode> Children { get; set; } = [];
+}
+
+public class IdentityGeneratedNodeDto
+{
+    public string Name { get; set; } = "";
+    public List<IdentityGeneratedNodeDto> Children { get; set; } = [];
+}
+
+/// <summary>Reaches one self-referencing node through a member and through a list.</summary>
+public class IdentityGeneratedNodeHolder
+{
+    public IdentityGeneratedNode Main { get; set; } = new();
+    public List<IdentityGeneratedNode> Nodes { get; set; } = [];
+}
+
+public class IdentityGeneratedNodeHolderDto
+{
+    public IdentityGeneratedNodeDto Main { get; set; } = new();
+    public List<IdentityGeneratedNodeDto> Nodes { get; set; } = [];
+}
