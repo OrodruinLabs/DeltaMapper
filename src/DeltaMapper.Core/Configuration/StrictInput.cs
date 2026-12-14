@@ -10,5 +10,5 @@ internal sealed record StrictInput(
     internal static StrictInput Empty { get; } = new([], []);
 }
 
-/// <summary>A source and destination pair registered more than once, with the profile of each registration.</summary>
-internal sealed record DuplicateRegistration(Type SourceType, Type DestinationType, IReadOnlyList<string> ProfileNames);
+/// <summary>A source and destination pair registered more than once, with the profile type of each.</summary>
+internal sealed record DuplicateRegistration(Type SourceType, Type DestinationType, IReadOnlyList<Type> ProfileTypes);

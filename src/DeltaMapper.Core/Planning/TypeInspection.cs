@@ -237,7 +237,8 @@ internal static class TypeInspection
     }
 
     internal static bool IsDictionaryMapping(Type srcType, Type dstType,
-        out Type? srcKey, out Type? srcVal, out Type? dstKey, out Type? dstVal)
+        [NotNullWhen(true)] out Type? srcKey, [NotNullWhen(true)] out Type? srcVal,
+        [NotNullWhen(true)] out Type? dstKey, [NotNullWhen(true)] out Type? dstVal)
     {
         srcKey = srcVal = dstKey = dstVal = null;
         var srcDict = GetDictionaryTypes(srcType);

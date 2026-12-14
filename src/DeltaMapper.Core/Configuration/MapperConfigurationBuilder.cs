@@ -1,4 +1,5 @@
 using System.Reflection;
+using DeltaMapper.Configuration.Strict;
 using DeltaMapper.Middleware;
 using DeltaMapper.Planning;
 using DeltaMapper.Runtime;
@@ -140,19 +141,9 @@ public sealed class MapperConfigurationBuilder
         if (buildErrors.Count > 0)
             throw new DeltaMapperException(ConfigurationValidator.FormatErrors(buildErrors));
 
-        return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans, DuplicateRegistrations());
+        var strictInput = new StrictInput(latestPlans.Values.ToList(), DuplicateRegistrationFinder.Find(_profiles));
+        return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans, strictInput);
     }
-
-    /// <summary>Each pair registered more than once, with the profile of each registration, in order.</summary>
-    /// <remarks>A convention reverse map is no registration: an explicit map of the reverse pair replaces it.</remarks>
-    private List<DuplicateRegistration> DuplicateRegistrations()
-        => _profiles
-            .SelectMany(profile => profile.TypeMaps.Select(map => (map.SourceType, map.DestinationType, ProfileName: profile.GetType().Name)))
-            .GroupBy(registration => (registration.SourceType, registration.DestinationType))
-            .Where(group => group.Count() > 1)
-            .Select(group => new DuplicateRegistration(
-                group.Key.SourceType, group.Key.DestinationType, group.Select(r => r.ProfileName).ToList()))
-            .ToList();
 
     /// <summary>The convention-only reverse of each surviving ReverseMap map with no explicit reverse pair.</summary>
     private static List<TypeMapConfiguration> ReverseMaps(List<TypeMapConfiguration> explicitMaps)

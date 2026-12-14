@@ -40,11 +40,7 @@ internal static class ConfigurationValidator
 
     private static void AddDuplicateConfigurationErrors(TypeMapPlan plan, List<string> errors)
     {
-        var repeated = plan.Configuration.MemberConfigurations
-            .GroupBy(mc => mc.DestinationMemberName, StringComparer.OrdinalIgnoreCase)
-            .Where(g => g.Count() > 1);
-
-        foreach (var group in repeated)
+        foreach (var group in plan.Configuration.RepeatedMemberConfigurations())
             errors.Add($"Member '{group.Key}' on destination type '{plan.DestinationType.Name}' " +
                        $"(source: '{plan.SourceType.Name}') is configured by {group.Count()} ForMember calls. " +
                        $"Combine them into one ForMember call, for example o => {{ o.Condition(...); o.MapFrom(...); }}.");

@@ -29,16 +29,15 @@ public sealed class MapperConfiguration
         FrozenDictionary<(Type, Type), CompiledMap> registry,
         MappingPipeline pipeline,
         bool hasMiddleware,
-        IReadOnlyList<TypeMapPlan> planList,
         FrozenDictionary<(Type, Type), TypeMapPlan> plans,
-        IReadOnlyList<DuplicateRegistration> duplicateRegistrations)
+        StrictInput strictInput)
     {
         _registry = registry;
         _pipeline = pipeline;
         _hasMiddleware = hasMiddleware;
-        _planList = planList;
+        _planList = strictInput.Plans;
         _plans = plans;
-        _strictInput = new StrictInput(planList, duplicateRegistrations);
+        _strictInput = strictInput;
         _typeMaps = new Lazy<IReadOnlyList<TypeMapInfo>>(BuildTypeMaps);
         ReadOnlyContext = MapperContext.ReadOnly(this);
     }
@@ -192,7 +191,12 @@ public sealed class MapperConfiguration
                    this);
     }
 
-    private bool HasPairMap(Type srcType, Type dstType)
+    /// <summary>True when a member's elements are copied as they are or map by pair or instance.</summary>
+    internal bool CanMapOrCopyElements(Type srcElement, Type dstElement)
+        => TypeInspection.IsDirectlyAssignable(srcElement, dstElement) || CanMapElements(srcElement, dstElement);
+
+    /// <summary>True when Map has a compiled or a generated map for the pair.</summary>
+    internal bool HasPairMap(Type srcType, Type dstType)
         => HasMap(srcType, dstType) || GeneratedMapRegistry.HasMapping(srcType, dstType);
 
     /// <summary>The compiled map of the pair, which runs without the middleware pipeline.</summary>
@@ -270,7 +274,7 @@ public sealed class MapperConfiguration
     /// <remarks>The rules only add errors; what Map and ProjectTo return does not change.</remarks>
     public void AssertConfigurationIsValid(ValidationRules rules)
     {
-        List<string> errors = [.. ConfigurationValidator.Validate(_planList), .. StrictValidator.Validate(rules, _strictInput)];
+        List<string> errors = [.. ConfigurationValidator.Validate(_planList), .. StrictValidator.Validate(rules, _strictInput, this)];
         if (errors.Count > 0)
         {
             throw new DeltaMapperException(ConfigurationValidator.FormatErrors(errors));
@@ -282,7 +286,7 @@ public sealed class MapperConfiguration
         Dictionary<(Type, Type), CompiledMap> maps,
         IReadOnlyList<IMappingMiddleware> middlewares,
         Dictionary<(Type, Type), TypeMapPlan> plans,
-        IReadOnlyList<DuplicateRegistration> duplicateRegistrations)
+        StrictInput strictInput)
         => new(maps.ToFrozenDictionary(), new MappingPipeline(middlewares), middlewares.Count > 0,
-            plans.Values.ToList(), plans.ToFrozenDictionary(), duplicateRegistrations);
+            plans.ToFrozenDictionary(), strictInput);
 }
