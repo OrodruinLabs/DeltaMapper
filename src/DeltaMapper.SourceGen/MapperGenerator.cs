@@ -225,16 +225,31 @@ namespace DeltaMapper.SourceGen
             var validMappings = KeepBuildablePairs(diagnostics, properties, candidates, info.Config, cancellationToken);
             var pairs = new ProfilePairs(validMappings.Select(mapping => (mapping.Src, mapping.Dst)).ToList());
 
-            // DM001, DM003 and DM004 cover kept pairs only; a dropped one already has DM002 or DM005.
+            // DM001, DM003, DM004 and the opt-in DM006 to DM009 cover kept pairs; a dropped one has DM002 or DM005.
             foreach (var (src, dst, location) in validMappings)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 MappingAnalyzer.ReportUnmappedProperties(diagnostics, properties, src, dst, pairs, location, info.Config);
                 MappingAnalyzer.ReportInvalidIgnoreMembers(diagnostics, properties, src, dst, info.Config);
                 MappingAnalyzer.ReportIncompatibleMapMembers(diagnostics, properties, src, dst, pairs, info.Config);
+                ReportOptInDiagnostics(diagnostics, properties, src, dst, pairs, location, info.Config);
             }
 
             return validMappings.Count == 0 ? null : new ProfilePlan(info, properties, pairs);
+        }
+
+        /// <summary>Reports DM006 to DM008 for the members the pair maps; DM009 comes with DM001.</summary>
+        private static void ReportOptInDiagnostics(
+            List<DiagnosticInfo> diagnostics,
+            MappableProperties properties,
+            INamedTypeSymbol src,
+            INamedTypeSymbol dst,
+            ProfilePairs pairs,
+            Location location,
+            AttributeConfig config)
+        {
+            var members = EmitHelper.MembersOf(properties, src, dst, pairs, config);
+            new MappedMemberAnalyzer(diagnostics, properties, src, dst, members, config, location).Report();
         }
 
         /// <summary>Drops pairs whose required members stay unset, repeating until the kept pairs are stable.</summary>

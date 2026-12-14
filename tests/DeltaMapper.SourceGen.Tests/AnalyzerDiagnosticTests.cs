@@ -1,11 +1,12 @@
 using FluentAssertions;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
 using DeltaMapper.SourceGen.Tests.Helpers;
 
 namespace DeltaMapper.SourceGen.Tests;
 
-/// <summary>Tests for DM001 (Unmapped Destination Property) and DM002 (Type Not Found) diagnostics.</summary>
+/// <summary>Tests for DM001 to DM009; DM006 to DM009 are off unless an .editorconfig turns them on.</summary>
 public class AnalyzerDiagnosticTests
 {
     // ─────────────────────────────────────────────────────────────────────────
@@ -696,5 +697,478 @@ public class AnalyzerDiagnosticTests
 
         hydraGeneratorDiags.Should().BeEmpty(
             "a perfectly matched mapping must produce no DM001 or DM002 diagnostics");
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // DM006 to DM009 — opt-in diagnostics, off by default
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private static readonly string[] OptInIds = ["DM006", "DM007", "DM008", "DM009"];
+
+    /// <summary>Enables ids as an .editorconfig <c>dotnet_diagnostic.DMxxx.severity = warning</c> does.</summary>
+    private sealed class EnabledDiagnostics(IReadOnlyCollection<string> enabledIds) : SyntaxTreeOptionsProvider
+    {
+        private IReadOnlyCollection<string> EnabledIds { get; } = enabledIds;
+
+        public override GeneratedKind IsGenerated(SyntaxTree tree, CancellationToken cancellationToken)
+            => GeneratedKind.Unknown;
+
+        public override bool TryGetDiagnosticValue(
+            SyntaxTree tree, string diagnosticId, CancellationToken cancellationToken, out ReportDiagnostic severity)
+        {
+            severity = ReportDiagnostic.Warn;
+            return EnabledIds.Contains(diagnosticId);
+        }
+
+        public override bool TryGetGlobalDiagnosticValue(
+            string diagnosticId, CancellationToken cancellationToken, out ReportDiagnostic severity)
+        {
+            severity = ReportDiagnostic.Default;
+            return false;
+        }
+
+        public override bool Equals(object? obj) => obj is EnabledDiagnostics other && other.EnabledIds.SequenceEqual(EnabledIds);
+
+        public override int GetHashCode() => EnabledIds.Count;
+    }
+
+    /// <summary>The generator's diagnostics for the source when the compilation enables the given ids.</summary>
+    private static IReadOnlyList<Diagnostic> DiagnosticsWith(string source, params string[] enabledIds)
+    {
+        var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            .WithSyntaxTreeOptionsProvider(new EnabledDiagnostics(enabledIds));
+        var compilation = CSharpCompilation.Create(
+            "TestAssembly", [CSharpSyntaxTree.ParseText(source)], GeneratorTestHelper.References, options);
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new MapperGenerator());
+        return driver.RunGenerators(compilation).GetRunResult().Diagnostics;
+    }
+
+    [Fact]
+    public void OptInDiagnostics_AreSilentByDefault()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Base { public int Inherited { get; set; } }
+                public class Src { internal string Code { get; set; } = ""; public string A { get; set; } = ""; public string B { get; set; } = ""; public string name { get; set; } = ""; public string Name { get; set; } = ""; }
+                public class Dst : Base
+                {
+                    internal string Code { get; set; } = "";
+                    public string Init { get; init; } = "";
+                    public string Name { get; set; } = "";
+                }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                [MapMember(typeof(Src), typeof(Dst), "Init", "A")]
+                [MapMember(typeof(Src), typeof(Dst), "Init", "B")]
+                public partial class UserProfile { }
+            }
+            """;
+
+        var result = GeneratorTestHelper.RunGenerator(source);
+
+        result.Diagnostics.Select(d => d.Id).Should().NotIntersectWith(OptInIds,
+            "DM006 to DM009 are off unless an .editorconfig enables them");
+    }
+
+    // DM006 — internal property mapped by generated code, not by the runtime
+
+    [Fact]
+    public void DM006_IsReported_WhenGeneratedCodeWritesAnInternalDestinationProperty()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src { public string Code { get; set; } = ""; }
+                public class Dst { internal string Code { get; set; } = ""; }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                public partial class UserProfile { }
+            }
+            """;
+
+        var diagnostics = DiagnosticsWith(source, "DM006");
+
+        var dm006 = diagnostics.Should().ContainSingle(d => d.Id == "DM006").Subject;
+        dm006.GetMessage().Should().Contain("Code").And.Contain("Dst");
+        DiagnosticsWith(source).Should().NotContain(d => d.Id == "DM006", "the id is enabled per compilation");
+    }
+
+    [Fact]
+    public void DM006_IsReported_WhenGeneratedCodeReadsAnInternalSourceProperty()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src { internal string Code { get; set; } = ""; }
+                public class Dst { public string Code { get; set; } = ""; }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                public partial class UserProfile { }
+            }
+            """;
+
+        var diagnostics = DiagnosticsWith(source, "DM006");
+
+        diagnostics.Should().ContainSingle(d => d.Id == "DM006").Which.GetMessage().Should().Contain("Src");
+    }
+
+    [Fact]
+    public void DM006_IsReportedOnce_WhenOneInternalSourcePropertyFeedsTwoDestinations()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src { internal string Code { get; set; } = ""; }
+                public class Dst { public string First { get; set; } = ""; public string Second { get; set; } = ""; }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                [MapMember(typeof(Src), typeof(Dst), "First", "Code")]
+                [MapMember(typeof(Src), typeof(Dst), "Second", "Code")]
+                public partial class UserProfile { }
+            }
+            """;
+
+        DiagnosticsWith(source, "DM006").Should().ContainSingle(d => d.Id == "DM006");
+    }
+
+    [Fact]
+    public void DM006_IsNotReported_WhenOnlyPublicPropertiesAreMapped()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src { public string Code { get; set; } = ""; }
+                public class Dst { public string Code { get; internal set; } = ""; }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                public partial class UserProfile { }
+            }
+            """;
+
+        DiagnosticsWith(source, "DM006").Should().NotContain(d => d.Id == "DM006",
+            "a public property with an internal setter is public to the runtime too");
+    }
+
+    [Fact]
+    public void DM006_IsNotReported_WhenTheInternalPropertyIsNotMapped()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class IgnoreAttribute : System.Attribute { }
+                public class Src { public int Id { get; set; } internal string Hidden { get; set; } = ""; }
+                public class Dst
+                {
+                    public int Id { get; set; }
+                    internal string Hidden { get; set; } = "";
+                    internal string Unmatched { get; set; } = "";
+                    [Ignore] internal string Skipped { get; set; } = "";
+                }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                [IgnoreMember(typeof(Src), typeof(Dst), "Hidden")]
+                public partial class UserProfile { }
+            }
+            """;
+
+        DiagnosticsWith(source, "DM006").Should().NotContain(d => d.Id == "DM006",
+            "an ignored or unmatched internal property is not mapped by generated code, so nothing differs");
+    }
+
+    // DM007 — [MapMember] onto an init-only member
+
+    [Fact]
+    public void DM007_IsReported_WhenMapMemberTargetsAnInitOnlyProperty()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src { public string FullName { get; set; } = ""; }
+                public class Dst { public string Name { get; init; } = ""; }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                [MapMember(typeof(Src), typeof(Dst), "Name", "FullName")]
+                public partial class UserProfile { }
+            }
+            """;
+
+        var diagnostics = DiagnosticsWith(source, "DM007");
+
+        diagnostics.Should().ContainSingle(d => d.Id == "DM007").Which.GetMessage()
+            .Should().Contain("Name").And.Contain("Dst");
+    }
+
+    [Fact]
+    public void DM007_IsNotReported_ForPlainOrRequiredSettersAndNameMatchedInitProperties()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src
+                {
+                    public string FullName { get; set; } = "";
+                    public string Title { get; set; } = "";
+                    public string Tag { get; set; } = "";
+                    public string Matched { get; set; } = "";
+                }
+                public class Dst
+                {
+                    public string Name { get; set; } = "";
+                    public required string Title { get; set; }
+                    public string Matched { get; init; } = "";
+                    public string Tag { get; init; } = "";
+                }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                [MapMember(typeof(Src), typeof(Dst), "Name", "FullName")]
+                [MapMember(typeof(Src), typeof(Dst), "Title", "Title")]
+                [IgnoreMember(typeof(Src), typeof(Dst), "Tag")]
+                [MapMember(typeof(Src), typeof(Dst), "Tag", "Tag")]
+                public partial class UserProfile { }
+            }
+            """;
+
+        DiagnosticsWith(source, "DM007").Should().NotContain(d => d.Id == "DM007",
+            "mapping onto an existing destination sets a settable property, and an init one named like its source needs no [MapMember]");
+    }
+
+    [Fact]
+    public void DM007_IsNotReported_WhenMapMemberNamesNoSourceProperty()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src { public string FullName { get; set; } = ""; }
+                public class Dst { public string Name { get; init; } = ""; }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                [MapMember(typeof(Src), typeof(Dst), "Name", "Typo")]
+                public partial class UserProfile { }
+            }
+            """;
+
+        DiagnosticsWith(source, "DM007").Should().NotContain(d => d.Id == "DM007",
+            "the typo is DM003's; the member is not mapped, so the [MapMember] changes nothing");
+    }
+
+    // DM008 — several [MapMember] on one member, or case-colliding sources
+
+    [Fact]
+    public void DM008_IsReported_ForASecondMapMemberOnTheSameDestinationMember()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src { public string First { get; set; } = ""; public string Second { get; set; } = ""; }
+                public class Dst { public string Name { get; set; } = ""; }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                [MapMember(typeof(Src), typeof(Dst), "Name", "First")]
+                [MapMember(typeof(Src), typeof(Dst), "name", "Second")]
+                public partial class UserProfile { }
+            }
+            """;
+
+        var diagnostics = DiagnosticsWith(source, "DM008");
+
+        var dm008 = diagnostics.Should().ContainSingle(d => d.Id == "DM008").Subject;
+        dm008.GetMessage().Should().Contain("Second").And.Contain("First");
+    }
+
+    [Fact]
+    public void DM008_IsNotReported_ForRepeatedMapMemberNamingTheSameSourceOrDifferentPairs()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src { public string First { get; set; } = ""; public string Second { get; set; } = ""; }
+                public class Other { public string First { get; set; } = ""; public string Second { get; set; } = ""; }
+                public class Dst { public string Name { get; set; } = ""; }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                [GenerateMap(typeof(Other), typeof(Dst))]
+                [MapMember(typeof(Src), typeof(Dst), "Name", "First")]
+                [MapMember(typeof(Src), typeof(Dst), "Name", "first")]
+                [MapMember(typeof(Other), typeof(Dst), "Name", "Second")]
+                public partial class UserProfile { }
+            }
+            """;
+
+        DiagnosticsWith(source, "DM008").Should().NotContain(d => d.Id == "DM008",
+            "a repeat of the same source changes nothing, and each pair reads its own [MapMember]");
+    }
+
+    [Fact]
+    public void DM008_IsReported_WhenTheNamedSourceCollidesInCaseWithAnEarlierProperty()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src { public string name { get; set; } = ""; public string Name { get; set; } = ""; }
+                public class Dst { public string Name { get; set; } = ""; }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                public partial class UserProfile { }
+            }
+            """;
+
+        var diagnostics = DiagnosticsWith(source, "DM008");
+
+        diagnostics.Should().ContainSingle(d => d.Id == "DM008").Which.GetMessage()
+            .Should().Contain("Name").And.Contain("name");
+    }
+
+    [Fact]
+    public void DM008_IsReported_WhenAMapMemberSourceCollidesInCase()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src { public string Alias { get; set; } = ""; public string alias { get; set; } = ""; }
+                public class Dst { public string Label { get; set; } = ""; }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                [MapMember(typeof(Src), typeof(Dst), "Label", "alias")]
+                public partial class UserProfile { }
+            }
+            """;
+
+        DiagnosticsWith(source, "DM008").Should().ContainSingle(d => d.Id == "DM008").Which.Location.IsInSource
+            .Should().BeTrue("the diagnostic points at the [MapMember]");
+    }
+
+    [Fact]
+    public void DM008_IsNotReported_WhenTheExactCaseSourceComesFirstOrNoCollisionExists()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src
+                {
+                    public string Name { get; set; } = "";
+                    public string name { get; set; } = "";
+                    public string Plain { get; set; } = "";
+                }
+                public class Dst { public string Name { get; set; } = ""; public string Plain { get; set; } = ""; }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                public partial class UserProfile { }
+            }
+            """;
+
+        DiagnosticsWith(source, "DM008").Should().NotContain(d => d.Id == "DM008",
+            "generated code reads the property the destination is named after");
+    }
+
+    // DM009 — inherited destination members DM001 does not cover
+
+    [Fact]
+    public void DM009_IsReported_ForAnUnmappedInheritedDestinationProperty_AndDm001StaysSilent()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src { public int Id { get; set; } }
+                public class EntityBase { public System.DateTime CreatedAt { get; set; } }
+                public class Dst : EntityBase { public int Id { get; set; } }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                public partial class UserProfile { }
+            }
+            """;
+
+        var diagnostics = DiagnosticsWith(source, "DM001", "DM009");
+
+        diagnostics.Should().ContainSingle(d => d.Id == "DM009").Which.GetMessage()
+            .Should().Contain("CreatedAt").And.Contain("EntityBase");
+        diagnostics.Should().NotContain(d => d.Id == "DM001", "DM001 covers the destination's own members");
+    }
+
+    [Fact]
+    public void DM009_TakesOnlyTheInheritedMember_WhenOwnAndInheritedMembersAreUnmapped()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class Src { public int Id { get; set; } }
+                public class EntityBase { public System.DateTime CreatedAt { get; set; } }
+                public class Dst : EntityBase { public int Id { get; set; } public string Title { get; set; } = ""; }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                public partial class UserProfile { }
+            }
+            """;
+
+        var diagnostics = DiagnosticsWith(source, "DM001", "DM009");
+
+        diagnostics.Should().ContainSingle(d => d.Id == "DM001").Which.GetMessage()
+            .Should().Contain("Title").And.NotContain("CreatedAt");
+        diagnostics.Should().ContainSingle(d => d.Id == "DM009").Which.GetMessage()
+            .Should().Contain("CreatedAt").And.NotContain("Title");
+    }
+
+    [Fact]
+    public void DM009_IsNotReported_ForMappedIgnoredOrMapMemberCoveredInheritedProperties()
+    {
+        const string source = """
+            using DeltaMapper;
+
+            namespace MyApp
+            {
+                public class IgnoreAttribute : System.Attribute { }
+                public class Src { public int Id { get; set; } public string Alias { get; set; } = ""; public string Note { get; set; } = ""; }
+                public class EntityBase
+                {
+                    public int Id { get; set; }
+                    public string Label { get; set; } = "";
+                    public string Note { get; set; } = "";
+                    [Ignore] public string Audit { get; set; } = "";
+                    public string Skipped { get; set; } = "";
+                }
+                public class Dst : EntityBase { }
+
+                [GenerateMap(typeof(Src), typeof(Dst))]
+                [MapMember(typeof(Src), typeof(Dst), "Label", "Alias")]
+                [IgnoreMember(typeof(Src), typeof(Dst), "Skipped")]
+                public partial class UserProfile { }
+            }
+            """;
+
+        DiagnosticsWith(source, "DM009").Should().NotContain(d => d.Id == "DM009",
+            "every inherited member is mapped, remapped or ignored");
     }
 }

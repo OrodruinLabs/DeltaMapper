@@ -49,6 +49,20 @@ namespace DeltaMapper.SourceGen
             ProfilePairs knownPairs,
             NullSubstituteConfig? substitute)
         {
+            var copy = ResolveValue(srcProp, dstProp, pair, knownPairs, substitute);
+            if (copy is not null)
+                copy.Source = srcProp;
+
+            return copy;
+        }
+
+        private static MemberCopy? ResolveValue(
+            IPropertySymbol srcProp,
+            IPropertySymbol dstProp,
+            (INamedTypeSymbol Src, INamedTypeSymbol Dst) pair,
+            ProfilePairs knownPairs,
+            NullSubstituteConfig? substitute)
+        {
             var dstType = dstProp.Type;
             var srcName = srcProp.Name;
 
@@ -298,6 +312,9 @@ namespace DeltaMapper.SourceGen
         {
             /// <summary>The expression of the destination member's value.</summary>
             public string Value { get; }
+
+            /// <summary>The source property the copy reads; set by <see cref="Resolve"/>.</summary>
+            public IPropertySymbol? Source { get; internal set; }
 
             /// <summary>The source access whose null gives a null member; null when the value is never null.</summary>
             public string? NonNullAccess { get; }

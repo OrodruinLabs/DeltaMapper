@@ -4,10 +4,10 @@ using Microsoft.CodeAnalysis;
 
 namespace DeltaMapper.SourceGen.Diagnostics
 {
-    /// <summary>Analyzes a [GenerateMap] attribute and reports DM001 to DM004; the generator reports DM005.</summary>
+    /// <summary>Analyzes a [GenerateMap] attribute: DM001 to DM004 and DM009; the generator reports DM005.</summary>
     internal static class MappingAnalyzer
     {
-        /// <summary>Reports DM001 for each unmatched, non-ignored writable destination property.</summary>
+        /// <summary>Reports DM001, or DM009 if inherited, for each unmatched writable destination property.</summary>
         /// <remarks>A source property matches by name and type; [IgnoreMember] and [MapMember] suppress it.</remarks>
         public static void ReportUnmappedProperties(
             List<DiagnosticInfo> diagnostics,
@@ -22,10 +22,6 @@ namespace DeltaMapper.SourceGen.Diagnostics
 
             foreach (var dstProp in properties.GetWritable(dst))
             {
-                // DM001 covers the destination's own members, as in 1.2.0; inherited ones are still mapped.
-                if (!SymbolEqualityComparer.Default.Equals(dstProp.ContainingType, dst))
-                    continue;
-
                 if (MappableProperties.IsMarkedIgnored(dstProp) || config.IsIgnored(src, dst, dstProp.Name))
                     continue;
 
@@ -40,19 +36,29 @@ namespace DeltaMapper.SourceGen.Diagnostics
                     sourceProp is { } srcProp &&
                     PropertyAssignment.Build(srcProp, dstProp, (src, dst), knownPairs, config.FindNullSubstitute(src, dst, dstProp.Name)) is not null;
 
-                if (!hasMatch)
-                {
-                    var diagnostic = DiagnosticInfo.Create(
-                        DiagnosticDescriptors.UnmappedDestinationProperty,
-                        attributeLocation,
-                        dstProp.Name,
-                        dst.Name,
-                        src.Name);
+                if (hasMatch)
+                    continue;
 
-                    diagnostics.Add(diagnostic);
-                }
+                diagnostics.Add(UnmappedDiagnostic(src, dst, dstProp, attributeLocation));
             }
         }
+
+        /// <summary>DM001 for an unmapped member of the destination itself; DM009 for an inherited one.</summary>
+        private static DiagnosticInfo UnmappedDiagnostic(
+            INamedTypeSymbol src,
+            INamedTypeSymbol dst,
+            IPropertySymbol dstProp,
+            Location attributeLocation)
+            => SymbolEqualityComparer.Default.Equals(dstProp.ContainingType, dst)
+                ? DiagnosticInfo.Create(
+                    DiagnosticDescriptors.UnmappedDestinationProperty, attributeLocation, dstProp.Name, dst.Name, src.Name)
+                : DiagnosticInfo.Create(
+                    DiagnosticDescriptors.UnmappedInheritedProperty,
+                    attributeLocation,
+                    dstProp.Name,
+                    dst.Name,
+                    src.Name,
+                    dstProp.ContainingType.Name);
 
         /// <summary>Reports DM003 for [IgnoreMember] or [NullSubstitute] member missing from the destination.</summary>
         public static void ReportInvalidIgnoreMembers(

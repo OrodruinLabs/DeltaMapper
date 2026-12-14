@@ -62,5 +62,48 @@ namespace DeltaMapper.SourceGen.Diagnostics
                          "two constructors whose parameters are all optional, or an abstract class) gets no generated mapping. " +
                          "Neither does one with a required member the initializer leaves unset, such as a required field, or an " +
                          "unmatched or ignored required property, unless the constructor is marked [SetsRequiredMembers].");
+
+        // DM006 — Non-public member mapped by generated code only (Warning, off by default)
+        public static readonly DiagnosticDescriptor NonPublicMember = new DiagnosticDescriptor(
+            id: "DM006",
+            title: "Generated code maps a non-public property the runtime mapper ignores",
+            messageFormat: "{0} property '{1}' on '{2}' is not public: the generated map reads or writes it, but the runtime mapper ignores it",
+            category: "DeltaMapper",
+            defaultSeverity: DiagnosticSeverity.Warning,
+            isEnabledByDefault: false,
+            description: "Generated code runs inside the profile class, so it maps internal properties. The runtime mapper only sees " +
+                         "public ones, so the same pair maps fewer members without the generator.");
+
+        // DM007 — [MapMember] onto an init-only member (Warning, off by default)
+        public static readonly DiagnosticDescriptor MapMemberOntoInitOnly = new DiagnosticDescriptor(
+            id: "DM007",
+            title: "[MapMember] targets an init-only property",
+            messageFormat: "[MapMember] maps '{2}' onto init-only property '{0}' of '{1}': the generated map sets it on a new '{1}' but leaves it unchanged on an existing one",
+            category: "DeltaMapper",
+            defaultSeverity: DiagnosticSeverity.Warning,
+            isEnabledByDefault: false,
+            description: "An init-only property can only be set by an object initializer. Generated code sets it when it builds the " +
+                         "destination and skips it when it maps onto an existing destination.");
+
+        // DM008 — Several [MapMember] on one member, or sources that differ only in case (Warning, off by default)
+        public static readonly DiagnosticDescriptor AmbiguousMemberSource = new DiagnosticDescriptor(
+            id: "DM008",
+            title: "Generated code picks one of several candidate source members",
+            messageFormat: "Destination property '{0}' on '{1}': {2}",
+            category: "DeltaMapper",
+            defaultSeverity: DiagnosticSeverity.Warning,
+            isEnabledByDefault: false,
+            description: "Only the first [MapMember] of a destination property applies, and a source name that matches several " +
+                         "properties by case-insensitive name reads the first one declared, which can differ from the one written.");
+
+        // DM009 — Unmapped inherited destination property (Warning, off by default)
+        public static readonly DiagnosticDescriptor UnmappedInheritedProperty = new DiagnosticDescriptor(
+            id: "DM009",
+            title: "Unmapped inherited destination property",
+            messageFormat: "Inherited destination property '{0}' on '{1}', declared on '{3}', is not mapped from '{2}': no matching source property can be read, or the generated map cannot assign it",
+            category: "DeltaMapper",
+            defaultSeverity: DiagnosticSeverity.Warning,
+            isEnabledByDefault: false,
+            description: "DM001 covers the destination's own properties. This is the same check for the ones it inherits from a base type.");
     }
 }
