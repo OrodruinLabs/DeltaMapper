@@ -115,6 +115,19 @@ internal static class EnumConversion
         };
     }
 
+    /// <summary>True when each source name exists in the destination with the same number.</summary>
+    internal static bool KeepsNumbers(Type srcEnumType, Type dstEnumType)
+    {
+        var numbers = Enum.GetNames(dstEnumType).ToDictionary(name => name, name => NumberOf(dstEnumType, name));
+        return Enum.GetNames(srcEnumType).All(name => numbers.TryGetValue(name, out var number) && number == NumberOf(srcEnumType, name));
+    }
+
+    /// <summary>True when either enum is a <c>[Flags]</c> one, which a query converts by number.</summary>
+    internal static bool EitherIsFlags(Type srcEnumType, Type dstEnumType)
+        => srcEnumType.IsDefined(typeof(FlagsAttribute), false) || dstEnumType.IsDefined(typeof(FlagsAttribute), false);
+
+    private static decimal NumberOf(Type enumType, string name) => System.Convert.ToDecimal(Enum.Parse(enumType, name));
+
     private static bool AllPartsNamed(string composite, FrozenSet<string> dstNames)
     {
         foreach (var part in composite.Split(',', StringSplitOptions.TrimEntries))

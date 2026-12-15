@@ -201,11 +201,14 @@ public sealed class Mapper : IMapper
         => asHeldType ? root.GetType() : typeof(TDestination);
 
     /// <summary>Maps a collection root by its declared element pair, with or without runtime maps.</summary>
-    /// <remarks>Registered generated types are read with no reflection; reflecting waits for a runtime map.</remarks>
+    /// <remarks>A set whose source has a map of its own, or of a base class, is left to that map.</remarks>
     private bool TryMapCollectionRoot<TDestination>(
         object source, IReadOnlyDictionary<string, object?>? parameters, out TDestination result)
     {
         result = default!;
+        if (CollectionShape.IsSet(typeof(TDestination)) && _config.CanMap(source.GetType(), typeof(TDestination)))
+            return false;
+
         if (GeneratedMapRegistry.TryReadCollectionRoot(source, typeof(TDestination), out var sourceElement, out var kit))
         {
             if (!TryChooseElementMap(sourceElement, kit.ElementType, out var selector))
@@ -229,15 +232,10 @@ public sealed class Mapper : IMapper
             || !TryChooseElementMap(sourceElement, destinationElement, out var selector))
             return false;
 
-        if (GeneratedMapRegistry.TryGetDestinationKit(destinationElement, out var kit))
-        {
-            result = MapIntoKit<TDestination>(source, selector, kit, parameters);
-            return true;
-        }
+        if (!GeneratedMapRegistry.TryGetDestinationKit(destinationElement, out var kit))
+            kit = DestinationKit.Reflected(destinationElement);
 
-        var items = new List<object?>();
-        MapElementsInto(source, selector, destinationElement, items, parameters);
-        result = (TDestination)BuildCollection(destinationType, destinationElement, items);
+        result = MapIntoKit<TDestination>(source, selector, kit, parameters);
         return true;
     }
 
@@ -257,7 +255,7 @@ public sealed class Mapper : IMapper
     {
         var list = kit.NewList(source is System.Collections.ICollection collection ? collection.Count : 0);
         MapElementsInto(source, selector, kit.ElementType, list, parameters);
-        return (TDestination)(object)(typeof(TDestination).IsArray ? kit.ToArray(list) : list);
+        return (TDestination)kit.As(typeof(TDestination), list);
     }
 
     /// <summary>Maps each element with the selected map; a null element needs a Nullable destination element.</summary>
@@ -280,25 +278,6 @@ public sealed class Mapper : IMapper
         if (Nullable.GetUnderlyingType(destinationElement) == null)
             throw new ArgumentNullException(sourceName, "Source enumerable contains a null element.");
         return null;
-    }
-
-    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
-    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
-    private static object BuildCollection(Type dstType, Type elementType, List<object?> items)
-    {
-        var listType = typeof(List<>).MakeGenericType(elementType);
-        var list = (System.Collections.IList)Activator.CreateInstance(listType, items.Count)!;
-        foreach (var item in items)
-            list.Add(item);
-
-        if (dstType.IsArray)
-        {
-            var array = Array.CreateInstance(elementType, items.Count);
-            list.CopyTo(array, 0);
-            return array;
-        }
-
-        return list;
     }
 
     /// <inheritdoc />

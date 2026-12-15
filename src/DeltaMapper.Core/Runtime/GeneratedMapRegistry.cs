@@ -132,7 +132,7 @@ public static class GeneratedMapRegistry
                && _sourceEnumerations.TryGetValue(sourceElement, out var enumerates) && enumerates(source)
                && CollectionShape.DeclaredElement(collectionType) is { } destinationElement
                && _destinationKits.TryGetValue(destinationElement, out kit)
-               && CollectionShape.Fits(collectionType, kit.ListType);
+               && (CollectionShape.IsSet(collectionType) || CollectionShape.Fits(collectionType, kit.ListType));
     }
 
     /// <summary>Looks up the registered factory as a boxed wrapper, for run-time types.</summary>

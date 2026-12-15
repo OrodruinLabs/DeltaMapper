@@ -219,17 +219,28 @@ public class GeneratedElementTypeTests
     }
 
     /// <summary>A pair Map cannot build is skipped and reported (DM001), and the runtime refuses it too.</summary>
-    [Theory]
-    [InlineData("List<Person>", "new() { new Person() }", "HashSet<PersonDto>")]
-    [InlineData("List<int>", "new() { 1 }", "int[,]")]
-    public void UnbuildableCollectionPair_IsSkippedReportedAndStillCompiles(string srcType, string srcValue, string dstType)
+    [Fact]
+    public void UnbuildableCollectionPair_IsSkippedReportedAndStillCompiles()
     {
         var source = Scaffold(
-            srcMembers: $"public {srcType} Member {{ get; set; }} = {srcValue};",
-            dstMembers: $"public {dstType} Member {{ get; set; }} = default!;");
+            srcMembers: "public List<int> Member { get; set; } = new() { 1 };",
+            dstMembers: "public int[,] Member { get; set; } = default!;");
 
         AssertSkippedAndReported(source);
         RuntimeThrows(source).Should().BeTrue();
+    }
+
+    /// <summary>The generator has no set output yet, so it skips and reports; the runtime builds the set.</summary>
+    [Fact]
+    public void SetMember_IsSkippedAndReportedWhileTheRuntimeBuildsIt()
+    {
+        var source = Scaffold(
+            srcMembers: "public List<Person> Member { get; set; } = new() { new Person { Name = \"a\" } };",
+            dstMembers: "public HashSet<PersonDto> Member { get; set; } = default!;",
+            describe: NamesOf("Member"));
+
+        AssertSkippedAndReported(source);
+        GeneratorTestHelper.CompileAndLoad(source).Call<string>("MyApp.Probe", "Runtime").Should().Be("a");
     }
 
     /// <summary>Map copies a multi-dimension array; the generator has no flattening to emit: DM001.</summary>

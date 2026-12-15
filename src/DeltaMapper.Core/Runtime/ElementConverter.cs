@@ -14,9 +14,11 @@ internal sealed class ElementConverter(ValueResolver convert, string member, Typ
         if (item != null)
             return convert(item, ctx);
 
-        return _refusesNull
-            ? throw new DeltaMapperException(MappingMessage.ValueNotMappable(
-                member, $"A null element cannot map to non-nullable type '{TypeDisplay.Name(destination)}'."))
-            : null;
+        return _refusesNull ? throw NullElement(member, destination) : null;
     }
+
+    /// <summary>The error for a null item of a member whose items hold no null.</summary>
+    internal static DeltaMapperException NullElement(string member, Type destination)
+        => new(MappingMessage.ValueNotMappable(
+            member, $"A null element cannot map to non-nullable type '{TypeDisplay.Name(destination)}'."));
 }

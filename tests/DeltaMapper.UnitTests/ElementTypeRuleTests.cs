@@ -140,6 +140,15 @@ public class ElementTypeRuleTests
         }
     }
 
+    private class StructToListProfile : Profile
+    {
+        public StructToListProfile()
+        {
+            CreateMap<Person, PersonDto>();
+            CreateMap<StructHolder, ListHolderDto>();
+        }
+    }
+
     private class InterfaceToListProfile : Profile
     {
         public InterfaceToListProfile()
@@ -342,55 +351,65 @@ public class ElementTypeRuleTests
     }
 
     [Fact]
-    public void Map_a_list_member_to_a_hash_set_member_has_no_registered_map_for_the_set()
+    public void Map_a_list_member_to_a_hash_set_member_maps_each_element()
     {
         var mapper = Mapper<ListToSetProfile>();
 
-        var map = () => mapper.Map<SetHolderDto>(new ListHolder { People = [.. Ada] });
+        var result = mapper.Map<SetHolderDto>(new ListHolder { People = [.. Ada] });
 
-        map.Should().Throw<DeltaMapperException>().WithMessage("*No mapping registered*");
+        result.People.Should().ContainSingle().Which.Name.Should().Be("Ada");
     }
 
     [Fact]
-    public void Map_an_interface_member_to_a_hash_set_member_has_no_registered_map_for_the_set()
+    public void Map_an_interface_member_to_a_hash_set_member_maps_each_element()
     {
         var mapper = Mapper<InterfaceToSetProfile>();
 
-        var map = () => mapper.Map<SetHolderDto>(new InterfaceHolder { People = Ada });
+        var result = mapper.Map<SetHolderDto>(new InterfaceHolder { People = Ada });
 
-        map.Should().Throw<DeltaMapperException>().WithMessage("*No mapping registered*");
+        result.People.Should().ContainSingle().Which.Name.Should().Be("Ada");
     }
 
     [Fact]
-    public void Map_a_struct_member_to_a_hash_set_member_has_no_registered_map_for_the_set()
+    public void Map_a_struct_member_to_a_hash_set_member_maps_each_element()
     {
         var mapper = Mapper<InterfaceToSetProfile>();
 
-        var map = () => mapper.Map<SetHolderDto>(new StructHolder { People = [.. Ada] });
+        var result = mapper.Map<SetHolderDto>(new StructHolder { People = [.. Ada] });
 
-        map.Should().Throw<DeltaMapperException>().WithMessage("*No mapping registered*");
+        result.People.Should().ContainSingle().Which.Name.Should().Be("Ada");
     }
 
     [Fact]
-    public void ProjectTo_an_interface_member_to_a_hash_set_member_is_refused_as_an_unmapped_nested_pair()
+    public void ProjectTo_an_interface_member_to_a_hash_set_member_projects_each_element()
     {
         var mapper = Mapper<InterfaceToSetProfile>();
         var source = new[] { new InterfaceHolder { People = Ada } }.AsQueryable();
 
-        var project = () => mapper.ProjectTo<InterfaceHolder, SetHolderDto>(source);
+        var result = mapper.ProjectTo<InterfaceHolder, SetHolderDto>(source).Single();
 
-        project.Should().Throw<DeltaMapperException>().WithMessage("*from IReadOnlyList<Person> to HashSet<PersonDto>*");
+        result.People.Should().ContainSingle().Which.Name.Should().Be("Ada");
     }
 
     [Fact]
-    public void ProjectTo_a_struct_member_to_a_hash_set_member_is_refused_as_an_unmapped_nested_pair()
+    public void ProjectTo_a_struct_member_to_a_hash_set_member_projects_each_element()
     {
         var mapper = Mapper<InterfaceToSetProfile>();
         var source = new[] { new StructHolder { People = [.. Ada] } }.AsQueryable();
 
-        var project = () => mapper.ProjectTo<StructHolder, SetHolderDto>(source);
+        var result = mapper.ProjectTo<StructHolder, SetHolderDto>(source).Single();
 
-        project.Should().Throw<DeltaMapperException>().WithMessage("*from ImmutableArray<Person> to HashSet<PersonDto>*");
+        result.People.Should().ContainSingle().Which.Name.Should().Be("Ada");
+    }
+
+    [Fact]
+    public void ProjectTo_a_struct_member_to_a_list_member_projects_each_element()
+    {
+        var source = new[] { new StructHolder { People = [.. Ada] } }.AsQueryable();
+
+        var result = Mapper<StructToListProfile>().ProjectTo<StructHolder, ListHolderDto>(source).Single();
+
+        result.People.Should().ContainSingle().Which.Name.Should().Be("Ada");
     }
 
     [Fact]
@@ -402,14 +421,14 @@ public class ElementTypeRuleTests
     }
 
     [Fact]
-    public void ProjectTo_a_hash_set_member_is_refused_as_an_unmapped_nested_pair()
+    public void ProjectTo_a_list_member_to_a_hash_set_member_projects_each_element()
     {
         var mapper = Mapper<ListToSetProfile>();
         var source = new[] { new ListHolder { People = [.. Ada] } }.AsQueryable();
 
-        var project = () => mapper.ProjectTo<ListHolder, SetHolderDto>(source);
+        var result = mapper.ProjectTo<ListHolder, SetHolderDto>(source).Single();
 
-        project.Should().Throw<DeltaMapperException>().WithMessage("*from List<Person> to HashSet<PersonDto>*");
+        result.People.Should().ContainSingle().Which.Name.Should().Be("Ada");
     }
 
     [Fact]
@@ -435,13 +454,14 @@ public class ElementTypeRuleTests
     }
 
     [Fact]
-    public void Patch_a_list_member_to_a_hash_set_member_has_no_registered_map_for_the_set()
+    public void Patch_a_list_member_to_a_hash_set_member_writes_the_mapped_elements()
     {
         var mapper = Mapper<ListToSetProfile>();
 
-        var patch = () => mapper.Patch(new ListHolder { People = [.. Ada] }, new SetHolderDto());
+        var diff = mapper.Patch(new ListHolder { People = [.. Ada] }, new SetHolderDto());
 
-        patch.Should().Throw<DeltaMapperException>().WithMessage("*No mapping registered*");
+        diff.Result.People.Should().ContainSingle().Which.Name.Should().Be("Ada");
+        diff.HasChanges.Should().BeTrue();
     }
 
     [Fact]
@@ -545,24 +565,24 @@ public class ElementTypeRuleTests
     }
 
     [Fact]
-    public void Map_a_resolver_returning_an_interface_to_a_hash_set_member_has_no_registered_map_for_the_set()
+    public void Map_a_resolver_returning_an_interface_to_a_hash_set_member_maps_each_element()
     {
         var mapper = Mapper<ResolverProfile>();
 
-        var map = () => mapper.Map<SetHolderDto>(new ListHolder { People = [.. Ada] });
+        var result = mapper.Map<SetHolderDto>(new ListHolder { People = [.. Ada] });
 
-        map.Should().Throw<DeltaMapperException>().WithMessage("*No mapping registered*");
+        result.People.Should().ContainSingle().Which.Name.Should().Be("Ada");
     }
 
     [Fact]
-    public void ProjectTo_a_resolver_returning_an_interface_to_a_hash_set_member_is_refused_as_an_unmapped_nested_pair()
+    public void ProjectTo_a_resolver_returning_an_interface_to_a_hash_set_member_projects_each_element()
     {
         var mapper = Mapper<ResolverProfile>();
         var source = new[] { new ListHolder { People = [.. Ada] } }.AsQueryable();
 
-        var project = () => mapper.ProjectTo<ListHolder, SetHolderDto>(source);
+        var result = mapper.ProjectTo<ListHolder, SetHolderDto>(source).Single();
 
-        project.Should().Throw<DeltaMapperException>().WithMessage("*from IReadOnlyList<Person> to HashSet<PersonDto>*");
+        result.People.Should().ContainSingle().Which.Name.Should().Be("Ada");
     }
 
     [Fact]

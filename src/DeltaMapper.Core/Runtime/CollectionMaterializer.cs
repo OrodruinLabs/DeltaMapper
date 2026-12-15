@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using DeltaMapper.Configuration.Strict;
 using DeltaMapper.Planning;
 using static DeltaMapper.Planning.TypeInspection;
 
@@ -15,6 +16,7 @@ internal static class CollectionMaterializer
         object? sourceCollection,
         MemberPlan member,
         ElementConverter? converter,
+        DestinationKit? setKit,
         MapperContext ctx)
     {
         if (sourceCollection == null)
@@ -28,20 +30,30 @@ internal static class CollectionMaterializer
         var elementSource = ctx.Config.SelectMapSource(srcElementType, dstElementType);
         var convert = member.ItemsConvert(ctx.Config) ? converter : null;
         var capacity = enumerable is System.Collections.ICollection c ? c.Count : 0;
-        List<object> items = new(capacity);
+        List<object?> items = new(capacity);
         foreach (var item in enumerable)
         {
             if (!directAssign && convert != null)
-                items.Add(convert.Convert(item, ctx)!);
+                items.Add(convert.Convert(item, ctx));
             else if (item == null)
-                items.Add(null!);
+                items.Add(null);
             else
                 items.Add(directAssign ? item : ctx.Config.ExecuteElement(item, elementSource, ctx));
         }
-        return CreateCollection(member.Type, dstElementType, items);
+        return setKit is null ? CreateCollection(member.Type, dstElementType, items) : BuildSet(setKit, member.Name, items);
     }
 
-    private static object CreateCollection(Type destCollectionType, Type elementType, List<object> items)
+    /// <summary>The kit that builds the member's set; null when the member is a list or an array.</summary>
+    internal static DestinationKit? SetKitOf(MemberPlan member)
+        => CollectionShape.IsSet(member.Type) ? DestinationKit.Reflected(member.DestinationElementType!) : null;
+
+    /// <summary>The set of the mapped items; a null is an error where the set holds no null.</summary>
+    private static object BuildSet(DestinationKit kit, string member, List<object?> items)
+        => IsNonNullableValueType(kit.ElementType) && items.Contains(null)
+            ? throw ElementConverter.NullElement(member, kit.ElementType)
+            : kit.SetOf(items);
+
+    private static object CreateCollection(Type destCollectionType, Type elementType, List<object?> items)
     {
         if (destCollectionType.IsArray)
         {
@@ -95,7 +107,7 @@ internal static class CollectionMaterializer
                 if (entryVal == null)
                 {
                     if (!dValIsNullable)
-                        throw new DeltaMapperException(MappingMessage.ValueNotMappable(name, $"A null dictionary value cannot map to non-nullable type '{dVal.Name}'."));
+                        throw new DeltaMapperException(MappingMessage.ValueNotMappable(name, $"A null dictionary value cannot map to non-nullable type '{TypeDisplay.Name(dVal)}'."));
                     newDict[key] = null;
                     continue;
                 }

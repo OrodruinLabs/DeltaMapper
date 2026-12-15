@@ -95,7 +95,7 @@ public class StrictProjectionDiffersFromMapTests
         ["int into enum"] = Case<Measure, ColourCode>(true, new Measure(), d => d.Code),
         ["a flattened int into long"] = Case<Wrapper, FlatSmall>(true, new Wrapper(), d => d.InnerSmall),
         ["a flattened long into int"] = Case<Wrapper, FlatBig>(true, new Wrapper(), d => d.InnerBig),
-        ["a struct into a struct, with a map"] = new(true,
+        ["a struct into a struct, with a map"] = new(false,
             () => TestMappers.ConfigurationFor(maps =>
             {
                 maps.Add<PriceIn, PriceOut>();

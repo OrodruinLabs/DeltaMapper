@@ -15,6 +15,6 @@ internal static class ProjectionParameterValue
 
     /// <summary>The error for a value of another type; it names the value's type, never the value.</summary>
     internal static DeltaMapperException Mistyped(string owner, string name, Type type, object? value)
-        => new($"{owner}: the parameter '{name}' is a {TypeDisplay.Name(type)}, " +
+        => new($"{owner} needs the parameter '{name}' ({TypeDisplay.Name(type)}), " +
                $"but the value is {(value is null ? "null" : "a " + TypeDisplay.Name(value.GetType()))}.");
 }

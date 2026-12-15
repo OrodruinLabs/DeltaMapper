@@ -42,6 +42,12 @@ public class SimpleConversionNullStructQueryTests : IDisposable
         public long? LastCount { get; set; }
     }
 
+    public class MeterPlainCount
+    {
+        public int Id { get; set; }
+        public int? LastCount { get; set; }
+    }
+
     private sealed class MeterContext(SqliteConnection connection)
         : DbContext(new DbContextOptionsBuilder().UseSqlite(connection).Options)
     {
@@ -58,6 +64,7 @@ public class SimpleConversionNullStructQueryTests : IDisposable
             CreateMap<Meter, MeterText>();
             CreateMap<Meter, MeterKind>();
             CreateMap<Meter, MeterCount>();
+            CreateMap<Meter, MeterPlainCount>();
         }
     }
 
@@ -121,6 +128,15 @@ public class SimpleConversionNullStructQueryTests : IDisposable
         var (queried, mapped) = QueriedAndMapped<MeterCount>();
 
         queried.OrderBy(row => row.Id).Select(row => row.LastCount).Should().Equal(3L, null);
+        queried.Should().BeEquivalentTo(mapped);
+    }
+
+    [Fact]
+    public void SQLite_gives_null_for_a_number_that_needs_no_conversion_in_a_null_struct_as_Map_does()
+    {
+        var (queried, mapped) = QueriedAndMapped<MeterPlainCount>();
+
+        queried.OrderBy(row => row.Id).Select(row => row.LastCount).Should().Equal(3, null);
         queried.Should().BeEquivalentTo(mapped);
     }
 }

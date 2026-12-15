@@ -230,7 +230,7 @@ public class PerCallValuesTests
     }
 
     [Fact]
-    public void Patch_ParameterMissing_NamesTheParameterAndTheCall()
+    public void Patch_ParameterMissing_NamesTheParameter()
     {
         var patch = () => Mapper.Patch(new Item(), new ItemDto(), new Dictionary<string, object?>());
 
@@ -242,7 +242,8 @@ public class PerCallValuesTests
     {
         var patch = () => Mapper.Patch(new Item(), new ItemDto(), RateOf(Secret));
 
-        var thrown = patch.Should().Throw<DeltaMapperException>().WithMessage("*'rate'*Int32*String*").Which;
+        var thrown = patch.Should().Throw<DeltaMapperException>()
+            .WithMessage("The call needs the parameter 'rate' (Int32), but the value is a String.").Which;
         thrown.ToString().Should().NotContain(Secret);
     }
 
@@ -303,29 +304,27 @@ public class PerCallValuesTests
         dto.Booth!.Fee.Should().Be(Price * Rate);
     }
 
-    public static TheoryData<string, Expression<Func<Basket, int>>, int?> NestedAndHelperReads => new()
-    {
-        { "nested lambda", s => s.Prices.Count(p => p > ProjectionParameter.Of<int>("min")), 2 },
-        { "static helper", s => s.Prices.Count(p => p > MinimumPrice()), null },
-    };
-
     private static int MinimumPrice() => ProjectionParameter.Of<int>("min");
 
-    [Theory]
-    [MemberData(nameof(NestedAndHelperReads))]
-    public void Map_ParameterReadInsideTheLambda_IsSeenOnlyWhereTheLambdaItselfReadsIt(
-        string where, Expression<Func<Basket, int>> reads, int? expected)
+    private static BasketDto MapPricesWith(Expression<Func<Basket, int>> reads)
     {
         var mapper = ConfigurationFor(maps => maps.Add<Basket, BasketDto>().ForMember(d => d.Count, o => o.MapFrom(reads))).CreateMapper();
-        var basket = new Basket { Prices = [1, 5, 9] };
-        var minimum = new Dictionary<string, object?> { ["min"] = 3 };
+        return mapper.MapWithParameters<Basket, BasketDto>(
+            new Basket { Prices = [1, 5, 9] }, new Dictionary<string, object?> { ["min"] = 3 });
+    }
 
-        var map = () => mapper.MapWithParameters<Basket, BasketDto>(basket, minimum).Count;
+    [Fact]
+    public void Map_ParameterReadInANestedLambda_IsSeen()
+    {
+        MapPricesWith(s => s.Prices.Count(p => p > ProjectionParameter.Of<int>("min"))).Count.Should().Be(2);
+    }
 
-        if (expected is { } count)
-            map().Should().Be(count, where);
-        else
-            map.Should().Throw<NotSupportedException>(where).WithMessage("*evaluated directly*");
+    [Fact]
+    public void Map_ParameterReadInAStaticHelper_IsNotSeenAndSaysTheLambdaIsEvaluatedDirectly()
+    {
+        var map = () => MapPricesWith(s => s.Prices.Count(p => p > MinimumPrice()));
+
+        map.Should().Throw<NotSupportedException>().WithMessage("*evaluated directly*");
     }
 
     [Theory]

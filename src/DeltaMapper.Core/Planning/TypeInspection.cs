@@ -368,7 +368,7 @@ internal static class TypeInspection
             && IsComplexType(resolverReturnType);
     }
 
-    /// <summary>True when both sides have an element type and a collection can be built as the destination.</summary>
+    /// <summary>True when both sides have an element type and a map can build the destination from its items.</summary>
     [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
     [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static bool IsCollectionMapping(
@@ -380,7 +380,8 @@ internal static class TypeInspection
         var srcElementType = GetEnumerableElementType(srcType);
         var dstElementType = GetEnumerableElementType(dstType);
 
-        if (srcElementType != null && dstElementType != null && CanBuildCollection(dstType, dstElementType))
+        if (srcElementType != null && dstElementType != null
+            && (CanBuildCollection(dstType, dstElementType) || CollectionShape.IsSet(dstType)))
         {
             srcElement = srcElementType;
             dstElement = dstElementType;
@@ -396,10 +397,11 @@ internal static class TypeInspection
             ? (Nullable.GetUnderlyingType(srcElement) ?? srcElement, dstUnderlying)
             : (srcElement, dstElement);
 
-    /// <summary>True when both sides declare an element type and the destination cannot be built.</summary>
+    /// <summary>True when both sides are collections and the destination is no list or array, sets included.</summary>
+    /// <remarks>A set is built from its items, so a caller asks that first.</remarks>
     [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
     [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
-    internal static bool IsUnbuildableCollectionPair(Type srcType, Type dstType)
+    internal static bool IsNonListCollectionPair(Type srcType, Type dstType)
         => GetDeclaredElementType(srcType) != null
            && GetDeclaredElementType(dstType) is { } dstElement
            && !CanBuildCollection(dstType, dstElement);
@@ -415,7 +417,7 @@ internal static class TypeInspection
     [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
     [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static bool MapsAsNestedPair(Type srcType, Type dstType)
-        => IsComplexType(srcType) || IsUnbuildableCollectionPair(srcType, dstType);
+        => IsComplexType(srcType) || IsNonListCollectionPair(srcType, dstType);
 
     /// <summary>The element type of an array or an <c>IEnumerable&lt;T&gt;</c>; none for a string.</summary>
     /// <remarks>A generic enumerating its one argument gives it; else the sole <c>IEnumerable&lt;T&gt;</c>.</remarks>

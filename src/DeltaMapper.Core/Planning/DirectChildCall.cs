@@ -30,8 +30,9 @@ internal static class DirectChildCall
         };
     }
 
+    /// <summary>The map of a nested member; a struct source is boxed, so it is left to the resolver.</summary>
     private static DirectChild? NestedChild(MemberPlan member, InlinableChildren children)
-        => member.NestedSource == NestedSource.ByInstance
+        => member.NestedSource == NestedSource.ByInstance || member.SourceValueType!.IsValueType
             ? null
             : Find(children, member.SourceValueType!, member.Type);
 

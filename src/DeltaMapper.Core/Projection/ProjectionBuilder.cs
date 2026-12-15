@@ -203,12 +203,11 @@ internal static class ProjectionBuilder
         }
 
         /// <summary>The path's value as the member; a null nullable struct on it gives what Map leaves.</summary>
-        /// <remarks>A path with no conversion keeps the leaf's default for such a null, as in 1.5.0.</remarks>
         private Expression? ReadAndConvert(TypeMapPlan plan, MemberPlan member, Expression source, SourcePath path)
         {
             var (value, isPresent) = Read(source, path);
-            if (isPresent is null || member.Conversion is ConversionKind.Direct or ConversionKind.Incompatible)
-                return Convert(plan, member, Access(source, path));
+            if (isPresent is null)
+                return Convert(plan, member, value);
 
             return Convert(plan, member, value) is { } converted
                 ? Expression.Condition(isPresent, ConvertIfNeeded(converted, member.Type), WhenAbsent(member))
@@ -297,15 +296,18 @@ internal static class ProjectionBuilder
             return Expression.Condition(isPresent, cast, Expression.Default(member.Type));
         }
 
-        /// <summary>A flattened source gives the substitute only, as 1.3.1 did: its path has no null guard.</summary>
+        /// <summary>The source value, or the substitute for a null; with no source, the substitute alone.</summary>
         private Expression? NullSubstitute(TypeMapPlan plan, MemberPlan member, Expression source)
         {
             var substituteValue = member.Configuration!.NullSubstituteValue;
             var nullIntoValueMember = substituteValue == null && IsNonNullableValueType(member.Type);
             if (member.Source is null or { IsFlattened: true })
-                return nullIntoValueMember
+            {
+                Expression substitute = nullIntoValueMember
                     ? Expression.Default(member.Type)
                     : SubstituteAs(substituteValue, member.Type);
+                return member.Source is null ? substitute : FlattenedOrSubstitute(plan, member, source, member.Source, substitute);
+            }
 
             var access = Access(source, member.Source);
             // Coalesce only makes sense when the source can actually be null.
@@ -327,6 +329,48 @@ internal static class ProjectionBuilder
             return Expression.Coalesce(access, Expression.Constant(substituteValue, access.Type));
         }
 
+        /// <summary>The flattened value as the plain member has it, or the substitute for a null on its path.</summary>
+        /// <remarks>The path's last value counts too, so no conversion reads a null.</remarks>
+        private Expression? FlattenedOrSubstitute(
+            TypeMapPlan plan, MemberPlan member, Expression source, SourcePath path, Expression substitute)
+        {
+            var (value, _) = Read(source, path);
+            if (Convert(plan, member, value) is not { } converted)
+                return null;
+
+            var result = ConvertIfNeeded(converted, member.Type);
+            if (path.Properties.All(property => IsNonNullableValueType(property.PropertyType)))
+                return result;
+
+            // Under a Not, EF Core removes the null tests inside ReadOrNull; under a bare comparison it keeps them.
+            return Expression.Condition(Expression.Not(IsNull(ReadOrNull(source, path))), result, substitute);
+        }
+
+        /// <summary>The path's last value, or null for a null on the way to it.</summary>
+        /// <remarks>EF Core removes tests of this shape; 8 and 9 throw on one it keeps for a complex type.</remarks>
+        private static Expression ReadOrNull(Expression source, SourcePath path)
+        {
+            var access = source;
+            var reached = source;
+            for (var hop = 0; hop < path.Properties.Count; hop++)
+            {
+                var property = path.Properties[hop];
+                access = Expression.Property(ReadableOwner(access, property), property);
+                var isLast = hop == path.Properties.Count - 1;
+                if (!isLast && IsNonNullableValueType(access.Type))
+                    continue;
+
+                var value = isLast ? ConvertIfNeeded(access, NullableOrSame(access.Type)) : access;
+                reached = ReferenceEquals(reached, source)
+                    ? value
+                    : Expression.Condition(IsNull(reached), Expression.Constant(null, value.Type), value);
+            }
+
+            return reached;
+        }
+
+        private static BinaryExpression IsNull(Expression value) => Expression.Equal(value, Expression.Constant(null, value.Type));
+
         /// <summary>True when 1.3.1 threw on the pair, so the source is mapped, not cast.</summary>
         /// <remarks>The planner leaves an enum pair by name only where 1.3.1 threw; the rest keep their cast.</remarks>
         private static bool NeedsMapping(MemberPlan member, Expression access)
@@ -335,12 +379,13 @@ internal static class ProjectionBuilder
                 ConversionKind.EnumByName or ConversionKind.Simple => true,
                 ConversionKind.Incompatible => member.Conversion == ConversionKind.Simple && TryCast(access, member.Type) is null,
                 ConversionKind.NestedMap => TryCast(access, member.Type) is null,
-                ConversionKind.Collection => IsCollectionWithOtherElements(member, access) || TryCast(access, member.Type) is null,
+                ConversionKind.Collection => IsCollectionToBuild(member, access) || TryCast(access, member.Type) is null,
                 _ => false,
             };
 
-        private static bool IsCollectionWithOtherElements(MemberPlan member, Expression access)
-            => member.SourceElementType != member.DestinationElementType && !member.Type.IsAssignableFrom(access.Type);
+        private static bool IsCollectionToBuild(MemberPlan member, Expression access)
+            => (member.SourceElementType != member.DestinationElementType || CollectionShape.IsSet(member.Type))
+               && !member.Type.IsAssignableFrom(access.Type);
 
         /// <summary>The substitute for a null source, else the source mapped as the plain member is.</summary>
         /// <remarks>Only a pair no cast carries comes here; 1.3.1 threw on it.</remarks>
@@ -373,7 +418,7 @@ internal static class ProjectionBuilder
                 return null; // Self-referential: skipped, as in 1.2.0
 
             // Convert compiles a cast that fails at run time; these pairs were refused as collections, as 1.3.1 did.
-            if (config.GetPlan(sourceType, member.Type) == null && !IsUnbuildableCollectionPair(sourceType, member.Type)
+            if (config.GetPlan(sourceType, member.Type) == null && !IsNonListCollectionPair(sourceType, member.Type)
                 && TryCast(access, member.Type) is { } cast)
                 return cast;
 
@@ -390,10 +435,11 @@ internal static class ProjectionBuilder
                 member.Type);
         }
 
-        private Expression? Collection(TypeMapPlan plan, MemberPlan member, Expression access)
+        private Expression? Collection(TypeMapPlan plan, MemberPlan member, Expression value)
         {
             var sourceElement = member.SourceElementType!;
             var destinationElement = member.DestinationElementType!;
+            var access = AsEnumerable(value, sourceElement);
             var finish = (member.Type.IsArray ? ToArrayMethod : ToListMethod).MakeGenericMethod(destinationElement);
 
             Expression elements;
@@ -429,8 +475,22 @@ internal static class ProjectionBuilder
                     Expression.Lambda(ConstructElement(plan, member, e, destinationElement), e));
             }
 
-            return Expression.Call(finish, elements);
+            var built = Expression.Call(finish, elements);
+            return CollectionShape.IsSet(member.Type) ? NewSet(destinationElement, built) : built;
         }
+
+        /// <summary>A <c>HashSet&lt;T&gt;</c> of the list a query materializes, so equal items collapse.</summary>
+        private static NewExpression NewSet(Type elementType, Expression items)
+        {
+            var setType = typeof(HashSet<>).MakeGenericType(elementType);
+            var fromItems = setType.GetConstructor([typeof(IEnumerable<>).MakeGenericType(elementType)])
+                            ?? throw new MissingMethodException(setType.FullName, ConstructorInfo.ConstructorName);
+            return Expression.New(fromItems, items);
+        }
+
+        /// <summary>The value as <c>IEnumerable&lt;T&gt;</c>; a struct collection is boxed to pass as one.</summary>
+        private static Expression AsEnumerable(Expression value, Type elementType)
+            => value.Type.IsValueType ? Expression.Convert(value, typeof(IEnumerable<>).MakeGenericType(elementType)) : value;
 
         /// <summary>One element built through its pair; a null Nullable source element gives null.</summary>
         private Expression ConstructElement(TypeMapPlan plan, MemberPlan member, ParameterExpression element, Type destinationElement)
@@ -484,18 +544,14 @@ internal static class ProjectionBuilder
             var destinationEnum = Nullable.GetUnderlyingType(member.Type) ?? member.Type;
             var destinationNullable = Nullable.GetUnderlyingType(member.Type) != null;
 
-            var sourceNames = Enum.GetNames(sourceEnum);
             var destinationNames = Enum.GetNames(destinationEnum).ToHashSet(StringComparer.Ordinal);
 
-            var sameValues = sourceNames.All(n => destinationNames.Contains(n)
-                                                  && NumericValue(sourceEnum, n) == NumericValue(destinationEnum, n));
-
             // Identical name and value sets: the numeric conversion gives the same result.
-            if (sameValues && sourceNames.Length == destinationNames.Count)
+            if (EnumConversion.KeepsNumbers(sourceEnum, destinationEnum) && Enum.GetNames(sourceEnum).Length == destinationNames.Count)
                 return ConvertIfNeeded(access, member.Type);
 
             // [Flags] values have no single name, so ProjectTo falls back to the numeric conversion, as in 1.2.0.
-            if (sourceEnum.IsDefined(typeof(FlagsAttribute), false) || destinationEnum.IsDefined(typeof(FlagsAttribute), false))
+            if (EnumConversion.EitherIsFlags(sourceEnum, destinationEnum))
                 return ConvertIfNeeded(access, member.Type);
 
             // A conditional chain over each source value, by the name Map uses; an unknown name stays default.
@@ -552,8 +608,6 @@ internal static class ProjectionBuilder
         /// <summary>One value of each number an enum defines, last first, so a chain tests the first first.</summary>
         private static IEnumerable<object> DistinctValuesLastFirst(Type enumType)
             => Enum.GetValues(enumType).Cast<object>().GroupBy(NumericValue).Select(group => group.First()).Reverse();
-
-        private static decimal NumericValue(Type enumType, string name) => NumericValue(Enum.Parse(enumType, name));
 
         private static decimal NumericValue(object value) => System.Convert.ToDecimal(value);
 

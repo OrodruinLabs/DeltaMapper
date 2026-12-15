@@ -69,6 +69,26 @@ public class SqliteProjectionTests : IDisposable
         ranks.Should().Equal(0, 5);
     }
 
+    public record SubstitutedCustomerRec(int Id, string CustomerName, int CustomerAge);
+
+    private sealed class FlattenedSubstituteProfile : Profile
+    {
+        public FlattenedSubstituteProfile()
+            => CreateMap<ROrder, SubstitutedCustomerRec>()
+                .ForMember(d => d.CustomerName, o => o.NullSubstitute("n/a"))
+                .ForMember(d => d.CustomerAge, o => o.NullSubstitute(-1));
+    }
+
+    [Fact]
+    public void NullSubstituteFlattened_GivesTheValueAndTheSubstituteForANullNavigation()
+    {
+        var config = MapperConfiguration.Create(cfg => cfg.AddProfile<FlattenedSubstituteProfile>());
+
+        var rows = _db.Orders.ProjectTo<ROrder, SubstitutedCustomerRec>(config).OrderBy(d => d.Id).ToList();
+
+        rows.Should().Equal(new SubstitutedCustomerRec(1, "Ann", 40), new SubstitutedCustomerRec(2, "n/a", -1));
+    }
+
     public record SubstitutedRankRec(int Id, int Rank);
     public record SubstitutedWideRankRec(int Id, long Rank);
     public record SubstitutedExtraRec(int Id, int Extra);

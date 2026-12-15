@@ -32,6 +32,10 @@ internal static class MatchingRules
                                            && member.ItemsConvert(input.Configuration)
                     => $"{StrictMessage.Member(plan, member.Name)} converts its items from '{TypeDisplay.Name(item.SourceValueType!)}' to " +
                        $"'{TypeDisplay.Name(item.Type)}' in Map, which ProjectTo refuses. Use MapFrom with an expression, or map in memory.",
+                { ProjectionConversion: ConversionKind.EnumByName, SourceValueType: { } source } when ProjectsOtherFlags(source, member.Type)
+                    => $"{StrictMessage.Member(plan, member.Name)} converts '{TypeDisplay.Name(source)}' to '{TypeDisplay.Name(member.Type)}' " +
+                       "by name in Map and by number in ProjectTo, as one is a [Flags] enum, and the two enums do not give each name the same number. " +
+                       "Give both enums the same names and numbers, or map in memory.",
                 { IsNameMatchWithoutConversion: true, SourceValueType: { } source } when !namedByIncompatibleMemberTypes
                     => $"{StrictMessage.Member(plan, member.Name)} reads '{TypeDisplay.Name(source)}' into '{TypeDisplay.Name(member.Type)}' " +
                        "by name. Map has no conversion for the pair, so it leaves the member or throws, while ProjectTo casts it, " +
@@ -42,6 +46,13 @@ internal static class MatchingRules
                        "casts it or refuses the query. Convert the value inside the MapFrom expression.",
                 _ => null
             });
+    }
+
+    /// <summary>True when a query casts the number of a [Flags] pair and Map's name gives another one.</summary>
+    private static bool ProjectsOtherFlags(Type source, Type destination)
+    {
+        var (from, to) = (UnderlyingOrSame(source), UnderlyingOrSame(destination));
+        return EnumConversion.EitherIsFlags(from, to) && !EnumConversion.KeepsNumbers(from, to);
     }
 
     /// <summary>A member matched by name through a getter or a setter that is not public.</summary>

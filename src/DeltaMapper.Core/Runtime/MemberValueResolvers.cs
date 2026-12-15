@@ -129,7 +129,8 @@ internal static class MemberValueResolvers
             case ConversionKind.Collection:
             {
                 var element = ElementConverterOf(member, slots);
-                return (src, ctx) => CollectionMaterializer.MapCollection(read(src, ctx), member, element, ctx);
+                var setKit = CollectionMaterializer.SetKitOf(member);
+                return (src, ctx) => CollectionMaterializer.MapCollection(read(src, ctx), member, element, setKit, ctx);
             }
             case ConversionKind.NestedMap:
                 return MapNested(member, read, nullResult);
@@ -341,9 +342,10 @@ internal static class MemberValueResolvers
             case ConversionKind.Collection:
             {
                 var element = ElementConverterOf(member, slots);
+                var setKit = CollectionMaterializer.SetKitOf(member);
                 return (src, ctx) => ctx.IsProxyMapping
                     ? Skip
-                    : CollectionMaterializer.MapCollection(read(src, ctx), member, element, ctx);
+                    : CollectionMaterializer.MapCollection(read(src, ctx), member, element, setKit, ctx);
             }
 
             case ConversionKind.NestedMap:

@@ -280,17 +280,17 @@ internal static class MemberPlanResolver
                 {
                     var returnType = configuration.ResolverReturnType;
                     if (returnType != null
-                        && IsCollectionMapping(returnType, type, out var se, out var de)
+                        && IsBuiltCollection(returnType, type, out var se, out var de)
                         && !IsDirectlyAssignable(returnType, type))
                         return Make(MemberMapKind.Explicit, conversion: ConversionKind.Collection,
                             sourceValueType: returnType, sourceElement: se, destinationElement: de);
                     if (NeedsRecursiveMapping(returnType, type))
                         return Make(MemberMapKind.Explicit, conversion: ConversionKind.NestedMap, sourceValueType: returnType);
-                    if (returnType != null && InterfaceNestedSource(returnType, type) is { } nestedSource)
-                        return Make(MemberMapKind.Explicit, conversion: ConversionKind.NestedMap,
-                            sourceValueType: returnType, projection: ConversionKind.Direct, nestedSource: nestedSource);
+                    if (returnType != null && NestedSourceByMap(returnType, type) is { } nestedSource)
+                        return Make(MemberMapKind.Explicit, conversion: ConversionKind.NestedMap, sourceValueType: returnType,
+                            projection: returnType.IsInterface ? ConversionKind.Direct : ConversionKind.NestedMap, nestedSource: nestedSource);
                     if (returnType != null && !IsDirectlyAssignable(returnType, type)
-                        && IsUnbuildableCollectionPair(returnType, type))
+                        && IsNonListCollectionPair(returnType, type))
                         return Make(MemberMapKind.Explicit, conversion: ConversionKind.NestedMap, sourceValueType: returnType);
                     if (returnType != null && !IsDirectlyAssignable(returnType, type) && ScalarConversion(returnType, type) is { } scalar)
                         return Make(MemberMapKind.Explicit, conversion: scalar.Conversion, sourceValueType: returnType,
@@ -531,7 +531,7 @@ internal static class MemberPlanResolver
                             && withoutConverters is ConversionKind.Dictionary or ConversionKind.Collection
                                 or ConversionKind.NestedMap or ConversionKind.Incompatible;
             if (!converted && withoutConverters == ConversionKind.Incompatible
-                && InterfaceNestedSource(source, destination) is { } nestedSource)
+                && NestedSourceByMap(source, destination) is { } nestedSource)
                 return new Classified(
                     ConversionKind.NestedMap, withoutConverters, sourceElement, destinationElement, nestedSource);
 
@@ -541,6 +541,31 @@ internal static class MemberPlanResolver
             var conversion = converted ? ConversionKind.TypeConverter : withoutConverters;
             var projection = withoutConverters == ConversionKind.Incompatible ? conversion : withoutConverters;
             return new Classified(conversion, projection, sourceElement, destinationElement);
+        }
+
+        /// <summary>True when the items build a list, an array or a set; a registered map of a set pair wins.</summary>
+        private bool IsBuiltCollection(
+            Type source, Type destination, [NotNullWhen(true)] out Type? sourceElement, [NotNullWhen(true)] out Type? destinationElement)
+        {
+            if (IsCollectionMapping(source, destination, out sourceElement, out destinationElement)
+                && !(CollectionShape.IsSet(destination) && HasRegisteredMap(source, destination)))
+                return true;
+
+            sourceElement = destinationElement = null;
+            return false;
+        }
+
+        /// <summary>True when the pair, a base class or an implementer has a map, generated pairs included.</summary>
+        private bool HasRegisteredMap(Type source, Type destination)
+        {
+            for (var type = source; type != null; type = type.BaseType)
+            {
+                if (registeredPairs.Contains((type, destination)))
+                    return true;
+            }
+
+            return HasInstanceMapCandidate(registeredPairs, source, destination)
+                   || GeneratedMapRegistry.HasMapping(source, destination);
         }
 
         /// <summary>The converter registered for the pair; with the option on, its nullable forms too.</summary>
@@ -617,18 +642,18 @@ internal static class MemberPlanResolver
                 : null;
         }
 
-        /// <summary>How Map maps a member declared as an interface; none when no registered map takes it.</summary>
-        /// <remarks>The interface's own map, else the held instance's class map; ProjectTo has no instance.</remarks>
-        private NestedSource? InterfaceNestedSource(Type source, Type destination)
+        /// <summary>How Map maps an interface or a struct member; none when no registered map takes it.</summary>
+        /// <remarks>The type's own map, else the class map of the instance an interface holds.</remarks>
+        private NestedSource? NestedSourceByMap(Type source, Type destination)
         {
-            if (!source.IsInterface || destination.IsAssignableFrom(source))
+            if (!(source.IsInterface || IsComplexStruct(source)) || destination.IsAssignableFrom(source))
                 return null;
             if (registeredPairs.Contains((source, destination)))
                 return NestedSource.Declared;
             return HasInstanceMapCandidate(registeredPairs, source, destination) ? NestedSource.ByInstance : null;
         }
 
-        private static ConversionKind ClassifyWithoutConverters(
+        private ConversionKind ClassifyWithoutConverters(
             Type source, Type destination, out Type? sourceElement, out Type? destinationElement)
         {
             sourceElement = destinationElement = null;
@@ -639,7 +664,7 @@ internal static class MemberPlanResolver
             if (IsSameValueTypeNullabilityDiff(source, destination)) return ConversionKind.NullableToValue;
             if (IsEnumMapping(source, destination)) return ConversionKind.EnumByName;
             if (IsDictionaryMapping(source, destination, out _, out _, out _, out _)) return ConversionKind.Dictionary;
-            if (IsCollectionMapping(source, destination, out sourceElement, out destinationElement)) return ConversionKind.Collection;
+            if (IsBuiltCollection(source, destination, out sourceElement, out destinationElement)) return ConversionKind.Collection;
             if (MapsAsNestedPair(source, destination)) return ConversionKind.NestedMap;
             return ConversionKind.Incompatible;
         }
