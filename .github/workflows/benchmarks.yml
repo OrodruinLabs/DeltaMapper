@@ -7,6 +7,10 @@ on:
         description: 'BenchmarkDotNet filter (e.g. "*FlatObject*" or "*")'
         required: false
         default: '*'
+      refs:
+        description: 'Optional space-separated tags, branches or SHAs, each run in order on this one machine (e.g. "v1.4.0 v1.5.0 v1.4.0 v1.5.0")'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -14,10 +18,12 @@ permissions:
 jobs:
   benchmark:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v6
@@ -40,14 +46,42 @@ jobs:
           global-json-file: global.json
 
       - name: Run benchmarks
+        if: inputs.refs == ''
         working-directory: tests/DeltaMapper.Benchmarks
         env:
           FILTER: ${{ inputs.filter }}
         run: dotnet run -c Release -- --filter "$FILTER" --exporters GitHub
+
+      - name: Run benchmarks for each ref
+        if: inputs.refs != ''
+        env:
+          FILTER: ${{ inputs.filter }}
+          REFS: ${{ inputs.refs }}
+          RESULTS: ${{ runner.temp }}/ref-results
+        run: |
+          set -euo pipefail
+          n=0
+          for ref in $REFS; do
+            case "$ref" in -*) echo "Refusing ref '$ref': it starts with '-'" >&2; exit 1 ;; esac
+            sha=$(git rev-parse --verify --quiet "$ref^{commit}" || git rev-parse --verify "origin/$ref^{commit}")
+            n=$((n + 1))
+            echo "::group::$ref ($sha)"
+            git checkout --force --detach "$sha"
+            rm -rf tests/DeltaMapper.Benchmarks/BenchmarkDotNet.Artifacts/results
+            ( cd tests/DeltaMapper.Benchmarks && dotnet run -c Release -- --filter "$FILTER" --exporters GitHub )
+            out="$RESULTS/$n-${ref//[^A-Za-z0-9._-]/_}-$sha"
+            mkdir -p "$out"
+            cp -r tests/DeltaMapper.Benchmarks/BenchmarkDotNet.Artifacts/results/. "$out"
+            echo "::endgroup::"
+            echo "## $ref ($sha)"
+            cat "$out"/*-report-github.md
+          done
 
       - name: Upload results
         uses: actions/upload-artifact@v7
         if: always()
         with:
           name: benchmark-results
-          path: tests/DeltaMapper.Benchmarks/BenchmarkDotNet.Artifacts/
+          path: |
+            tests/DeltaMapper.Benchmarks/BenchmarkDotNet.Artifacts/
+            ${{ runner.temp }}/ref-results/
