@@ -34,6 +34,9 @@ internal static class ProjectionBuilder
         return Expression.Lambda(typeof(Func<,>).MakeGenericType(sourceType, destinationType), body, parameter);
     }
 
+    /// <summary>One type test of a dispatch chain and the construction behind it.</summary>
+    private readonly record struct DerivedArm(Type SourceType, Expression Construction);
+
     [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
     [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     private sealed class Builder(MapperConfiguration config, (Type, Type) root)
@@ -43,7 +46,49 @@ internal static class ProjectionBuilder
 
         // ── Construction ────────────────────────────────────────────────────
 
+        /// <summary>The pair's construction, behind a type test per linked derived map when it has links.</summary>
         public Expression Construct(TypeMapPlan plan, Expression source, bool nested)
+        {
+            var construction = ConstructPlan(plan, source, nested);
+            return plan.Links.Count == 0 ? construction : DispatchToDerived(plan, source, nested, construction);
+        }
+
+        /// <summary>A conditional chain that tests the most derived source first and ends in the base map.</summary>
+        private Expression DispatchToDerived(TypeMapPlan plan, Expression source, bool nested, Expression baseConstruction)
+        {
+            var chain = ConvertIfNeeded(baseConstruction, plan.DestinationType);
+            foreach (var arm in DerivedArms(plan, source, nested).AsEnumerable().Reverse())
+            {
+                chain = Expression.Condition(
+                    Expression.TypeIs(source, arm.SourceType), ConvertIfNeeded(arm.Construction, plan.DestinationType), chain);
+            }
+
+            return chain;
+        }
+
+        /// <summary>The arms linked below <paramref name="plan"/>, each before the map it derives from.</summary>
+        private List<DerivedArm> DerivedArms(TypeMapPlan plan, Expression source, bool nested)
+        {
+            var arms = new List<DerivedArm>();
+            foreach (var link in plan.Links)
+            {
+                var derived = config.GetPlan(link.Source, link.Destination)
+                    ?? throw new DeltaMapperException(
+                        $"The map {plan.SourceType.Name} → {plan.DestinationType.Name} links {link.Source.Name} → {link.Destination.Name}, which is not registered.");
+
+                // Each arm counts the maps above it as visited, so an inherited self-reference is left out of all.
+                arms.AddRange(Visiting(link, () =>
+                {
+                    var below = DerivedArms(derived, source, nested);
+                    below.Add(new DerivedArm(derived.SourceType, ConstructPlan(derived, Expression.Convert(source, derived.SourceType), nested)));
+                    return below;
+                }));
+            }
+
+            return arms;
+        }
+
+        private Expression ConstructPlan(TypeMapPlan plan, Expression source, bool nested)
         {
             RefuseUnsupported(plan, nested);
 
@@ -70,8 +115,10 @@ internal static class ProjectionBuilder
                     .Select(p => ConvertIfNeeded(ArgumentValue(plan, p, source), p.Type))
                     .ToArray();
 
-                // Member info lets LINQ providers compose operators after the projection (EF Core needs it).
-                var withMembers = plan.ConstructorParameters.All(p => p.Property != null && p.Property.PropertyType == p.Type);
+                // Member info lets providers compose operators after the projection; only the type's own members fit.
+                var withMembers = plan.ConstructorParameters.All(p => p.Property is { } property
+                                                                      && property.PropertyType == p.Type
+                                                                      && property.DeclaringType == plan.DestinationType);
                 construction = withMembers && args.Length > 0
                     ? Expression.New(plan.Constructor, args, plan.ConstructorParameters.Select(p => (MemberInfo)p.Property!))
                     : Expression.New(plan.Constructor, args);
@@ -355,14 +402,21 @@ internal static class ProjectionBuilder
                 ?? throw Refusal(plan, member,
                     $"needs a map from {pair.Source.Name} to {pair.Destination.Name}, which is not registered.");
 
-            _visited.Add(pair);
+            return Visiting(pair, () => Construct(nestedPlan, source, nested: true));
+        }
+
+        /// <summary>Builds with <paramref name="pair"/> on the current path; a pair already there stays.</summary>
+        private T Visiting<T>((Type, Type) pair, Func<T> build)
+        {
+            var added = _visited.Add(pair);
             try
             {
-                return Construct(nestedPlan, source, nested: true);
+                return build();
             }
             finally
             {
-                _visited.Remove(pair);
+                if (added)
+                    _visited.Remove(pair);
             }
         }
 

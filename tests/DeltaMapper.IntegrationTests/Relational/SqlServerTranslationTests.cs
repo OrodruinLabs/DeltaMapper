@@ -174,4 +174,21 @@ public class SqlServerTranslationTests : IDisposable
 
         sql.Should().Contain("[Sku]").And.Contain("LEFT JOIN");
     }
+
+    [Fact]
+    public void Tph_ProjectTo_TranslatesTypeChecks()
+    {
+        var sql = _db.Vehicles.ProjectTo<RVehicle, VehicleDto>(RelationalConfig.Vehicles).ToQueryString();
+
+        sql.Should().Contain("CASE").And.Contain("[v].[Discriminator]").And.Contain("[v].[Doors]").And.Contain("[v].[PayloadKg]");
+    }
+
+    [Fact]
+    public void Tph_WhereOnDtoAfterProjectTo_IsNotTranslated()
+    {
+        // EF Core does not bind a member through a type-test conditional; if that changes, update the EF guide
+        var act = () => _db.Vehicles.ProjectTo<RVehicle, VehicleDto>(RelationalConfig.Vehicles).Where(d => d.Plate == "C-2").ToQueryString();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*could not be translated*");
+    }
 }
