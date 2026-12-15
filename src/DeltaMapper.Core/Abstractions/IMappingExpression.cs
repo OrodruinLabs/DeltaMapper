@@ -26,4 +26,16 @@ public interface IMappingExpression<TSrc, TDst>
     /// <remarks>A member with several sources or ForMember calls fails the build.</remarks>
     IMappingExpression<TSrc, TDst> IncludeMembers(params Expression<Func<TSrc, object?>>[] members)
         => throw new NotSupportedException("This IMappingExpression implementation does not support IncludeMembers.");
+
+    /// <summary>Links a derived map to this one, which gives it this map's member configuration.</summary>
+    /// <remarks>The derived pair needs its own CreateMap; it keeps what it configures itself.</remarks>
+    IMappingExpression<TSrc, TDst> Include<TDerivedSrc, TDerivedDst>()
+        where TDerivedSrc : TSrc
+        where TDerivedDst : TDst
+        => throw new NotSupportedException("This IMappingExpression implementation does not support Include.");
+
+    /// <summary>Links this map to a base map, from which it takes the member configuration it lacks.</summary>
+    /// <remarks>The base pair needs its own CreateMap; the types must derive from the base pair's.</remarks>
+    IMappingExpression<TSrc, TDst> IncludeBase<TBaseSrc, TBaseDst>()
+        => throw new NotSupportedException("This IMappingExpression implementation does not support IncludeBase.");
 }

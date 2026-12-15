@@ -237,6 +237,10 @@ internal sealed class TypeMapPlan
 
     public IReadOnlyList<PropertyInfo> IncludedMembers { get; init; } = [];
 
+    /// <summary>The derived pairs directly linked to this one, with swapped ReverseMap links, nearest first.</summary>
+    /// <remarks>A source that derives from another in the list comes first, so a first match is nearest.</remarks>
+    public IReadOnlyList<(Type Source, Type Destination)> Links { get; init; } = [];
+
     public IEnumerable<MemberPlan> Members => ConstructorParameters.Concat(Properties);
 
     /// <summary>True when BeforeMap, AfterMap or ConstructUsing is set: code the plan cannot see into.</summary>

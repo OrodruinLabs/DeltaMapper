@@ -88,6 +88,20 @@ internal sealed class MappingExpression<TSrc, TDst> : IMappingExpression<TSrc, T
         return this;
     }
 
+    public IMappingExpression<TSrc, TDst> Include<TDerivedSrc, TDerivedDst>()
+        where TDerivedSrc : TSrc
+        where TDerivedDst : TDst
+    {
+        TypeMapConfig.DeclaredLinks.Add(new TypeMapLink((typeof(TSrc), typeof(TDst)), (typeof(TDerivedSrc), typeof(TDerivedDst))));
+        return this;
+    }
+
+    public IMappingExpression<TSrc, TDst> IncludeBase<TBaseSrc, TBaseDst>()
+    {
+        TypeMapConfig.DeclaredLinks.Add(new TypeMapLink((typeof(TBaseSrc), typeof(TBaseDst)), (typeof(TSrc), typeof(TDst))));
+        return this;
+    }
+
     private const string IncludeMembersParameter = "members";
 
     private const string IncludeMembersRule =

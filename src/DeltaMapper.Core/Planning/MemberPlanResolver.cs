@@ -14,9 +14,10 @@ internal static class MemberPlanResolver
     internal static TypeMapPlan Resolve(
         TypeMapConfiguration typeMap,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
-        IReadOnlyCollection<(Type Source, Type Destination)> registeredPairs)
+        IReadOnlyCollection<(Type Source, Type Destination)> registeredPairs,
+        IReadOnlyList<(Type Source, Type Destination)> links)
     {
-        var resolver = new Resolver(typeMap, typeConverters, registeredPairs);
+        var resolver = new Resolver(typeMap, typeConverters, registeredPairs, links);
         return resolver.Resolve();
     }
 
@@ -33,7 +34,8 @@ internal static class MemberPlanResolver
     private sealed class Resolver(
         TypeMapConfiguration typeMap,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
-        IReadOnlyCollection<(Type Source, Type Destination)> registeredPairs)
+        IReadOnlyCollection<(Type Source, Type Destination)> registeredPairs,
+        IReadOnlyList<(Type Source, Type Destination)> links)
     {
         private readonly Type _srcType = typeMap.SourceType;
         private readonly Type _dstType = typeMap.DestinationType;
@@ -64,6 +66,7 @@ internal static class MemberPlanResolver
                 Configuration = typeMap,
                 Properties = writable.Select(ResolveProperty).ToArray(),
                 IncludedMembers = typeMap.IncludedMembers.ToArray(),
+                Links = links,
                 AlwaysCreatesNewInstance = alwaysNew,
             };
 
@@ -78,6 +81,7 @@ internal static class MemberPlanResolver
                 ConstructorParameters = parameters,
                 Properties = writable.Where(p => !covered.Contains(p.Name)).Select(ResolveProperty).ToArray(),
                 IncludedMembers = typeMap.IncludedMembers.ToArray(),
+                Links = links,
             };
         }
 

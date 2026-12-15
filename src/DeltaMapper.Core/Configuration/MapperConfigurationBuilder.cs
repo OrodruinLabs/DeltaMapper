@@ -142,7 +142,8 @@ public sealed class MapperConfigurationBuilder
             allTypeMaps.AddRange(profile.TypeMaps);
         }
 
-        allTypeMaps.AddRange(ReverseMaps(allTypeMaps));
+        var reverseMaps = ReverseMaps(allTypeMaps);
+        allTypeMaps.AddRange(reverseMaps);
 
         if (allTypeMaps.Count == 0 && !_usesGeneratedMaps)
             throw new DeltaMapperException(
@@ -151,7 +152,7 @@ public sealed class MapperConfigurationBuilder
 
         var (latestPlans, compiled) = allTypeMaps.Count == 0
             ? (new Dictionary<(Type, Type), TypeMapPlan>(), new Dictionary<(Type, Type), CompiledMap>())
-            : CompileRuntimeMaps(allTypeMaps);
+            : CompileRuntimeMaps(allTypeMaps, reverseMaps.Select(map => (map.SourceType, map.DestinationType)).ToHashSet());
         return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans, DuplicateRegistrationFinder.Find(_profiles));
     }
 
@@ -159,14 +160,16 @@ public sealed class MapperConfigurationBuilder
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
     private (Dictionary<(Type, Type), TypeMapPlan> Plans, Dictionary<(Type, Type), CompiledMap> Compiled) CompileRuntimeMaps(
-        List<TypeMapConfiguration> allTypeMaps)
+        List<TypeMapConfiguration> allTypeMaps, IReadOnlySet<(Type, Type)> conventionReversePairs)
     {
         // Resolve the last registration of each pair into a member plan once; a replaced one is never resolved.
         var latestMaps = LatestPerPair(allTypeMaps);
-        var latestPlans = latestMaps
+        var inheritance = MapInheritance.Resolve(latestMaps, conventionReversePairs);
+        var latestPlans = latestMaps.Keys
             .ToDictionary(
-                pair => pair.Key,
-                pair => MemberPlanResolver.Resolve(pair.Value, _typeConverters, latestMaps.Keys));
+                pair => pair,
+                pair => MemberPlanResolver.Resolve(
+                    inheritance.EffectiveConfiguration(pair), _typeConverters, latestMaps.Keys, inheritance.DerivedOf(pair)));
         var compiled = TypeMapCompiler.CompileAll(latestPlans, _typeConverters, _middlewares.Count > 0, _fillsExistingDestinationsInPlace);
 
         var buildErrors = ConfigurationValidator.BuildErrors(latestPlans.Values);
