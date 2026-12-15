@@ -130,23 +130,24 @@ public sealed class Mapper : IMapper
         object held = destination;
         var asHeldType = held.GetType() != typeof(TDestination)
                          && _config.DispatchesToDerivedMaps(typeof(TSource), typeof(TDestination));
-        var before = ReadRoot<TDestination>(held, asHeldType);
+        var beforeType = ReadAs<TDestination>(held, asHeldType);
+        var layout = SnapshotLayout.For(beforeType);
+        var before = layout.Read(held);
 
         // Constructor-built types come back as a new instance unless FillExistingDestinationsInPlace applies.
         var result = Map<TSource, TDestination>(source, destination);
         ArgumentNullException.ThrowIfNull(result);
 
-        var after = ReadRoot<TDestination>(result, asHeldType);
+        var afterType = ReadAs<TDestination>(result, asHeldType);
+        var after = (afterType == beforeType ? layout : SnapshotLayout.For(afterType)).Read(result);
 
         var changes = DiffEngine.Compare(before, after, held, result);
         return new MappingDiff<TDestination> { Result = result, Changes = changes };
     }
 
-    /// <summary>Reads the root as its own type, or as the declared <typeparamref name="TDestination"/>.</summary>
-    [RequiresUnreferencedCode(RuntimeMapMessages.Patch)]
-    [RequiresDynamicCode(RuntimeMapMessages.Patch)]
-    private static Snapshot ReadRoot<TDestination>(object root, bool asHeldType)
-        => SnapshotLayout.For(asHeldType ? root.GetType() : typeof(TDestination)).Read(root);
+    /// <summary>The type a root is read as: its own, or the declared <typeparamref name="TDestination"/>.</summary>
+    private static Type ReadAs<TDestination>(object root, bool asHeldType)
+        => asHeldType ? root.GetType() : typeof(TDestination);
 
     /// <summary>Maps a collection root by its declared element pair, with or without runtime maps.</summary>
     /// <remarks>Registered generated types are read with no reflection; reflecting waits for a runtime map.</remarks>

@@ -8,10 +8,8 @@ namespace DeltaMapper.Runtime;
 /// <remarks>Mapper and MapperConfiguration use it only for pairs with no compiled map.</remarks>
 public static class GeneratedMapRegistry
 {
-    private static readonly ConcurrentDictionary<(Type, Type), Delegate> _registry = new();
-
-    // Boxed Action<object,object> wrappers keyed the same way — avoids DynamicInvoke at call time.
-    private static readonly ConcurrentDictionary<(Type, Type), RegisteredAction> _boxedRegistry = new();
+    // One entry per pair holds its action and its factory, so a lookup answers every question about the pair.
+    private static readonly ConcurrentDictionary<(Type, Type), GeneratedPair> _pairs = new();
 
     // What the registered destination types let a root collection map build without reflection, by element type.
     private static readonly ConcurrentDictionary<Type, DestinationKit> _destinationKits = new();
@@ -19,18 +17,11 @@ public static class GeneratedMapRegistry
     // Tells, by registered source type, whether a collection enumerates that type; no reflection.
     private static readonly ConcurrentDictionary<Type, Func<object, bool>> _sourceEnumerations = new();
 
-    // Factories create AND map in one call: Mapper.Map<S, D> uses the typed one, MapperConfiguration the boxed one.
-    private static readonly ConcurrentDictionary<(Type, Type), RegisteredFactory> _factoryRegistry = new();
-
     private static int _writeGeneration;
 
     /// <summary>Counts the writes to the registry, so a cached lookup of it can tell it went stale.</summary>
     /// <remarks>One counter serves every pair, as any write can change which map an interface member picks.</remarks>
     internal static int WriteGeneration => Volatile.Read(ref _writeGeneration);
-
-    private readonly record struct RegisteredAction(Action<object, object> Map, Func<object> CreateDestination);
-
-    private readonly record struct RegisteredFactory(Delegate Typed, Func<object, object> Boxed, Func<bool> FillsOnlyByInitializer);
 
     /// <summary>Whether only an initializer fills the destination type, computed once per destination type.</summary>
     private static class InitializerOnly<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDestination>
@@ -45,12 +36,16 @@ public static class GeneratedMapRegistry
     {
         ArgumentNullException.ThrowIfNull(mapAction);
 
-        var key = (typeof(TSource), typeof(TDestination));
-        _registry[key] = mapAction;
-        _boxedRegistry[key] = new RegisteredAction(
+        var action = new GeneratedAction(
+            mapAction,
             (src, dst) => mapAction((TSource)src, (TDestination)dst),
             static () => (object?)Activator.CreateInstance<TDestination>()
                 ?? throw new InvalidOperationException($"Cannot create an instance of '{typeof(TDestination).FullName}'."));
+        _pairs.AddOrUpdate(
+            (typeof(TSource), typeof(TDestination)),
+            static (_, added) => new GeneratedPair { Action = added },
+            static (_, current, added) => current with { Action = added },
+            action);
         NoteCollectionElements<TSource, TDestination>();
         Interlocked.Increment(ref _writeGeneration);
     }
@@ -58,9 +53,9 @@ public static class GeneratedMapRegistry
     /// <summary>Attempts to retrieve a registered mapping delegate for the given type pair.</summary>
     public static bool TryGet<TSource, TDestination>(out Action<TSource, TDestination>? mapAction)
     {
-        if (_registry.TryGetValue((typeof(TSource), typeof(TDestination)), out var del))
+        if (TryGetPair(typeof(TSource), typeof(TDestination), out var pair) && pair.Action is { } action)
         {
-            mapAction = (Action<TSource, TDestination>)del;
+            mapAction = (Action<TSource, TDestination>)action.Typed;
             return true;
         }
         mapAction = null;
@@ -73,8 +68,13 @@ public static class GeneratedMapRegistry
         Func<TSource, TDestination> factory)
     {
         ArgumentNullException.ThrowIfNull(factory);
-        _factoryRegistry[(typeof(TSource), typeof(TDestination))] = new RegisteredFactory(
+        var registered = new GeneratedFactory(
             factory, src => factory((TSource)src)!, static () => InitializerOnly<TDestination>.Value);
+        _pairs.AddOrUpdate(
+            (typeof(TSource), typeof(TDestination)),
+            static (_, added) => new GeneratedPair { Factory = added },
+            static (_, current, added) => current with { Factory = added },
+            registered);
         NoteCollectionElements<TSource, TDestination>();
         Interlocked.Increment(ref _writeGeneration);
     }
@@ -89,7 +89,7 @@ public static class GeneratedMapRegistry
     /// <summary>Attempts to retrieve a registered factory delegate for the given type pair.</summary>
     public static bool TryGetFactory<TSource, TDestination>(out Func<TSource, TDestination>? factory)
     {
-        if (_factoryRegistry.TryGetValue((typeof(TSource), typeof(TDestination)), out var registered))
+        if (TryGetPair(typeof(TSource), typeof(TDestination), out var pair) && pair.Factory is { } registered)
         {
             factory = (Func<TSource, TDestination>)registered.Typed;
             return true;
@@ -104,33 +104,18 @@ public static class GeneratedMapRegistry
         ArgumentNullException.ThrowIfNull(sourceType);
         ArgumentNullException.ThrowIfNull(destType);
 
-        if (_boxedRegistry.TryGetValue((sourceType, destType), out var registered))
+        if (TryGetPair(sourceType, destType, out var pair) && pair.Action is { } action)
         {
-            mapAction = registered.Map;
+            mapAction = action.Map;
             return true;
         }
         mapAction = null;
         return false;
     }
 
-    /// <summary>Looks up the registered action with a way to create its destination, for run-time types.</summary>
-    internal static bool TryGetAction(
-        Type sourceType, Type destType, [NotNullWhen(true)] out Action<object, object>? mapAction, [NotNullWhen(true)] out Func<object>? createDestination)
-    {
-        if (_boxedRegistry.TryGetValue((sourceType, destType), out var registered))
-        {
-            mapAction = registered.Map;
-            createDestination = registered.CreateDestination;
-            return true;
-        }
-        mapAction = null;
-        createDestination = null;
-        return false;
-    }
-
-    /// <summary>True when only an object initializer fills the pair's destination.</summary>
-    internal static bool FillsOnlyByInitializer(Type sourceType, Type destType)
-        => _factoryRegistry.TryGetValue((sourceType, destType), out var registered) && registered.FillsOnlyByInitializer();
+    /// <summary>Looks up everything registered for the pair, for run-time types.</summary>
+    internal static bool TryGetPair(Type sourceType, Type destType, [NotNullWhen(true)] out GeneratedPair? pair)
+        => _pairs.TryGetValue((sourceType, destType), out pair);
 
     /// <summary>The kit that builds a collection of a registered destination element, if there is one.</summary>
     internal static bool TryGetDestinationKit(Type element, [NotNullWhen(true)] out DestinationKit? kit)
@@ -157,7 +142,7 @@ public static class GeneratedMapRegistry
         ArgumentNullException.ThrowIfNull(sourceType);
         ArgumentNullException.ThrowIfNull(destType);
 
-        if (_factoryRegistry.TryGetValue((sourceType, destType), out var registered))
+        if (TryGetPair(sourceType, destType, out var pair) && pair.Factory is { } registered)
         {
             factory = registered.Boxed;
             return true;
@@ -171,7 +156,7 @@ public static class GeneratedMapRegistry
     {
         ArgumentNullException.ThrowIfNull(srcType);
         ArgumentNullException.ThrowIfNull(dstType);
-        return _factoryRegistry.ContainsKey((srcType, dstType));
+        return TryGetPair(srcType, dstType, out var pair) && pair.Factory is not null;
     }
 
     /// <summary>Checks whether any mapping (action or factory) is registered for the given type pair.</summary>
@@ -179,16 +164,13 @@ public static class GeneratedMapRegistry
     {
         ArgumentNullException.ThrowIfNull(srcType);
         ArgumentNullException.ThrowIfNull(dstType);
-        var key = (srcType, dstType);
-        return _factoryRegistry.ContainsKey(key) || _boxedRegistry.ContainsKey(key);
+        return TryGetPair(srcType, dstType, out _);
     }
 
     /// <summary>Removes all registered delegates. Intended for test isolation only.</summary>
     internal static void Clear()
     {
-        _registry.Clear();
-        _boxedRegistry.Clear();
-        _factoryRegistry.Clear();
+        _pairs.Clear();
         _destinationKits.Clear();
         _sourceEnumerations.Clear();
         Interlocked.Increment(ref _writeGeneration);

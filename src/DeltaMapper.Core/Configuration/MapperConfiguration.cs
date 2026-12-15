@@ -156,18 +156,23 @@ public sealed class MapperConfiguration
             return true;
 
         // Fall back to source-generated code registered via GeneratedMapRegistry
-        if ((existingDest is null || GeneratedMapRegistry.FillsOnlyByInitializer(srcType, dstType))
-            && GeneratedMapRegistry.TryGetFactory(srcType, dstType, out var factory))
+        if (!GeneratedMapRegistry.TryGetPair(srcType, dstType, out var pair))
         {
-            result = CreateWithFactory(source, dstType, ctx, factory);
+            result = null;
+            return false;
+        }
+
+        if (pair.Factory is { } factory && (existingDest is null || factory.FillsOnlyByInitializer()))
+        {
+            result = CreateWithFactory(source, dstType, ctx, factory.Boxed);
             return true;
         }
 
-        if (GeneratedMapRegistry.TryGetAction(srcType, dstType, out var generatedDelegate, out var createDestination))
+        if (pair.Action is { } action)
         {
-            var destination = existingDest ?? createDestination();
+            var destination = existingDest ?? action.CreateDestination();
             ctx?.Register(source, dstType, destination);
-            generatedDelegate(source, destination);
+            action.Map(source, destination);
             result = destination;
             return true;
         }
