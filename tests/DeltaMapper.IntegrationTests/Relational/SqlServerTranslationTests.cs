@@ -191,4 +191,12 @@ public class SqlServerTranslationTests : IDisposable
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*could not be translated*");
     }
+
+    [Fact]
+    public void Tph_OrderByOnDtoAfterProjectTo_IsNotTranslated()
+    {
+        var act = () => _db.Vehicles.ProjectTo<RVehicle, VehicleDto>(RelationalConfig.Vehicles).OrderBy(d => d.Plate).ToQueryString();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*could not be translated*");
+    }
 }

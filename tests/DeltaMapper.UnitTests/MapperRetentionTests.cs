@@ -7,11 +7,12 @@ using static DeltaMapper.UnitTests.TestMappers;
 
 namespace DeltaMapper.UnitTests;
 
-/// <summary>Pins that a mapper and its configuration are collectable once the caller drops them.</summary>
+/// <summary>Pins that a mapper is collectable once dropped, and that a live mapper keeps nothing it mapped.</summary>
 [Collection(TestCollections.SharedStatics)]
 public class MapperRetentionTests : IDisposable
 {
     private const int CollectionPasses = 3;
+    private const int MappedCount = 8;
 
     public void Dispose() => GeneratedMapRegistry.Clear();
 
@@ -40,6 +41,83 @@ public class MapperRetentionTests : IDisposable
 
         mapper.IsAlive.Should().BeFalse("a static route slot must not keep the mapper alive");
         config.IsAlive.Should().BeFalse("a static route slot must not keep the configuration alive");
+    }
+
+    [Fact]
+    public void Map_RuntimeMap_LiveMapperDoesNotKeepSourcesOrDestinations()
+    {
+        var mapper = MapperFor(maps => maps.Add<IdentityItem, IdentityItemDto>());
+
+        var (sources, destinations) = MapThenDrop<IdentityItem>(mapper, (m, s) => m.Map<IdentityItem, IdentityItemDto>(s));
+
+        AssertNothingKept(sources, destinations);
+        GC.KeepAlive(mapper);
+    }
+
+    [Fact]
+    public void Map_GeneratedFactoryRoute_LiveMapperDoesNotKeepSourcesOrDestinations()
+    {
+        GeneratedMapRegistry.RegisterFactory<IdentityFactorySource, IdentityFactoryDto>(
+            s => new IdentityFactoryDto { Name = s.Name });
+        var mapper = MapperFor(maps => maps.Add<IdentityItem, IdentityItemDto>());
+
+        var (sources, destinations) = MapThenDrop<IdentityFactorySource>(mapper, (m, s) => m.Map<IdentityFactorySource, IdentityFactoryDto>(s));
+
+        AssertNothingKept(sources, destinations);
+        GC.KeepAlive(mapper);
+    }
+
+    [Fact]
+    public void Map_CollectionRoot_LiveMapperDoesNotKeepSourcesOrDestinations()
+    {
+        var mapper = MapperFor(maps => maps.Add<IdentityItem, IdentityItemDto>());
+
+        var (sources, destinations) = MapThenDrop<IdentityItem>(mapper, (m, s) => m.Map<IdentityItem, IdentityItemDto>([s])[0]);
+
+        AssertNothingKept(sources, destinations);
+        GC.KeepAlive(mapper);
+    }
+
+    [Fact]
+    public void Patch_LiveMapperDoesNotKeepSourcesDestinationsOrTheirSnapshots()
+    {
+        var mapper = MapperFor(maps => maps.Add<IdentityItem, IdentityItemDto>());
+
+        var (sources, destinations) = MapThenDrop<IdentityItem>(mapper, (m, s) =>
+        {
+            s.Name = "changed";
+            var destination = new IdentityItemDto();
+            m.Patch(s, destination);
+            return destination;
+        });
+
+        AssertNothingKept(sources, destinations);
+        GC.KeepAlive(mapper);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference[] Sources, WeakReference[] Destinations) MapThenDrop<TSource>(
+        IMapper mapper, Func<IMapper, TSource, object> map)
+        where TSource : class, new()
+    {
+        var sources = new WeakReference[MappedCount];
+        var destinations = new WeakReference[MappedCount];
+        for (var i = 0; i < MappedCount; i++)
+        {
+            var source = new TSource();
+            sources[i] = new WeakReference(source);
+            destinations[i] = new WeakReference(map(mapper, source));
+        }
+
+        return (sources, destinations);
+    }
+
+    private static void AssertNothingKept(WeakReference[] sources, WeakReference[] destinations)
+    {
+        CollectGarbage();
+
+        sources.Count(source => source.IsAlive).Should().Be(0, "a live mapper must not hold a source it mapped");
+        destinations.Count(destination => destination.IsAlive).Should().Be(0, "a live mapper must not hold a destination it produced");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

@@ -47,6 +47,39 @@ public class SqliteInheritanceProjectionTests
         result.Should().BeOfType<CarDto>().Which.Doors.Should().Be(4);
     }
 
+    [Theory]
+    [InlineData(HierarchyMapping.TablePerHierarchy)]
+    [InlineData(HierarchyMapping.TablePerType)]
+    public void ProjectTo_WhereOnDtoAfterProjectTo_IsNotTranslated(HierarchyMapping mapping)
+    {
+        // EF Core does not bind a member through a type-test conditional; if that changes, update the EF guide
+        using var db = SeededVehicles(mapping);
+
+        var act = () => db.Vehicles.ProjectTo<RVehicle, VehicleDto>(Config).Where(d => d.Plate == "C-2").ToList();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*could not be translated*");
+    }
+
+    [Theory]
+    [InlineData(HierarchyMapping.TablePerHierarchy)]
+    [InlineData(HierarchyMapping.TablePerType)]
+    public void ProjectTo_OrderByOnDtoAfterProjectTo_IsNotTranslated(HierarchyMapping mapping)
+    {
+        using var db = SeededVehicles(mapping);
+
+        var act = () => db.Vehicles.ProjectTo<RVehicle, VehicleDto>(Config).OrderBy(d => d.Plate).ToList();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*could not be translated*");
+    }
+
+    public enum HierarchyMapping { TablePerHierarchy, TablePerType }
+
+    private static RelationalContext SeededVehicles(HierarchyMapping mapping) => mapping switch
+    {
+        HierarchyMapping.TablePerHierarchy => SqliteContext.CreateSeededVehicles(),
+        _ => SqliteTptContext.CreateSeededVehicles(),
+    };
+
     private static void AssertDerivedDtos(RelationalContext db)
     {
         var result = db.Vehicles.OrderBy(v => v.Id).ProjectTo<RVehicle, VehicleDto>(Config).ToList();
