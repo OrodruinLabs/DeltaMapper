@@ -72,6 +72,8 @@ builder.Services.AddDeltaMapper(cfg =>
 
 `AddDeltaMapper` registers `IMapper` as a singleton. When a map uses a member resolver (the counterpart of `IValueResolver`) or a type converter from DI (the counterpart of an `ITypeConverter` class), it registers `IMapper` as scoped instead, so inject it where a scoped service can be injected; see [Member resolvers](api-reference.md#member-resolvers-150) and [Type converters from DI](api-reference.md#type-converters-from-di-150).
 
+Several `AddDeltaMapper` calls merge, as several `AddAutoMapper` calls do: see [Several calls](api-reference.md#several-calls-160).
+
 Code that builds the configuration by hand changes the same way. From 15.0 the `MapperConfiguration` constructor takes an `ILoggerFactory` as a second argument (`new MapperConfiguration(cfg => ..., loggerFactory)`). `MapperConfiguration.Create` takes only the configuration action, so drop the logger factory argument.
 
 ---
@@ -198,12 +200,12 @@ Supported: convention matching, `ForMember`/`MapFrom`, `Ignore`, `NullSubstitute
 
 | AutoMapper | DeltaMapper |
 |---|---|
-| `ForAllMembers(o => o.Condition(...))` | Not provided. Put `Condition` on each member: `ForMember(d => d.Name, o => o.Condition(s => s.Name != null))`. Without it, `Map` and `Patch` onto an existing object overwrite `Name` with null. A type built through a constructor, such as a positional record, is created new, so there a false condition gives the parameter's default. |
-| `ForPath` | Not provided. `ForMember` names a direct member of the destination. Fill a nested member by unflattening (`HomeCity` into `Home.City`) or with `MapFrom(f => new Addr { City = f.City })` on `Home`. Both give `Home` a new object. |
+| `ForAllMembers(o => o.Condition((s, d, m) => m != null))` | `SkipNullSourceMembers()` on the configuration or on one map (1.6.0), with `o.AllowNull()` on a member that still takes a null; for other conditions put `Condition` on each member. `ForAllMembers` is not provided. See [Skipping null source members](api-reference.md#skipping-null-source-members-160). |
+| `ForPath` | Not provided. `ForMember` names a direct member of the destination; a nested member throws `ArgumentException` (1.6.0). Fill a nested member by unflattening (`HomeCity` into `Home.City`) or with `MapFrom(f => new Addr { City = f.City })` on `Home`. Both give `Home` a new object. |
 | `ForCtorParam` | Use `ForMember` on the property with the parameter's name: `ForMember(d => d.Age, o => o.MapFrom(...))` on a record sets `Age`. For a parameter with no such property, use `ConstructUsing` (`Map` only; `ProjectTo` does not support it). |
-| `context.Items`, `opt.Items["k"]` | `Map` and `Patch` take no per-call values. `ProjectTo` takes them as [projection parameters](api-reference.md#projection-parameters-140), and `Map` throws `NotSupportedException` when it evaluates one. For services, use a [member resolver](api-reference.md#member-resolvers-150). |
-| A `string` property from an enum, `Guid` or number (and the reverse) | No conversion by default: `Map` leaves the property unset, and `AssertConfigurationIsValid()` reports it. For a constructor parameter of the same name, as on a positional record, `Map` throws for a non-null value, and `ValidationRules.Strict` reports the pair. Use `MapFrom(s => s.Color.ToString())` or a [type converter](#type-converters). |
-| A null source collection member gives an empty list (17.0.0) | It stays null. Use `MapFrom(s => s.Tags ?? new List<int>())` for an empty list. |
+| `context.Items`, `opt.Items["k"]` | Pass a dictionary to `MapWithParameters` or `Patch` (1.6.0) and read it with `ProjectionParameter.Of<T>("name")` in `MapFrom` or `Condition`. Lambdas only, not resolvers or converters. A map with `Condition` is refused by `ProjectTo`, and a missing or mistyped value throws and names the parameter. `ProjectTo` takes the same values as [projection parameters](api-reference.md#projection-parameters-140). For services, use a [member resolver](api-reference.md#member-resolvers-150). See [Parameters in Map and Patch](api-reference.md#parameters-in-map-and-patch-160). |
+| A `string` property from an enum, `Guid` or number (and the reverse) | `cfg.ConvertSimpleTypes()` (1.6.0) converts them; see [Simple conversions](api-reference.md#simple-conversions-160). Text into `TimeSpan`: `"5"` is five days in AutoMapper and throws in DeltaMapper. An enum value with no matching name throws instead of keeping its number, and `[EnumMember]` names are not used. Without the option there is no conversion: `Map` leaves the property unset, and `AssertConfigurationIsValid()` reports it. For a constructor parameter of the same name, as on a positional record, `Map` throws for a non-null value, and `ValidationRules.Strict` reports the pair. Use `MapFrom(s => s.Color.ToString())` or a [type converter](#type-converters). |
+| A null source collection member gives an empty list (17.0.0) | It stays null, or with `SkipNullSourceMembers()` (1.6.0) the destination keeps its list. Use `MapFrom(s => s.Tags ?? new List<int>())` for an empty list. |
 | A list of the same type is copied (17.0.0) | The destination gets the source's instance, for arrays, dictionaries and other collections too, even when the element type has a map. For a copy of the list (not of its elements), use `MapFrom(s => s.Names == null ? null : s.Names.ToList())`. |
 
 Run `config.AssertConfigurationIsValid(ValidationRules.Strict)` after you migrate. It reports members the default check lets through, such as an `int?` read into an `int` (a null gives 0) and a constructor parameter whose same-named source has no conversion to its type. See [Strict validation](api-reference.md#assertconfigurationisvalidvalidationrules-140).
@@ -274,9 +276,9 @@ Review the diff after running these scripts — edge cases (inline `Profile` sub
 | Map by the runtime type of a source that has no map of its own | `Map<TDestination>(object)` and `Map(object, Type, Type)` use the map of the nearest mapped base class (1.5.0); see [Inheritance maps](#inheritance-maps) |
 | `ProjectTo` parameters | `ProjectionParameter.Of<T>(name)` in `MapFrom`, values passed as a dictionary (1.4.0); no anonymous-object form |
 | `ProjectTo` explicit expansion | Not implemented |
-| `ForAllMembers`, `ForPath`, `ForCtorParam` | Not provided; see [What you meet first](#what-you-meet-first) |
+| `ForAllMembers`, `ForPath`, `ForCtorParam` | Not provided; `SkipNullSourceMembers()` covers the null test (1.6.0); see [What you meet first](#what-you-meet-first) |
 | `ForAllMaps` / `ForAllPropertyMaps` | Not provided |
-| `context.Items` | Not provided in `Map`; see [What you meet first](#what-you-meet-first) |
+| `context.Items` | `MapWithParameters` and `Patch` take a dictionary, read with `ProjectionParameter.Of<T>(name)` (1.6.0); see [What you meet first](#what-you-meet-first) |
 | Open generics mapping | Not supported |
 
 Other DeltaMapper features:

@@ -9,6 +9,37 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `MapperConfigurationBuilder.SkipNullSourceMembers()` and `IMappingExpression.SkipNullSourceMembers(bool skip = true)` leave a destination member as it is when its source value reads null, so `Patch` with a partial DTO no longer erases data. The test is on the value as read, so `int?` into `int` keeps the destination's value. A map takes its own setting, else the nearest base map's, else the global one, and `ProjectTo` ignores the setting. See [Skipping null source members](docs/api-reference.md#skipping-null-source-members-160) for every rule.
+- `IMemberOptions.AllowNull()` lets one member still take a null, as in `o.AllowNull(); o.Condition(s => s.NameWasSent);`. `IMappingExpression.SkipNullSourceMembers` and `AllowNull` are default interface members.
+- `[SkipNullSourceMembers(typeof(Source), typeof(Destination), AllowNull = ...)]` gives a `[GenerateMap]` pair the same behaviour; the global call does not reach generated maps. Source generator diagnostic DM010 (an error, on by default) reports the attribute on a destination that only an object initializer fills, where an existing object cannot keep its values.
+- `IMapper.MapWithParameters` (three overloads) and `IMapper.Patch(source, destination, parameters)` take an `IReadOnlyDictionary<string, object?>` of per-call values that `MapFrom` and `Condition` lambdas read with `ProjectionParameter.Of<T>("name")`, in nested, list and inherited maps too. A missing or mistyped value throws `DeltaMapperException` naming the parameter, and `Map` throws `NotSupportedException` for a map that reads one. The new members are default interface members: a class of your own that implements or wraps `IMapper` must forward them. See [Parameters in Map and Patch](docs/api-reference.md#parameters-in-map-and-patch-160).
+- `MapperConfigurationBuilder.ConvertSimpleTypes()` makes `Map` convert between enums, numbers, text, dates, `Guid`s and `TimeSpan`s, which 1.5.0 left unset or refused. A value that does not fit throws `DeltaMapperException`, and a registered `CreateTypeConverter` converter ranks above it. Runtime maps only; the pairs it leaves out and the rules are in [Simple conversions](docs/api-reference.md#simple-conversions-160).
+- The parts of an unflattened object convert too under `ConvertSimpleTypes()`. A member whose parts all need converting is now built; a part that now converts can make an `IncludeMembers` member ambiguous, which stops the build and names both sources; and `ProjectTo` refuses a part it cannot convert, or that a registered converter serves, naming it (`Address.Zip`).
+- In a runtime map, a member of type `HashSet<T>`, `ISet<T>` or `IReadOnlySet<T>` builds from a generic collection or an array in `Map`, `Patch` and `ProjectTo`, and so does a root `Map<HashSet<T>>(items)` when a map covers the items. 1.5.0 threw "No mapping registered" for such a pair. Equal items collapse under the default comparer, and a member that is already assignable stays shared. A registered map for the pair is used instead of the items. Other set types and subclasses are not built. See [Sets](docs/api-reference.md#sets-160) for the rules.
+
+### Changed
+
+- A list item or dictionary value that a registered type converter covers maps through it, where 1.5.0 threw "No mapping registered".
+- `Patch` looks up the destination's property layout once per call when it reads both sides as the same type, and `Map` and `Patch` onto an existing destination find a generated map with one registry lookup instead of two; results, exceptions and allocations are unchanged.
+- DM003 also reports an `AllowNull` name that is not a member of the destination.
+- Several `AddDeltaMapper` calls on one service collection merge into one configuration: maps, converters, middleware and switches of every call apply to all maps, and the last registration of a pair wins. In 1.5.0 the container resolved the last call's configuration only. `Strict` now also reports a pair that two different profiles register in different calls. See [Several calls](docs/api-reference.md#several-calls-160).
+- `Strict` reports a `[Flags]` enum pair that `Map` converts by name and `ProjectTo` by number, when a name of the source enum is missing from the destination enum or has another number there. A strict check that passed can now fail; give both enums the same names and numbers, or use `MapFrom`.
+- The `ProjectTo` error for a parameter of the wrong type reads "... needs the parameter 'rate' (Int32), but the value is a String." where 1.5.0 wrote "...: the parameter 'rate' is a Int32, but the value is a String."
+- `ValidationRules.IncompatibleMemberTypes`, and so `Strict`, reports a source property that matches a part of an unflattened object and does not fill it, such as a text `AddressZip` for a numeric `Address.Zip`. `Map` leaves such a part unset, as before. A strict check that passed can now fail; set the member with `MapFrom`. `ConvertSimpleTypes()` makes `Map` fill a part it covers.
+- `AddProfile<T>()`, `AddProfilesFromAssembly`, `AddProfilesFromAssemblyContaining<T>()` and so `AddDeltaMapper` throw the exception a profile's constructor throws, with its own stack trace, where 1.5.0 wrapped it in a `TargetInvocationException`. Code that catches `TargetInvocationException` around the setup no longer catches it. `AddProfile(profile)` is unchanged.
+
+### Fixed
+
+- `ForMember` throws `ArgumentException` when the map is configured if the expression is not a direct member of the destination. A nested member such as `d => d.Home.City` names the member to use `MapFrom` on; 1.5.0 ignored the rule or wrote the destination's own `City`. A static member, a captured variable, a member reached through a method call or an indexer, and a member of the result of a user-defined conversion throw `Expression must be a member access expression`. An application with such a rule starts on 1.5.0 and fails at startup on 1.6.0 until the rule is corrected. (#138)
+- The `DeltaMapperException` that `Map`, `Patch`, `ProjectTo` or `GetProjection` throws when the requested pair has no map names generic and nullable types in full, in the message and in its `CreateMap` hint: `Page<Order>`, `Outer<Int32>.Inner<String>` and `Pt?`, where 1.5.0 wrote ``Page`1``, ``Inner`1`` and ``Nullable`1``. Built-in types keep their .NET names, such as `Int32`. The errors for a map that `ProjectTo` refuses name types the same way.
+- `ProjectTo` fills a list or an array from an `ImmutableArray<T>`, where 1.5.0 threw `ArgumentException`.
+- `ProjectTo` gives a flattened `NullSubstitute` member the value `Map` gives, where 1.5.0 gave the substitute on every row. EF Core's InMemory provider cannot read a complex type, so there a member read through one throws `KeyNotFoundException`.
+- `Map` and `Patch` run the registered map of a struct member, where 1.5.0 left a property unset and threw for a constructor parameter. A `MapFrom` that returns such a struct runs the map too, in `Map`, `Patch` and `ProjectTo`, where 1.5.0 threw. A nullable struct member (`Money?`) is unchanged.
+- In `ProjectTo`, a null struct on a flattened path gives null to a nullable member and the declared default to a record parameter, as `Map` does, where 1.5.0 gave 0. A non-nullable member still gets 0.
+- The error for a null dictionary value names a generic struct in full (`MoneyDto<Int32>`), where 1.5.0 wrote ``MoneyDto`1``.
+
 ## [1.5.0] — 2026-12-15
 
 ### Added

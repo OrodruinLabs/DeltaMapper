@@ -127,7 +127,7 @@ var values = new Dictionary<string, object?> { ["now"] = DateTime.UtcNow };
 var dtos = await dbContext.Orders.ProjectTo<Order, OrderDto>(config, values).ToListAsync();
 ```
 
-The rules, and `TypeMapInfo.ProjectionParameters`, are in the [API reference](api-reference.md#projection-parameters-140).
+The same `MapFrom` also works in `MapWithParameters` and `Patch` (1.6.0). The rules, and `TypeMapInfo.ProjectionParameters`, are in the [API reference](api-reference.md#projection-parameters-140).
 
 ### Destination shapes
 
@@ -178,14 +178,15 @@ var dtos = await dbContext.Vehicles
 | Convention name matching | Yes |
 | `ForMember` / `MapFrom` | Yes |
 | `Ignore` | Yes (the member keeps its default) |
-| `NullSubstitute` (null-coalesce) | Yes |
+| `NullSubstitute` (null-coalesce) | Yes. A flattened member gets the value `Map` gives (1.6.0) |
 | Values fixed per query (`ProjectionParameter.Of<T>`) | Yes (1.4.0), supplied as a dictionary |
 | Flattening (`Order.Customer.Name` → `CustomerName`) | Yes |
-| Unflattening (`CustomerName` → `Customer.Name`) | Yes (1.3.0) |
+| Unflattening (`CustomerName` → `Customer.Name`) | Yes (1.3.0). With `ConvertSimpleTypes`, a part that a query cannot convert is refused by name |
 | `IncludeMembers` | Yes (1.3.0) |
 | Nested objects | Yes. A class DTO is null-checked: a null navigation gives a null DTO |
 | Collections: `List<T>`, `IList<T>`, `ICollection<T>`, `IEnumerable<T>`, `IReadOnlyList<T>`, `IReadOnlyCollection<T>` | Yes (`.Select(...).ToList()`) |
 | Arrays | Yes (`.Select(...).ToArray()`, 1.3.0) |
+| Sets: `HashSet<T>`, `ISet<T>`, `IReadOnlySet<T>` | Yes (1.6.0): the items load as a list, then a `HashSet<T>` collects them. Tested on SQLite with EF Core 8, 9, 10 and 11 |
 | `Nullable<T>` into `T` | Yes (`?? default(T)`, a null check in SQL) |
 | Numeric widening (`int` into `long`) | Yes |
 | Numeric and enum pairs `Map` does not convert (`long` into `int`, enum into `int`, `int` into enum, `decimal` into `double`, flattened `int` into `long`) | Yes, as a cast, as in 1.2.0 |
@@ -203,7 +204,7 @@ A destination member that has a matched source the projection cannot express mak
 - A nested member whose types have no registered map and no cast between them: register the map.
 - A member covered by `CreateTypeConverter` whose pair has no conversion a query can run (see below): the converter is a compiled delegate, not an expression. Use `MapFrom` with an expression, or map in memory.
 - A name-matched member with no conversion between the types that is neither a numeric pair, an enum pair, a struct with a registered map nor a cast, for example `string` into an enum, or `bool` into `decimal`.
-- A dictionary member that needs conversion, or a collection type that cannot hold a `List<T>` or an array.
+- A dictionary member that needs conversion, or a collection type that cannot hold a `List<T>`, an array or a set.
 
 A recursive navigation, a member that would repeat a map already being built on the same path (a `Node` with `Children` of `Node`, or `Order.Customer.Orders`), is left out of the projection and is null, as in 1.2.0.
 
@@ -217,7 +218,7 @@ A pair with no registered map is cast, as in 1.2.0, when the framework defines a
 
 ### Enums that differ
 
-An enum-to-enum member maps by name. A row whose source value has a name the destination enum lacks gives null when the destination is nullable, and otherwise the undefined value described below. The other rows map by name. A `[Flags]` pair whose members differ uses the numeric conversion, because combined flags have no single name to match in SQL.
+An enum-to-enum member maps by name. A row whose source value has a name the destination enum lacks gives null when the destination is nullable, and otherwise the undefined value described below. The other rows map by name. A `[Flags]` pair whose members differ uses the numeric conversion, because combined flags have no single name to match in SQL. `Strict` reports such a pair when a source name is missing from the destination or has another number there (1.6.0).
 
 ### Type converters
 
@@ -227,10 +228,11 @@ An enum-to-enum member maps by name. A row whose source value has a name the des
 
 These cases cannot behave like `Map` inside a query.
 
-- **Null intermediates.** A flattened path, or a nested class into a struct member, is plain member access, with no null guards.
+- **Null intermediates.** A flattened path without a `NullSubstitute`, or a nested class into a struct member, is plain member access, with no null guards.
   - `Map` leaves a non-nullable value-type destination as it was (`default` on a new object) and gives null to the rest.
   - `ProjectTo` on a relational provider gives null for nullable destinations, and fails loudly when a null reaches a non-nullable value type.
   - `ProjectTo` over in-memory LINQ throws `NullReferenceException`.
+  - A null struct on a flattened path gives null for a nullable destination, and a record parameter's default value, as `Map` does (1.6.0).
   - A nullable property read directly from the source, or from an included member, is not an intermediate.
     `Map` and `ProjectTo` give `default` when it is null and the destination is a non-nullable value type
     (a null check in SQL), such as `int?` into `long`.
@@ -260,3 +262,4 @@ foreach (var map in config.GetTypeMaps().Where(m => m.IsProjectable))
 
 - `ProjectTo` does not go through the middleware pipeline. It generates a query projection, not an in-process mapping call. `AddEFCoreSupport()` is not needed when you only use `ProjectTo`.
 - The projection for a pair is built on first use and cached on the `MapperConfiguration`. A build that throws is not cached.
+- EF Core's InMemory provider cannot read a complex type (`ComplexProperty`): a query that reads a member of one throws `KeyNotFoundException`, with or without DeltaMapper. Test such a model on SQLite, which also runs in memory.

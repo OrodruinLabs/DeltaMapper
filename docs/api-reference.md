@@ -13,6 +13,7 @@ MapperConfiguration config = MapperConfiguration.Create(cfg =>
     cfg.Use<MyLoggingMiddleware>();         // add pipeline middleware
     cfg.FillExistingDestinationsInPlace();  // opt in (1.4.0): see below
     cfg.UseGeneratedMaps();                 // 1.5.0: build with no profile, maps from [GenerateMap] pairs
+    cfg.SkipNullSourceMembers();            // 1.6.0: a null source value leaves the destination member as it is
 });
 
 IMapper mapper = config.CreateMapper();
@@ -56,20 +57,20 @@ config.AssertConfigurationIsValid(ValidationRules.Strict);
 | Rule | Reports |
 |---|---|
 | `NullableToNonNullable` | A `Nullable<T>` source member read by name into a non-nullable value member |
-| `IncompatibleMemberTypes` | A by-name source of a property, or of a constructor parameter with no default, that has no conversion to its type |
+| `IncompatibleMemberTypes` | A by-name source of a property, or of a constructor parameter with no default, that has no conversion to its type. Also a source property that matches a part of an unflattened object (`AddressZip` for `Address.Zip`) and does not fill it |
 | `IgnoredConstructorParameter` | A constructor parameter with no declared default that is ignored, so it receives `default` |
-| `DuplicateMaps` | A source and destination pair registered more than once; only the last counts. An explicit reverse map beside `ReverseMap()` is not reported |
+| `DuplicateMaps` | A source and destination pair registered more than once; only the last counts. An explicit reverse map beside `ReverseMap()` is not reported. A profile type that several `AddDeltaMapper` calls add is not reported; two different profiles with one pair are, also across calls |
 | `EnumMembersMissing` | A source enum member with no destination member of its name, so `Map` throws for that value |
 | `MissingNestedMaps` | A nested member, collection element or dictionary entry that maps through a pair with no map |
 | `DuplicateMemberConfiguration` | A map with more than one `ForMember` call for a member; only the first is used |
-| `ProjectionDiffersFromMap` | A member that `ProjectTo` casts, nests or refuses and `Map` converts another way or not at all |
+| `ProjectionDiffersFromMap` | A member that `ProjectTo` casts, nests or refuses and `Map` converts another way or not at all. A `[Flags]` enum pair that `Map` converts by name and `ProjectTo` by number, when a source name is missing from the destination or has another number there (1.6.0) |
 | `NonPublicAccessors` | A name match that reads a getter or writes a setter that is not public |
 | `NullSubstituteType` | A `NullSubstitute` value of a type the member cannot hold, so `Map` throws for a null |
 | `StructDestinationCallbacks` | `BeforeMap` or `AfterMap` on a struct destination, which the callback receives as a copy |
 | `CaseCollidingMembers` | Member names that differ only by case, so a name match has more than one candidate |
 | `DerivedMapNotIncluded` (1.5.0) | A map whose source and destination both derive from those of another registered map, with no `Include` or `IncludeBase` linking it to a base; see [Inheritance](#inheritance-include-and-includebase) |
 
-`ValidationRules.Default` (0) adds nothing. `ValidationRules.Strict` is the twelve rules of 1.4.0, listed first in the table; `DerivedMapNotIncluded` is outside it, so pass it yourself: `ValidationRules.Strict | ValidationRules.DerivedMapNotIncluded`. `Strict` is an enum member, so the compiler copies its value into your assembly, and its set is fixed at those twelve rules for all of 1.x: a rule added later does not join `Strict`, so `Strict` checks the same rules after an upgrade. A later rule has its own name.
+`ValidationRules.Default` (0) adds nothing. `ValidationRules.Strict` is the twelve rules of 1.4.0, listed first in the table; `DerivedMapNotIncluded` is outside it, so pass it yourself: `ValidationRules.Strict | ValidationRules.DerivedMapNotIncluded`. `Strict` is an enum member, so the compiler copies its value into your assembly, and its set is fixed at those twelve rules for all of 1.x: a rule added later does not join `Strict`, so `Strict` checks the same rules after an upgrade. A rule can find more in a later version; the [CHANGELOG](../CHANGELOG.md) says when one does. A later rule has its own name.
 
 ## `Profile`
 
@@ -98,13 +99,17 @@ public class OrderProfile : Profile
 | `ForMember(dst => dst.Prop, o => o.NullSubstitute(value))` | Use `value` when source is null |
 | `ForMember(dst => dst.Prop, o => o.Condition(src => ...))` | Map the member only when the condition is true (see [Conditional mapping](#conditional-mapping)) |
 | `ForMember(dst => dst.Prop, o => o.MapFrom<TResolver, TMember>())` | Computes the member with a resolver taken from the service provider (1.5.0; see [Member resolvers](#member-resolvers-150)) |
+| `ForMember(dst => dst.Prop, o => o.AllowNull())` | The member still takes a null source value on a map that skips null source members (1.6.0; see [Skipping null source members](#skipping-null-source-members-160)) |
 
 Configure each destination member in one `ForMember` call (`o => { o.Condition(...); o.MapFrom(...); }`). When a member is configured more than once, the first configuration is used and later ones are ignored; on a map that uses [`IncludeMembers`](#includemembers), it is an error when the configuration is built.
+
+`ForMember` takes a direct member of the destination, or a cast of the parameter to a base class or interface. To fill `Home.City`, use `MapFrom` on `Home`, or unflatten `HomeCity`. To ignore or condition a nested member, put the rule on the map that builds `Home`. A nested member throws `ArgumentException` when the map is configured, and so does a static member, a captured variable, a member reached through a method call or an indexer, and a member of the result of a user-defined conversion. A profile creates its maps in its constructor, so through `AddProfile<T>()` that exception is the `InnerException` of a `TargetInvocationException`.
 
 | Fluent method | Effect |
 |---|---|
 | `BeforeMap((src, dst) => ...)` | Hook runs before property assignment |
 | `AfterMap((src, dst) => ...)` | Hook runs after property assignment |
+| `SkipNullSourceMembers(bool skip = true)` | A null source value leaves its destination member as it is; `false` opts this map out of the global setting (1.6.0; see [Skipping null source members](#skipping-null-source-members-160)) |
 | `ReverseMap()` | Registers convention-matched reverse map (`TDst -> TSrc`); an explicit `CreateMap<TDst, TSrc>()` wins over it |
 | `ConstructUsing(src => ...)` | Builds the destination with your factory (see [ConstructUsing](#constructusing)) |
 | `Include<TDerivedSrc, TDerivedDst>()` | Links a derived map to this one (see [Inheritance](#inheritance-include-and-includebase)) |
@@ -328,6 +333,12 @@ IQueryable ProjectTo(IQueryable source, Type destinationType);
 Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>();
 LambdaExpression GetProjection(Type sourceType, Type destinationType);
 
+// 1.6.0: Map and Patch with per-call values (see Parameters in Map and Patch)
+TDestination MapWithParameters<TSource, TDestination>(TSource source, IReadOnlyDictionary<string, object?> parameters);
+TDestination MapWithParameters<TDestination>(object source, IReadOnlyDictionary<string, object?> parameters);
+TDestination MapWithParameters<TSource, TDestination>(TSource source, TDestination destination, IReadOnlyDictionary<string, object?> parameters);
+MappingDiff<TDestination> Patch<TSource, TDestination>(TSource source, TDestination destination, IReadOnlyDictionary<string, object?> parameters);
+
 // 1.4.0: the same five calls with projection parameters (see Projection parameters)
 IQueryable<TDestination> ProjectTo<TSource, TDestination>(IQueryable<TSource> source, IReadOnlyDictionary<string, object?> parameters);
 IQueryable<TDestination> ProjectTo<TDestination>(IQueryable source, IReadOnlyDictionary<string, object?> parameters);
@@ -336,7 +347,7 @@ Expression<Func<TSource, TDestination>> GetProjection<TSource, TDestination>(IRe
 LambdaExpression GetProjection(Type sourceType, Type destinationType, IReadOnlyDictionary<string, object?> parameters);
 ```
 
-The `ProjectTo` and `GetProjection` members are default interface members, so an `IMapper` implementation written against 1.2.0 still compiles; calling them on it throws `NotSupportedException`. `GetProjection` on the mapper returns the same cached expression as `MapperConfiguration.GetProjection`, so code that holds only an `IMapper` (a service from dependency injection, for example) can reach it.
+The `ProjectTo` and `GetProjection` members are default interface members, so an `IMapper` implementation written against 1.2.0 still compiles; calling them on it throws `NotSupportedException`. The four 1.6.0 members are default interface members too: a class of your own that implements or wraps `IMapper` must forward them, or they throw `NotSupportedException`. `GetProjection` on the mapper returns the same cached expression as `MapperConfiguration.GetProjection`, so code that holds only an `IMapper` (a service from dependency injection, for example) can reach it.
 
 `Map<TDestination>(object source)` resolves the map by the source's runtime type, so a source held as an interface maps by its concrete type. A class with no map of its own to the destination maps with the map of its nearest mapped base class, which also applies to `Map(object, Type, Type)`, the overloads that map onto an existing destination and the elements of a root collection. Only the source side falls back: the destination type must be one a map builds. The fallback uses compiled maps; generated maps do not take part. `Map<TSource, TDestination>` resolves by the declared `TSource`; for an interface `TSource` it uses a `CreateMap` for that interface pair.
 
@@ -378,7 +389,7 @@ public static IQueryable<TDst> ProjectTo<TDst>(this IQueryable source, MapperCon
 var dtos = await mapper.ProjectTo<Order, OrderDto>(dbContext.Orders.Where(o => o.IsActive)).ToListAsync();
 ```
 
-Supported: convention matching, `ForMember`/`MapFrom`, `Ignore`, `NullSubstitute`, flattening, unflattening, `IncludeMembers`, nested objects (null-checked, struct sources included), collections and arrays, `Nullable<T>` into `T`, numeric widening, numeric, enum, `bool` and `char` casts for pairs `Map` does not convert, casts for pairs with no registered map (user-defined `explicit` and `implicit` operators, downcasts, interface to class), enum to a different enum by name, positional records, init-only types and constructor-only classes.
+Supported: convention matching, `ForMember`/`MapFrom`, `Ignore`, `NullSubstitute`, flattening, unflattening, `IncludeMembers`, nested objects (null-checked, struct sources included), collections, arrays and [sets](#sets-160), `Nullable<T>` into `T`, numeric widening, numeric, enum, `bool` and `char` casts for pairs `Map` does not convert, casts for pairs with no registered map (user-defined `explicit` and `implicit` operators, downcasts, interface to class), enum to a different enum by name, positional records, init-only types and constructor-only classes.
 
 Refused when the projection is built (throws `DeltaMapperException` naming the map, the member and the reason): `BeforeMap`, `AfterMap`, `ConstructUsing`, `Condition`, a member mapped by a [resolver](#member-resolvers-150), a collection element type with no registered map, a nested type with no registered map and no cast to the destination type, a member covered by `CreateTypeConverter` whose pair has no other conversion a query can run, a pair with no registered map and no cast (numeric, enum, operator or reference conversion), and a dictionary needing conversion. A failed build is not cached.
 
@@ -394,7 +405,7 @@ See [EF Core Integration](efcore-integration.md#polymorphic-projections-150) for
 
 ### Projection parameters (1.4.0)
 
-A map can read a value that is fixed per query, such as the current time or a tenant id, and take it from the caller of `ProjectTo`. Declare it in a `MapFrom` expression with `ProjectionParameter.Of<T>(name)`, and supply the values in a dictionary:
+A map can read a value that is fixed per query, such as the current time or a tenant id, and take it from the caller of `ProjectTo`. Since 1.6.0 `MapWithParameters` and `Patch` supply the same values (see [Parameters in Map and Patch](#parameters-in-map-and-patch-160)). Declare it in a `MapFrom` expression with `ProjectionParameter.Of<T>(name)`, and supply the values in a dictionary:
 
 ```csharp
 CreateMap<Order, OrderDto>()
@@ -415,9 +426,30 @@ public static class ProjectionParameter
 - The name must be a constant string. A name that is not, or one name used with two types, makes `GetProjection` and `GetTypeMaps` throw `DeltaMapperException`.
 - A parameter declared by a nested or element map is needed by the outer map's projection.
 - A missing parameter, or a value of another type, throws `DeltaMapperException` naming the parameter. A null is valid for a reference or nullable type. A value no map declares is ignored.
-- `Map` cannot evaluate a parameter: it throws `NotSupportedException` naming it.
+- `Map` carries no values, so a map that reads a parameter throws `NotSupportedException` naming it; call `MapWithParameters`, or `Patch` with the values.
 - Each call gets its own expression, so concurrent calls share no values. A map with no parameter returns the cached expression, whatever dictionary is passed.
 - `GetTypeMaps()` lists what each map needs in `TypeMapInfo.ProjectionParameters`. The `DeltaMapper.EFCore` extensions take the dictionary too; see [EF Core Integration](efcore-integration.md#api).
+
+### Parameters in Map and Patch (1.6.0)
+
+`MapWithParameters` and `Patch` take a dictionary of values that `MapFrom` and `Condition` lambdas read with `ProjectionParameter.Of<T>("name")`, in nested, list and inherited maps too. The same `MapFrom` works in `ProjectTo`. `Condition` is not supported in `ProjectTo`, so a parameter read there works only in `MapWithParameters` and `Patch`.
+
+```csharp
+CreateMap<Order, OrderDto>()
+    .ForMember(d => d.Gross, o => o.MapFrom(s => s.Amount * ProjectionParameter.Of<decimal>("rate")))
+    .ForMember(d => d.Note, o => { o.MapFrom(s => "vip"); o.Condition(s => ProjectionParameter.Of<string>("tenant") == "acme"); });
+
+var values = new Dictionary<string, object?> { ["rate"] = 1.5m, ["tenant"] = "acme" };
+var dto = mapper.MapWithParameters<Order, OrderDto>(order, values);
+var diff = mapper.Patch(order, existingDto, values);
+```
+
+- For a list, use `MapWithParameters<List<TDestination>>(list, parameters)`. `MapWithParameters<List<TSource>, List<TDestination>>` throws, as `Map` does.
+- Give `Of<T>` the destination member's own type, or cast in the lambda: `(long)ProjectionParameter.Of<int>("x")`.
+- The name must be a constant, written in the lambda itself; a helper method, `AfterMap` or a type converter cannot read a parameter.
+- A missing or mistyped value throws `DeltaMapperException` naming the parameter and never its value. It is checked when its member is mapped, so an existing destination can already hold earlier members. A map that reads a parameter in a call without any throws `NotSupportedException`.
+- Values no map reads are ignored. A source-generated map reads none, and neither do the children it maps itself; declare the pair, and every generated pair that contains it, with `CreateMap` to use one.
+- A lazy sequence returned by `MapFrom` reads its values when it is enumerated; end it with `ToList()` to fix them at the call.
 
 `ProjectTo` and `Map` differ on purpose in null intermediates, undefined stored enum values, recursive navigations (which a projection leaves null), numeric, enum, `bool` and `char` casts, operator and downcast casts, and members covered by a type converter (which a projection projects without the converter). See [EF Core Integration](efcore-integration.md) for those, for which operators compose after a projection, and for how to check that every map projects.
 
@@ -563,9 +595,28 @@ Emits a null-coalesce in the generated assignment so that `value` is used when t
 public partial class UserMappingProfile { }
 ```
 
+### `[SkipNullSourceMembers]`
+
+```csharp
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+public sealed class SkipNullSourceMembersAttribute : Attribute
+{
+    public SkipNullSourceMembersAttribute(Type sourceType, Type destinationType) { }
+    public string[] AllowNull { get; set; }
+}
+```
+
+Leaves a destination member as it is when its source member is null, for one pair. `AllowNull` names the destination members that still take a null. It is the generated form of `SkipNullSourceMembers()` and `AllowNull()`; see [Skipping null source members](source-generator.md#skipping-null-source-members) for what the generated map does.
+
+```csharp
+[GenerateMap(typeof(UserEdit), typeof(User))]
+[SkipNullSourceMembers(typeof(UserEdit), typeof(User), AllowNull = new[] { nameof(User.Nickname) })]
+public partial class UserMappingProfile { }
+```
+
 ### Combining attributes
 
-All three attributes are `AllowMultiple = true` and scope their effect via the explicit `(sourceType, destinationType)` pair, so a single profile class can customize multiple maps:
+All four attributes are `AllowMultiple = true` and scope their effect via the explicit `(sourceType, destinationType)` pair, so a single profile class can customize multiple maps:
 
 ```csharp
 [GenerateMap(typeof(User), typeof(UserDto))]
@@ -581,9 +632,10 @@ public partial class AppMappingProfile { }
 
 | Code | Severity | Trigger |
 |---|---|---|
-| DM003 | Warning | Attribute references a property name that does not exist on the declared source or destination type |
+| DM003 | Warning | Attribute references a property name, or an `AllowNull` name, that does not exist on the declared source or destination type |
 | DM004 | Warning | `[MapMember]` source and destination property types are incompatible |
 | DM005 | Error | The destination has no constructor the profile class can call without arguments or has several that compete for that call, or has a `required` member the generated code leaves unset and no `[SetsRequiredMembers]`; the pair is not generated. Map it with `CreateMap` |
+| DM010 | Error | `[SkipNullSourceMembers]` on a destination that only an object initializer fills (1.6.0): mapping onto an existing one builds a new one and keeps none of its values. Give it a settable property, or remove the attribute |
 
 DM006 to DM009 (1.4.0) are off by default. See [Source Generator](source-generator.md#analyzer-diagnostics) for what they report and how to turn them on.
 
@@ -608,9 +660,9 @@ When a source is found, its value is converted by the first of these that applie
 3. The same enum with different nullability (null into a non-nullable enum throws)
 4. `Nullable<T>` into `T` (null gives `default(T)`)
 5. Enum to a different enum, by member name
-6. A type converter registered with `CreateTypeConverter` for that exact pair
+6. A type converter registered with `CreateTypeConverter` for that exact pair. With `ConvertSimpleTypes()`, also for the nullable forms of the pair
 7. Dictionary to dictionary
-8. Collection to collection, element by element (`List<T>`, `T[]` and the common collection interfaces)
+8. Collection to collection, element by element (`List<T>`, `T[]`, the common collection interfaces and, from 1.6.0, [sets](#sets-160))
 9. A nested object, through its registered map
 
 A flattened path maps only when its leaf is directly assignable, the same enum with different nullability, or `Nullable<T>` against `T`. A same-named member with none of these conversions is left unmapped (and reported by validation).
@@ -620,6 +672,26 @@ A member with `NullSubstitute` that maps one enum type into another converts a n
 - By number when either member is non-nullable and the underlying types match. A non-nullable source of a different underlying type also keeps its number.
 - By name, as the member without `NullSubstitute` does, when both members are nullable and the substitute has the member's type. A name the destination lacks throws `DeltaMapperException` in `Map` and gives `null` in `ProjectTo`.
 - A null source gives the substitute.
+
+### Sets (1.6.0)
+
+A `HashSet<T>`, `ISet<T>` or `IReadOnlySet<T>` member of a runtime map builds from a generic collection or an array, such as a `List<T>` or another set.
+
+```csharp
+class Order { public List<string> Tags { get; set; } = []; }
+class OrderDto { public HashSet<string> Tags { get; set; } = []; }
+// mapper.Map<Order, OrderDto>(new Order { Tags = ["a", "b", "a"] }).Tags.Count is 2
+```
+
+- Each item maps as a list item does, through its registered map. The set uses the default comparer, so equal items collapse; a class with no `Equals` override keeps every instance.
+- A member that is already assignable stays shared: a `HashSet<int>` into an `ISet<int>` gives the same instance.
+- A map registered for the pair or for a base class of its source, or a generated map for the pair, is used instead of the items. For a member, so is a type converter for the pair.
+- A member declared as an interface, such as `IReadOnlyList<A>`, needs a map from that interface when a class that implements it, such as `List<A>`, has a map to the set.
+- `SortedSet<T>`, `ImmutableHashSet<T>` and set subclasses are not built, and a pair with one of them needs a map as before.
+- When a map turns the items of a member into a non-nullable struct, a null item throws `DeltaMapperException` naming the member.
+- `Patch` compares sets by membership, as [change tracking](change-tracking.md) describes. [`ProjectTo`](#projections-projectto-getprojection) loads the items as a list, then collects them into a `HashSet<T>`.
+- At the root, `Map<HashSet<B>>(items)` needs a map from the item type to `B`. Registered converters and `ConvertSimpleTypes()` apply to members, not to the items of a root collection: use `items.Select(...)` for those.
+- A [source-generated](source-generator.md#collection-members) map does not build a set: it assigns a set of the same type, and skips any other set member and reports DM001.
 
 ### Constructor selection
 
@@ -712,7 +784,7 @@ cfg.AddProfilesFromAssemblyContaining<Startup>(includeReferencedAssemblies: true
 
 ## Type Converters
 
-Register a global type converter once and it applies, across all maps, to every member (property, `init` member or constructor parameter) whose source and destination types are exactly that pair and whose value cannot be assigned as is. Flattened members do not use type converters.
+Register a global type converter once and it applies, across all maps, to every member (property, `init` member or constructor parameter) whose source and destination types are exactly that pair and whose value cannot be assigned as is. Flattened members do not use type converters, unless `ConvertSimpleTypes()` is on.
 
 ```csharp
 MapperConfiguration.Create(cfg =>
@@ -731,6 +803,57 @@ MapperConfigurationBuilder CreateTypeConverter<TSource, TDest>(Func<TSource, TDe
 
 A converter is only invoked when the source and destination property types differ. Same-type properties continue to use the direct convention assignment path. When the source value is null the converter is not called; the destination receives null or default.
 
+## Simple conversions (1.6.0)
+
+Without the option, a same-named member whose types have none of the [conversions above](#conversions) stays unset. `ConvertSimpleTypes()` adds the conversions below for runtime maps.
+
+```csharp
+MapperConfiguration.Create(cfg =>
+{
+    cfg.ConvertSimpleTypes();
+    cfg.AddProfile<OrderProfile>();
+});
+```
+
+A value that does not fit throws `DeltaMapperException` (`The text is not a valid 'Int32'.`), naming the member, with no inner exception and without the value.
+
+| From | To | Rule |
+|---|---|---|
+| enum | `string` | The member name; a `[Flags]` value as `A, B`; a value with no name throws |
+| `string` | enum | The name, matched by exact case first, then ignoring case; comma lists only for `[Flags]`; digits throw |
+| enum | integral, and back | By number, range-checked |
+| integral | another integral | Range-checked |
+| any number | `float`, `double` | The nearest value; overflow throws |
+| `float`, `double` | `decimal` | See below |
+| number, `bool`, `char`, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` | `string` | Invariant culture; dates and times as `"O"`, `TimeSpan` as `"c"`, `Guid` as `"D"` |
+| `string` | the same types | Invariant `TryParse`; `"1,5"` throws; dates in ISO 8601 |
+
+- `float` or `double` into `decimal`: a whole number keeps its exact value; a fraction gives the shortest decimal that reads back as the same number, rounded to 28 decimal places, so a value too close to zero for 28 places becomes 0. NaN, infinity and a magnitude of 2^96 or more throw.
+- Any number into `float` or `double` gives the nearest value. `Map` gives the same result on every supported .NET version.
+- Dates and times are read as ISO 8601. Text without an offset is UTC, and a `DateTime` read from text is always UTC. Hour 24 is not valid.
+- Text into `TimeSpan` needs a colon: `"00:05:00"`, not `"5"`.
+- When two enum names differ only by case and neither matches exactly, the first one .NET lists is used.
+
+The order is: the [conversions](#conversions) above, a registered [type converter](#type-converters), then this table. A converter registered with `CreateTypeConverter` also serves the nullable forms of its pair, and a null it returns gives `default` in a non-nullable member. A list item or a dictionary value goes through a registered map, then a converter, then the table. Dictionary keys are not converted.
+
+- A null source gives null for a nullable or `string` member and `default` for a value type. Null text into a non-nullable enum throws. An empty string is not null, and does not parse.
+- Flattened members and `MapFrom` results convert as an own member does: an enum into another enum goes by name, in `Map` and in `ProjectTo`. `ProjectTo` casts a `[Flags]` pair whose members differ by number, as [EF Core integration](efcore-integration.md#enums-that-differ) describes.
+- A null flattened source assigns nothing to a value-type member.
+- The parts of an unflattened object convert as properties do. `ProjectTo` refuses a part that a registered converter serves, and names it. A part has no `ForMember` of its own: to set one yourself, set the whole member with `MapFrom`. A `Condition` on the member is not applied, so it does not stop the parts from being written.
+- `ProjectTo` converts an enum to text, gives null for a value with no name (`Map` throws), and refuses a `[Flags]` enum. A numeric pair is cast by the query provider, without the range check. `ValidationRules.Strict` reports each simple conversion that `ProjectTo` casts without a check or refuses.
+- The option covers runtime maps. For a `[GenerateMap]` pair, the analyzer reports the member (DM001).
+
+Some pairs need a decision from your app, so they stay unconverted; register the conversion you want:
+
+```csharp
+cfg.CreateTypeConverter<double, int>(d => (int)Math.Round(d));                    // fraction into integral
+cfg.CreateTypeConverter<DateTime, DateTimeOffset>(d => new DateTimeOffset(DateTime.SpecifyKind(d, DateTimeKind.Utc)));
+cfg.CreateTypeConverter<DateTime, DateOnly>(DateOnly.FromDateTime);
+cfg.CreateTypeConverter<bool, int>(b => b ? 1 : 0);
+cfg.CreateTypeConverter<char, int>(c => c);
+cfg.CreateTypeConverter<Money, string>(m => m.ToString());                        // object.ToString() for your type
+```
+
 ## Conditional mapping
 
 Skip a property mapping when a condition is not met. The destination property keeps its default or existing value.
@@ -748,6 +871,55 @@ public class OrderProfile : Profile
 ```
 
 Conditions work alongside `MapFrom` and `NullSubstitute`. The condition is evaluated first, and if false the member option is skipped entirely. `Ignore` and `Condition` cannot be combined on the same member; use `Condition` alone to conditionally skip mapping.
+
+A `Condition` lambda can read a [per-call value](#parameters-in-map-and-patch-160), and `SkipNullSourceMembers` covers the common null test for [every member of a map](#skipping-null-source-members-160).
+
+## Skipping null source members (1.6.0)
+
+By default a null source value is written to the destination. With `SkipNullSourceMembers`, a destination member whose source value reads null is left as it is, so `Patch` with a partial DTO no longer erases data.
+
+```csharp
+MapperConfiguration.Create(cfg =>
+{
+    cfg.SkipNullSourceMembers();                    // every runtime map
+    cfg.AddProfile<UserProfile>();
+});
+
+public class UserProfile : Profile
+{
+    public UserProfile()
+    {
+        CreateMap<UserPatch, User>();               // skips nulls (global)
+        CreateMap<UserEdit, User>()
+            .ForMember(d => d.Name, o => { o.AllowNull(); o.Condition(s => s.NameWasSent); }); // clears Name only when sent
+        CreateMap<Raw, User>().SkipNullSourceMembers(false); // opts this map out
+    }
+}
+```
+
+`CreateMap<S, D>().SkipNullSourceMembers()` turns it on for one map. An inheritance link takes its own setting, else the nearest base map's, else the global one. A convention `ReverseMap` takes only the global setting. The global call does not reach [source-generated maps](source-generator.md#skipping-null-source-members); they use `[SkipNullSourceMembers]`.
+
+| Case | Result |
+|---|---|
+| Order | `Ignore`, then `Condition`, then the read, then `NullSubstitute`, then the null test, then the conversion |
+| Null test | On the value as read, before any conversion: `int?` into `int` keeps the destination's value instead of writing 0, and a null enum is skipped instead of throwing |
+| `NullSubstitute` member with no `MapFrom` | Never skipped; the substitute is written |
+| `AllowNull()` member | Never skipped; the null is written |
+| `MapFrom` or a resolver returns null | Skipped |
+| Null collection, empty collection | Skipped, written: an empty list clears |
+| Flattened path, null at any link | Skipped |
+| Unflattened member | Skipped when every part is null. A partly null one gives a new object that keeps the old values of the null parts; nested members no source feeds are not kept |
+| Nested object, present | Mapped to a new object that replaces the old one whole |
+| New destination | A member keeps its initializer value, a `required` member with an initializer included; a `required` member with none takes the null. A generated map writes the null to every `required` member |
+| Constructor parameter, no destination passed | Unchanged: a parameter needs a value |
+| Constructor-built destination, one passed | The new instance takes the passed object's same-named value, for parameters, `init` and settable members, whenever a member is skipped, also for a false `Condition` |
+| `ProjectTo` | Ignores the setting |
+
+- A child map follows the global setting, or its own.
+- A member that is ignored or that no source feeds is not copied to the new object.
+- If the parameter cannot hold the passed object's value, it gets what it gets without the setting.
+- `ValidationRules.NullableToNonNullable` does not report a property of a map that skips nulls.
+- A member with `MapFrom` and `NullSubstitute` is skipped when the `MapFrom` returns null: the substitute applies to a member with no `MapFrom`.
 
 ## Records and Init-Only Properties
 
@@ -796,6 +968,23 @@ public class UserService(IMapper mapper)
 ```
 
 `AddDeltaMapper` registers `MapperConfiguration` as a singleton. It registers `IMapper` as a singleton too, unless a map uses a [member resolver](#member-resolvers-150) or a [type converter from DI](#type-converters-from-di-150): then `IMapper` is scoped, and each resolver and converter type the maps use is registered as transient when you have not registered it.
+
+### Several calls (1.6.0)
+
+Each module of an application can call `AddDeltaMapper`. The calls merge into one configuration: maps, converters, middleware and switches of every call apply to all maps, and the last registration of a pair wins.
+
+```csharp
+services.AddDeltaMapper(cfg => cfg.AddProfile<UsersProfile>());                         // module A
+services.AddDeltaMapper(cfg => { cfg.AddProfile<BillingProfile>(); cfg.SkipNullSourceMembers(); }); // module B
+// the switch of B applies to the maps of A
+```
+
+- A middleware type an earlier call added is not added again, so two modules can both call `AddMapperTracing()`. Two `Use<T>()` of one type inside one call both run.
+- `IMapper` is scoped when a map of any call uses a resolver or a converter from DI.
+- Your own `IMapper` or `MapperConfiguration` registration stays in the collection; the container resolves whichever was registered last.
+- `AddProfile` always adds. An assembly scan skips a profile type already added, by its own call or an earlier one, so it does not undo an override.
+- `Strict`'s `DuplicateMaps` does not report a profile type that several calls add; it reports two different profiles that register one pair, also across calls, so a host that overrides a map on purpose sees it.
+- Each call compiles the merged configuration. To compile once, add the profiles of all modules in one call.
 
 ## Error Handling
 

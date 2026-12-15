@@ -44,7 +44,7 @@ The IMapper path automatically detects and uses source-gen delegates when availa
 
 The generated factory fills `init`-only destination members when the destination is a value type or a non-abstract class with a constructor the profile class can call without arguments. `MapUserToUserDto(src)` and every `IMapper.Map` overload that builds the destination, with or without middleware, reach the factory for a pair that only generated code serves.
 
-A null source class member gives null for every member, also one that a constructor or an initializer sets and one that an existing destination holds, as `Map` does. A `[NullSubstitute]` member gets its substitute where the generated map converts the member (see [`[NullSubstitute]`](#nullsubstitute)), and a non-nullable struct member that is neither `init`-only nor `required` keeps its value.
+A null source class member gives null for every member, also one that a constructor or an initializer sets and one that an existing destination holds, as `Map` does, unless [`[SkipNullSourceMembers]`](#skipping-null-source-members) covers the pair. A `[NullSubstitute]` member gets its substitute where the generated map converts the member (see [`[NullSubstitute]`](#nullsubstitute)), and a non-nullable struct member that is neither `init`-only nor `required` keeps its value.
 
 Mapping into an existing instance of a destination with `init`-only members and no public property whose setter other than `init` is public, internal or protected internal builds a new one and returns it, as it does for a runtime map: use the returned object. With `FillExistingDestinationsInPlace()`, a runtime map also fills in place a destination that has `init`-only members and such a settable property, as the generated map does. Any other destination is filled in place and the same instance is returned, its `init`-only members left as they were. The mapper reads the declared accessibility of the setter, wherever the profile is declared.
 
@@ -69,6 +69,8 @@ A same-type `IReadOnlyCollection<T>` member is the exception: both paths assign 
 `Map` with a runtime profile assigns the source's collection instance to a destination member whose type it is assignable to, so both objects hold the same collection.
 
 Do not depend on either behaviour when the destination's collection must be independent of the source's: copy it yourself.
+
+A generated map does not build a set. It assigns a `HashSet<T>`, `ISet<T>` or `IReadOnlySet<T>` member from a source member of the same type, so both objects hold the same set. From any other type, such as a `List<T>`, or a `HashSet<T>` into an `ISet<T>`, it skips the member and DM001 reports it, while `Map` with a runtime profile [fills it](api-reference.md#sets-160).
 
 ## Attributes
 
@@ -157,15 +159,33 @@ Because each attribute takes explicit `(Type sourceType, Type destinationType, .
 public partial class AppMappingProfile { }
 ```
 
+## Skipping null source members
+
+`[SkipNullSourceMembers]` leaves a destination member as it is when its source member is null, for one pair. It is the generated form of `SkipNullSourceMembers()` in a runtime map; the rules are in the [API reference](api-reference.md#skipping-null-source-members-160). `AllowNull` names the members that still take a null.
+
+```csharp
+[GenerateMap(typeof(UserEdit), typeof(User))]
+[SkipNullSourceMembers(typeof(UserEdit), typeof(User), AllowNull = new[] { nameof(User.Nickname) })]
+public partial class AppMappingProfile { }
+```
+
+- The global `cfg.SkipNullSourceMembers()` does not reach generated maps; each pair needs the attribute.
+- Onto an existing object the generated map fills it in place and leaves `init`-only members, also when their source is set; a runtime map fills a settable destination in place too, and builds a new object when the destination has `init`-only members or is built through a constructor ([details](api-reference.md#fillexistingdestinationsinplace-140)).
+- `init`-only members keep their initializer value for a null source; the generated map may construct a second instance to read it.
+- A `required` member takes the null in a new object, or its type's default when it cannot hold null; a runtime map keeps the initializer of a `required` member that has one.
+- `[MapMember]` with `[NullSubstitute]` writes the substitute; a runtime `MapFrom` ignores `NullSubstitute`, so a null is skipped.
+- DM010 reports the attribute on a destination that only an object initializer fills, since mapping onto an existing one builds a new one and keeps none of its values.
+
 ## Analyzer Diagnostics
 
 | Code | Severity | Description |
 |---|---|---|
 | DM001 | Warning | Unmapped destination property: no matching readable source property, or a setter generated code cannot call (for example `private set` or `private init`). A nested or collection member counts as matched only when its pair is registered in the same profile class |
 | DM002 | Error | Type argument could not be resolved |
-| DM003 | Warning | Attribute references a property that does not exist on the declared type |
+| DM003 | Warning | Attribute references a property, or an `AllowNull` name, that does not exist on the declared type |
 | DM004 | Warning | `[MapMember]` source and destination property types are incompatible |
 | DM005 | Error | The destination has no constructor the profile class can call without arguments (one with no parameters or only optional or `params` ones) or has several that compete for that call (a positional record, a private or protected parameterless constructor, two constructors with only optional parameters, or an abstract class), or has a `required` member the generated code leaves unset (a field, or a property that is ignored, has no source member, or has a source member whose type does not convert) and no `[SetsRequiredMembers]` on that constructor; the pair is not generated. Map it with `CreateMap`, which builds it through a constructor |
+| DM010 | Error | `[SkipNullSourceMembers]` on a destination that only an object initializer fills (1.6.0); give it a settable property, or remove the attribute |
 
 ### Off by default (1.4.0)
 

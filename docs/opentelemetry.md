@@ -20,6 +20,8 @@ var config = MapperConfiguration.Create(cfg =>
 });
 ```
 
+With several [`AddDeltaMapper` calls](api-reference.md#several-calls-160), each module can call `AddMapperTracing()`: the middleware is added once, so a map call produces one span.
+
 Wire up the `"DeltaMapper"` source in your OpenTelemetry SDK setup:
 
 ```csharp

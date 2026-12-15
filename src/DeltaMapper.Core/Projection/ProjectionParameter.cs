@@ -6,7 +6,7 @@ public static class ProjectionParameter
     /// <summary>Marks a parameter named <paramref name="name"/> inside a MapFrom or Condition expression.</summary>
     /// <typeparam name="T">The parameter's type.</typeparam>
     /// <param name="name">The constant name the caller supplies a value under.</param>
-    /// <returns>Never returns: a projection or MapWithParameters replaces it with the caller's value.</returns>
+    /// <returns>Never returns: a projection, MapWithParameters or Patch replaces it with the caller's value.</returns>
     /// <exception cref="NotSupportedException">Always: a call the mapper did not replace.</exception>
     public static T Of<T>(string name)
         => throw new NotSupportedException(
