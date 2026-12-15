@@ -42,11 +42,9 @@ internal sealed class ProjectionTemplate
         foreach (var slot in _slots)
         {
             if (!values.TryGetValue(slot.Name, out var value))
-                throw new DeltaMapperException($"{Pair} needs the parameter '{slot.Name}' ({TypeDisplay.Name(slot.Type)}); supply it.");
+                throw ProjectionParameterValue.Missing(Pair, slot.Name, slot.Type);
             if (!slot.TryBind(value, out var holder))
-                throw new DeltaMapperException(
-                    $"{Pair}: the parameter '{slot.Name}' is a {TypeDisplay.Name(slot.Type)}, " +
-                    $"but the value is {(value is null ? "null" : "a " + TypeDisplay.Name(value.GetType()))}.");
+                throw ProjectionParameterValue.Mistyped(Pair, slot.Name, slot.Type, value);
             fresh[slot.Placeholder] = holder;
         }
 

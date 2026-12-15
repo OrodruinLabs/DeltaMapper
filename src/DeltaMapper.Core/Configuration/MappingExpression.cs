@@ -38,6 +38,7 @@ internal sealed class MappingExpression<TSrc, TDst> : IMappingExpression<TSrc, T
             HasNullSubstitute = memberOptions.HasNullSubstitute,
             ConditionPredicate = memberOptions.ConditionPredicate,
             AllowsNull = memberOptions.AllowsNull,
+            ReadsParameters = memberOptions.ReadsParameters,
             ReferencedSourcePaths = memberOptions.ReferencedSourcePaths,
             ReadsWholeSource = memberOptions.ReadsWholeSource,
             ConditionSourcePaths = memberOptions.ConditionSourcePaths,

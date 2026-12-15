@@ -36,8 +36,7 @@ internal sealed class ProjectionParameterSlot<T>(string name) : ProjectionParame
 
     public override bool TryBind(object? value, [NotNullWhen(true)] out ConstantExpression? holder)
     {
-        var isNullForNullable = value is null && default(T) is null;
-        if (value is not T && !isNullForNullable)
+        if (!ProjectionParameterValue.Fits<T>(value))
         {
             holder = null;
             return false;

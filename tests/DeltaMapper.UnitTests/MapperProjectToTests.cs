@@ -82,6 +82,18 @@ public class MapperProjectToTests
     }
 
     [Fact]
+    public void MapWithParametersAndPatch_OnImplementationWithoutSupport_ThrowsNotSupported()
+    {
+        IMapper legacy = new LegacyMapper();
+        var parameters = new Dictionary<string, object?>();
+
+        ((Action)(() => legacy.MapWithParameters<Order, OrderRec>(new Order(), parameters))).Should().Throw<NotSupportedException>();
+        ((Action)(() => legacy.MapWithParameters<OrderRec>((object)new Order(), parameters))).Should().Throw<NotSupportedException>();
+        ((Action)(() => legacy.MapWithParameters(new Order(), new OrderRec(0, ""), parameters))).Should().Throw<NotSupportedException>();
+        ((Action)(() => legacy.Patch(new Order(), new OrderRec(0, ""), parameters))).Should().Throw<NotSupportedException>();
+    }
+
+    [Fact]
     public void GetProjection_ThroughIMapper_ReturnsTheCachedProjection()
     {
         var config = MapperConfiguration.Create(cfg => cfg.AddProfile<OrderProfile>());

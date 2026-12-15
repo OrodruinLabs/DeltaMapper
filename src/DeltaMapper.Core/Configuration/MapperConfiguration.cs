@@ -121,17 +121,18 @@ public sealed class MapperConfiguration
 
     /// <summary>Maps onto an existing destination in one lookup; a generated-only pair gets no context.</summary>
     internal object ExecuteOntoExisting(
-        object source, Type srcType, Type dstType, object destination, IServiceProvider? services)
+        object source, Type srcType, Type dstType, object destination,
+        IServiceProvider? services, IReadOnlyDictionary<string, object?>? parameters)
     {
         if (_hasMiddleware)
-            return ExecuteThroughPipeline(source, srcType, dstType, MapperContext.TrackingAll(this, services), destination);
+            return ExecuteThroughPipeline(source, srcType, dstType, MapperContext.TrackingAll(this, services, parameters), destination);
 
         if (_registry.TryGetValue((srcType, dstType), out var compiledMap))
-            return compiledMap.Execute(source, destination, MapperContext.ForExistingDestination(this, compiledMap, services));
+            return compiledMap.Execute(source, destination, MapperContext.ForExistingDestination(this, compiledMap, services, parameters));
 
         return TryExecuteGenerated(source, srcType, dstType, null, destination, out var generated)
             ? generated
-            : ExecuteOntoExisting(source, MappedBaseOrThrow(srcType, dstType), dstType, destination, services);
+            : ExecuteOntoExisting(source, MappedBaseOrThrow(srcType, dstType), dstType, destination, services, parameters);
     }
 
     private object ExecuteCore(object source, Type srcType, Type dstType, MapperContext ctx, object? existingDest)

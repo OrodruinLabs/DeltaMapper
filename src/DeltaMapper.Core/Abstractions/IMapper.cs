@@ -37,6 +37,27 @@ public interface IMapper
     [RequiresDynamicCode(RuntimeMapMessages.Patch)]
     MappingDiff<TDestination> Patch<TSource, TDestination>(TSource source, TDestination destination);
 
+    /// <summary>Maps TSource to a new TDestination; lambdas read <paramref name="parameters"/> by name.</summary>
+    /// <remarks>A lambda reads a value with <see cref="ProjectionParameter.Of{T}"/>; a wrong value throws.</remarks>
+    TDestination MapWithParameters<TSource, TDestination>(TSource source, IReadOnlyDictionary<string, object?> parameters)
+        => throw new NotSupportedException("This IMapper implementation does not support per-call values.");
+
+    /// <summary>Maps the source to a new TDestination, binding <paramref name="parameters"/>.</summary>
+    TDestination MapWithParameters<TDestination>(object source, IReadOnlyDictionary<string, object?> parameters)
+        => throw new NotSupportedException("This IMapper implementation does not support per-call values.");
+
+    /// <summary>Maps TSource onto an existing TDestination, binding <paramref name="parameters"/>.</summary>
+    TDestination MapWithParameters<TSource, TDestination>(
+        TSource source, TDestination destination, IReadOnlyDictionary<string, object?> parameters)
+        => throw new NotSupportedException("This IMapper implementation does not support per-call values.");
+
+    /// <summary>Patches the destination and returns the diff, binding <paramref name="parameters"/>.</summary>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Patch)]
+    [RequiresDynamicCode(RuntimeMapMessages.Patch)]
+    MappingDiff<TDestination> Patch<TSource, TDestination>(
+        TSource source, TDestination destination, IReadOnlyDictionary<string, object?> parameters)
+        => throw new NotSupportedException("This IMapper implementation does not support per-call values.");
+
     /// <summary>Projects the query to <typeparamref name="TDestination"/> with the registered map.</summary>
     /// <remarks>Throws <see cref="DeltaMapperException"/> for a member a projection cannot express.</remarks>
     IQueryable<TDestination> ProjectTo<TSource, TDestination>(IQueryable<TSource> source)

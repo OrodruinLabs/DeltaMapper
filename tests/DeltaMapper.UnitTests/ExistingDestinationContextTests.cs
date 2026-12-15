@@ -116,7 +116,7 @@ public class ExistingDestinationContextTests
     {
         var config = ConfigurationFor(p => p.Add<Item, ItemDto>());
 
-        var context = MapperContext.ForExistingDestination(config, MapOf<Item, ItemDto>(config), services: null);
+        var context = MapperContext.ForExistingDestination(config, MapOf<Item, ItemDto>(config), services: null, parameters: null);
 
         context.Should().BeSameAs(config.ReadOnlyContext);
     }
@@ -127,8 +127,8 @@ public class ExistingDestinationContextTests
         var config = ConfigurationFor(p => p.Add<Ring, RingDto>());
         var map = MapOf<Ring, RingDto>(config);
 
-        var first = MapperContext.ForExistingDestination(config, map, services: null);
-        var second = MapperContext.ForExistingDestination(config, map, services: null);
+        var first = MapperContext.ForExistingDestination(config, map, services: null, parameters: null);
+        var second = MapperContext.ForExistingDestination(config, map, services: null, parameters: null);
 
         first.Should().NotBeSameAs(config.ReadOnlyContext).And.NotBeSameAs(second);
         first.TracksAll.Should().BeTrue();

@@ -5,6 +5,9 @@ namespace DeltaMapper.Configuration;
 
 internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
 {
+    private bool _resolverReadsParameters;
+    private bool _conditionReadsParameters;
+
     public ExplicitResolver? Resolver { get; private set; }
     public Type? ResolverReturnType { get; private set; }
     public bool IsIgnored { get; private set; }
@@ -14,6 +17,9 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
 
     /// <summary>True when the member takes a null source value although its map skips null source members.</summary>
     public bool AllowsNull { get; private set; }
+
+    /// <summary>True when the MapFrom or Condition lambda reads a value the caller supplies with the call.</summary>
+    public bool ReadsParameters => _resolverReadsParameters || _conditionReadsParameters;
 
     /// <summary>Source paths the MapFrom expression reads: its longest member-access chains.</summary>
     public List<string> ReferencedSourcePaths { get; } = [];
@@ -34,17 +40,30 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
     public void MapFrom<TResult>(Expression<Func<TSrc, TResult>> resolver)
     {
         ArgumentNullException.ThrowIfNull(resolver);
-        var compiled = resolver.Compile();
-        Resolver = ExplicitResolver.OfLambda((src, _) => compiled((TSrc)src));
+        var withContext = ParameterReads.CompileAgainstContext(resolver);
+        _resolverReadsParameters = withContext is not null;
+        Resolver = ResolverOf(resolver, withContext);
         ResolverReturnType = typeof(TResult);
         SourceExpression = resolver;
         var collector = CollectReads(resolver);
         ReplaceReads(collector.Paths, collector.ReadsWholeSource);
     }
 
+    /// <summary>The lambda as a resolver: one that reads per-call values receives the call's context.</summary>
+    private static ExplicitResolver ResolverOf<TResult>(
+        Expression<Func<TSrc, TResult>> resolver, Func<TSrc, MapperContext, TResult>? withContext)
+    {
+        if (withContext is not null)
+            return ExplicitResolver.OfLambda((src, ctx) => withContext((TSrc)src, ctx));
+
+        var compiled = resolver.Compile();
+        return ExplicitResolver.OfLambda((src, _) => compiled((TSrc)src));
+    }
+
     /// <inheritdoc />
     public void MapFrom<TResolver, TMember>() where TResolver : class, IMemberResolver<TSrc, TMember>
     {
+        _resolverReadsParameters = false;
         Resolver = new ExplicitResolver(slots =>
         {
             var slot = slots.SlotOf(typeof(TResolver));
@@ -125,6 +144,17 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
     /// <inheritdoc />
     public void AllowNull() => AllowsNull = true;
 
+    /// <summary>The predicate as a delegate: one that reads per-call values receives the call's context.</summary>
+    private static Func<object, MapperContext, bool> PredicateOf(
+        Expression<Func<TSrc, bool>> predicate, Func<TSrc, MapperContext, bool>? withContext)
+    {
+        if (withContext is not null)
+            return (src, ctx) => withContext((TSrc)src, ctx);
+
+        var compiled = predicate.Compile();
+        return (src, _) => compiled((TSrc)src);
+    }
+
     public void Condition(Expression<Func<TSrc, bool>> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
@@ -132,8 +162,9 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
             throw new InvalidOperationException(
                 "Cannot combine Condition() with Ignore() on the same member. " +
                 "Use Condition() alone to conditionally skip mapping.");
-        var compiled = predicate.Compile();
-        ConditionPredicate = (src, _) => compiled((TSrc)src);
+        var withContext = ParameterReads.CompileAgainstContext(predicate);
+        _conditionReadsParameters = withContext is not null;
+        ConditionPredicate = PredicateOf(predicate, withContext);
         var collector = CollectReads(predicate);
         ConditionSourcePaths.AddRange(collector.Paths);
         ConditionReadsWholeSource = collector.ReadsWholeSource;

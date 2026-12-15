@@ -15,39 +15,51 @@ public class MapperContext
     internal MapperContext(MapperConfiguration config) => Config = config;
 
     /// <summary>A context for one root map; a middleware may call <c>next</c> twice, so it records every map.</summary>
-    /// <remarks>The provider is null when the mapper keeps none; only a context with one builds services.</remarks>
-    internal static MapperContext ForSingleRoot(MapperConfiguration config, IServiceProvider? services)
-        => Fresh(config, services, config.HasMiddleware);
+    /// <remarks>The provider is null when no map uses one; the parameters are null when the call has none.</remarks>
+    internal static MapperContext ForSingleRoot(
+        MapperConfiguration config, IServiceProvider? services, IReadOnlyDictionary<string, object?>? parameters)
+        => Fresh(config, services, parameters, config.HasMiddleware);
 
     /// <summary>The context a configuration shares between calls of maps that keep no state in it.</summary>
     internal static MapperContext ReadOnly(MapperConfiguration config) => new(config) { IsReadOnly = true };
 
     /// <summary>The context for one root map: the shared one when <paramref name="map"/> keeps no state.</summary>
-    internal static MapperContext ForCompiledMap(MapperConfiguration config, CompiledMap map, IServiceProvider? services)
-        => SharedUnlessStateful(config, map, services, ForSingleRoot);
+    internal static MapperContext ForCompiledMap(
+        MapperConfiguration config,
+        CompiledMap map,
+        IServiceProvider? services,
+        IReadOnlyDictionary<string, object?>? parameters)
+        => SharedUnlessStateful(config, map, services, parameters, ForSingleRoot);
 
     /// <summary>A context that records every map, for many roots or an existing destination.</summary>
-    internal static MapperContext TrackingAll(MapperConfiguration config, IServiceProvider? services)
-        => Fresh(config, services, tracksAll: true);
+    internal static MapperContext TrackingAll(
+        MapperConfiguration config, IServiceProvider? services, IReadOnlyDictionary<string, object?>? parameters)
+        => Fresh(config, services, parameters, tracksAll: true);
 
     /// <summary>The context for a map onto an existing destination: the shared one for a stateless map.</summary>
     /// <remarks>A stateful map keeps recording every map, as mapping onto an existing destination always has.</remarks>
-    internal static MapperContext ForExistingDestination(MapperConfiguration config, CompiledMap map, IServiceProvider? services)
-        => SharedUnlessStateful(config, map, services, TrackingAll);
+    internal static MapperContext ForExistingDestination(
+        MapperConfiguration config,
+        CompiledMap map,
+        IServiceProvider? services,
+        IReadOnlyDictionary<string, object?>? parameters)
+        => SharedUnlessStateful(config, map, services, parameters, TrackingAll);
 
-    /// <summary>A context of its own: one that holds the provider only when the mapper keeps one.</summary>
-    private static MapperContext Fresh(MapperConfiguration config, IServiceProvider? services, bool tracksAll)
-        => services is null
+    /// <summary>A context of its own: one that holds the provider and the values only when the call has them.</summary>
+    private static MapperContext Fresh(
+        MapperConfiguration config, IServiceProvider? services, IReadOnlyDictionary<string, object?>? parameters, bool tracksAll)
+        => services is null && parameters is null
             ? new MapperContext(config) { TracksAll = tracksAll }
-            : new ResolvingMapperContext(config, services) { TracksAll = tracksAll };
+            : new ResolvingMapperContext(config, services, parameters) { TracksAll = tracksAll };
 
     /// <summary>The shared context for a stateless map, else a fresh one; valid only with no middleware.</summary>
     private static MapperContext SharedUnlessStateful(
         MapperConfiguration config,
         CompiledMap map,
         IServiceProvider? services,
-        Func<MapperConfiguration, IServiceProvider?, MapperContext> fresh)
-        => map.UsesContextState ? fresh(config, services) : config.ReadOnlyContext;
+        IReadOnlyDictionary<string, object?>? parameters,
+        Func<MapperConfiguration, IServiceProvider?, IReadOnlyDictionary<string, object?>?, MapperContext> fresh)
+        => map.UsesContextState ? fresh(config, services, parameters) : config.ReadOnlyContext;
 
     /// <summary>True for the shared context, which never records a map or marks a construction.</summary>
     private bool IsReadOnly { get; init; }
@@ -99,10 +111,20 @@ public class MapperContext
             return resolving.Instance<TService>(slot);
         throw IsReadOnly
             ? SharedContextWritten($"while resolving {typeof(TService).Name}")
-            : new DeltaMapperException(
-                $"{typeof(TService).Name} needs a service provider, and this mapper has none. " +
-                "Create the mapper with MapperConfiguration.CreateMapper(IServiceProvider).");
+            : NoServiceProvider(typeof(TService));
     }
+
+    /// <summary>The call's value for the parameter; a call that carries no values throws.</summary>
+    /// <remarks>A map that reads a parameter never runs on the shared read-only context.</remarks>
+    [return: MaybeNull]
+    internal T Parameter<T>(string name)
+        => this is ResolvingMapperContext resolving
+            ? resolving.ValueOf<T>(name)
+            : throw ProjectionParameter.WithoutValue(name);
+
+    private protected static DeltaMapperException NoServiceProvider(Type serviceType)
+        => new($"{serviceType.Name} needs a service provider, and this mapper has none. " +
+               "Create the mapper with MapperConfiguration.CreateMapper(IServiceProvider).");
 
     /// <summary>Marks a source as being built into a constructor type, so a cycle back to it is reported.</summary>
     internal void BeginConstruction(object source, Type destType)

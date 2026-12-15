@@ -25,7 +25,16 @@ public sealed class Mapper : IMapper
     }
 
     /// <inheritdoc />
-    public TDestination Map<TDestination>(object source)
+    public TDestination Map<TDestination>(object source) => MapObject<TDestination>(source, null);
+
+    /// <inheritdoc />
+    public TDestination MapWithParameters<TDestination>(object source, IReadOnlyDictionary<string, object?> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        return MapObject<TDestination>(source, parameters);
+    }
+
+    private TDestination MapObject<TDestination>(object source, IReadOnlyDictionary<string, object?>? parameters)
     {
         ArgumentNullException.ThrowIfNull(source);
 
@@ -35,22 +44,24 @@ public sealed class Mapper : IMapper
         if (_config.TryGetMap(srcType, dstType, out var map))
         {
             return _config.HasMiddleware
-                ? MapFromSingleRoot<TDestination>(source, srcType)
-                : (TDestination)map.Execute(source, null, MapperContext.ForCompiledMap(_config, map, _services));
+                ? MapFromSingleRoot<TDestination>(source, srcType, parameters)
+                : (TDestination)map.Execute(source, null, MapperContext.ForCompiledMap(_config, map, _services, parameters));
         }
 
         if (GeneratedMapRegistry.HasMapping(srcType, dstType))
-            return MapFromSingleRoot<TDestination>(source, srcType);
+            return MapFromSingleRoot<TDestination>(source, srcType, parameters);
 
         // Then try smart collection detection
-        if (TryMapCollectionRoot<TDestination>(source, out var collectionResult))
+        if (TryMapCollectionRoot<TDestination>(source, parameters, out var collectionResult))
             return collectionResult;
 
-        return MapFromSingleRoot<TDestination>(source, srcType);
+        return MapFromSingleRoot<TDestination>(source, srcType, parameters);
     }
 
-    private TDestination MapFromSingleRoot<TDestination>(object source, Type sourceType)
-        => (TDestination)_config.Execute(source, sourceType, typeof(TDestination), MapperContext.ForSingleRoot(_config, _services));
+    private TDestination MapFromSingleRoot<TDestination>(
+        object source, Type sourceType, IReadOnlyDictionary<string, object?>? parameters)
+        => (TDestination)_config.Execute(
+            source, sourceType, typeof(TDestination), MapperContext.ForSingleRoot(_config, _services, parameters));
 
     /// <inheritdoc />
     public TDestination Map<TSource, TDestination>(TSource source)
@@ -64,9 +75,18 @@ public sealed class Mapper : IMapper
             return route.Factory(source);
 
         if (_config.HasMiddleware)
-            return (TDestination)_config.Execute(source, typeof(TSource), typeof(TDestination), MapperContext.ForSingleRoot(_config, _services));
+            return MapFromSingleRoot<TDestination>(source, typeof(TSource), null);
 
         return _routes.Execute<TSource, TDestination>(source, _services);
+    }
+
+    /// <inheritdoc />
+    public TDestination MapWithParameters<TSource, TDestination>(TSource source, IReadOnlyDictionary<string, object?> parameters)
+    {
+        if (source is null)
+            throw new ArgumentNullException(nameof(source));
+        ArgumentNullException.ThrowIfNull(parameters);
+        return MapFromSingleRoot<TDestination>(source, typeof(TSource), parameters);
     }
 
     /// <inheritdoc />
@@ -74,8 +94,23 @@ public sealed class Mapper : IMapper
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
-        return (TDestination)_config.ExecuteOntoExisting(source, typeof(TSource), typeof(TDestination), destination, _services);
+        return MapOnto<TSource, TDestination>(source, destination, null);
     }
+
+    /// <inheritdoc />
+    public TDestination MapWithParameters<TSource, TDestination>(
+        TSource source, TDestination destination, IReadOnlyDictionary<string, object?> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(parameters);
+        return MapOnto<TSource, TDestination>(source, destination, parameters);
+    }
+
+    private TDestination MapOnto<TSource, TDestination>(
+        object source, object destination, IReadOnlyDictionary<string, object?>? parameters)
+        => (TDestination)_config.ExecuteOntoExisting(
+            source, typeof(TSource), typeof(TDestination), destination, _services, parameters);
 
     /// <inheritdoc />
     public List<TDestination> Map<TSource, TDestination>(IEnumerable<TSource> source)
@@ -83,7 +118,7 @@ public sealed class Mapper : IMapper
         ArgumentNullException.ThrowIfNull(source);
         var sourceList = source as ICollection<TSource> ?? source.ToList();
         var result = new List<TDestination>(sourceList.Count);
-        MapElementsInto(sourceList, _config.SelectMapSource(typeof(TSource), typeof(TDestination)), typeof(TDestination), result);
+        MapElementsInto(sourceList, _config.SelectMapSource(typeof(TSource), typeof(TDestination)), typeof(TDestination), result, null);
         return result;
     }
 
@@ -99,7 +134,7 @@ public sealed class Mapper : IMapper
                 $"Source object of type '{source.GetType().Name}' is not assignable to sourceType '{sourceType.Name}'.",
                 nameof(source));
 
-        return _config.Execute(source, sourceType, destinationType, MapperContext.ForSingleRoot(_config, _services));
+        return _config.Execute(source, sourceType, destinationType, MapperContext.ForSingleRoot(_config, _services, null));
     }
 
     /// <inheritdoc />
@@ -107,7 +142,7 @@ public sealed class Mapper : IMapper
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
-        return _config.ExecuteOntoExisting(source, source.GetType(), destination.GetType(), destination, _services);
+        return _config.ExecuteOntoExisting(source, source.GetType(), destination.GetType(), destination, _services, null);
     }
 
     /// <inheritdoc />
@@ -115,13 +150,29 @@ public sealed class Mapper : IMapper
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
-        return (TDestination)_config.ExecuteOntoExisting(source, source.GetType(), typeof(TDestination), destination, _services);
+        return (TDestination)_config.ExecuteOntoExisting(source, source.GetType(), typeof(TDestination), destination, _services, null);
     }
 
     /// <inheritdoc />
     [RequiresUnreferencedCode(RuntimeMapMessages.Patch)]
     [RequiresDynamicCode(RuntimeMapMessages.Patch)]
     public MappingDiff<TDestination> Patch<TSource, TDestination>(TSource source, TDestination destination)
+        => PatchCore(source, destination, null);
+
+    /// <inheritdoc />
+    [RequiresUnreferencedCode(RuntimeMapMessages.Patch)]
+    [RequiresDynamicCode(RuntimeMapMessages.Patch)]
+    public MappingDiff<TDestination> Patch<TSource, TDestination>(
+        TSource source, TDestination destination, IReadOnlyDictionary<string, object?> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        return PatchCore(source, destination, parameters);
+    }
+
+    [RequiresUnreferencedCode(RuntimeMapMessages.Patch)]
+    [RequiresDynamicCode(RuntimeMapMessages.Patch)]
+    private MappingDiff<TDestination> PatchCore<TSource, TDestination>(
+        TSource source, TDestination destination, IReadOnlyDictionary<string, object?>? parameters)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
@@ -135,7 +186,7 @@ public sealed class Mapper : IMapper
         var before = layout.Read(held);
 
         // Constructor-built types come back as a new instance unless FillExistingDestinationsInPlace applies.
-        var result = Map<TSource, TDestination>(source, destination);
+        var result = MapOnto<TSource, TDestination>(source, destination, parameters);
         ArgumentNullException.ThrowIfNull(result);
 
         var afterType = ReadAs<TDestination>(result, asHeldType);
@@ -151,7 +202,8 @@ public sealed class Mapper : IMapper
 
     /// <summary>Maps a collection root by its declared element pair, with or without runtime maps.</summary>
     /// <remarks>Registered generated types are read with no reflection; reflecting waits for a runtime map.</remarks>
-    private bool TryMapCollectionRoot<TDestination>(object source, out TDestination result)
+    private bool TryMapCollectionRoot<TDestination>(
+        object source, IReadOnlyDictionary<string, object?>? parameters, out TDestination result)
     {
         result = default!;
         if (GeneratedMapRegistry.TryReadCollectionRoot(source, typeof(TDestination), out var sourceElement, out var kit))
@@ -159,16 +211,17 @@ public sealed class Mapper : IMapper
             if (!TryChooseElementMap(sourceElement, kit.ElementType, out var selector))
                 return false;
 
-            result = MapIntoKit<TDestination>(source, selector, kit);
+            result = MapIntoKit<TDestination>(source, selector, kit, parameters);
             return true;
         }
 
-        return _config.HasCompiledMaps && TryMapReflectedCollection(source, out result);
+        return _config.HasCompiledMaps && TryMapReflectedCollection(source, parameters, out result);
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
-    private bool TryMapReflectedCollection<TDestination>(object source, out TDestination result)
+    private bool TryMapReflectedCollection<TDestination>(
+        object source, IReadOnlyDictionary<string, object?>? parameters, out TDestination result)
     {
         result = default!;
         var destinationType = typeof(TDestination);
@@ -178,12 +231,12 @@ public sealed class Mapper : IMapper
 
         if (GeneratedMapRegistry.TryGetDestinationKit(destinationElement, out var kit))
         {
-            result = MapIntoKit<TDestination>(source, selector, kit);
+            result = MapIntoKit<TDestination>(source, selector, kit, parameters);
             return true;
         }
 
         var items = new List<object?>();
-        MapElementsInto(source, selector, destinationElement, items);
+        MapElementsInto(source, selector, destinationElement, items, parameters);
         result = (TDestination)BuildCollection(destinationType, destinationElement, items);
         return true;
     }
@@ -199,17 +252,20 @@ public sealed class Mapper : IMapper
         return true;
     }
 
-    private TDestination MapIntoKit<TDestination>(object source, in MapSourceSelector selector, DestinationKit kit)
+    private TDestination MapIntoKit<TDestination>(
+        object source, in MapSourceSelector selector, DestinationKit kit, IReadOnlyDictionary<string, object?>? parameters)
     {
         var list = kit.NewList(source is System.Collections.ICollection collection ? collection.Count : 0);
-        MapElementsInto(source, selector, kit.ElementType, list);
+        MapElementsInto(source, selector, kit.ElementType, list, parameters);
         return (TDestination)(object)(typeof(TDestination).IsArray ? kit.ToArray(list) : list);
     }
 
     /// <summary>Maps each element with the selected map; a null element needs a Nullable destination element.</summary>
-    private void MapElementsInto(object source, in MapSourceSelector selector, Type destinationElement, System.Collections.IList target)
+    private void MapElementsInto(
+        object source, in MapSourceSelector selector, Type destinationElement, System.Collections.IList target,
+        IReadOnlyDictionary<string, object?>? parameters)
     {
-        var context = MapperContext.TrackingAll(_config, _services);
+        var context = MapperContext.TrackingAll(_config, _services, parameters);
         foreach (var element in (System.Collections.IEnumerable)source)
         {
             target.Add(element is null

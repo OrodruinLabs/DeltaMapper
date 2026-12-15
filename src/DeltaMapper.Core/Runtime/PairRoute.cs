@@ -15,14 +15,14 @@ internal sealed class CompiledMapRoute<TSource, TDestination>(MapperConfiguratio
     : PairRoute<TSource, TDestination>
 {
     public override TDestination Execute(object source, IServiceProvider? services)
-        => (TDestination)map.Execute(source, null, MapperContext.ForCompiledMap(config, map, services));
+        => (TDestination)map.Execute(source, null, MapperContext.ForCompiledMap(config, map, services, parameters: null));
 }
 
 /// <summary>Hands the pair to the configuration: a map found later or a late-registered factory.</summary>
 internal sealed class ConfigurationRoute<TSource, TDestination>(MapperConfiguration config) : PairRoute<TSource, TDestination>
 {
     public override TDestination Execute(object source, IServiceProvider? services)
-        => (TDestination)config.Execute(source, typeof(TSource), typeof(TDestination), MapperContext.ForSingleRoot(config, services));
+        => (TDestination)config.Execute(source, typeof(TSource), typeof(TDestination), MapperContext.ForSingleRoot(config, services, parameters: null));
 }
 
 /// <summary>Runs the pair's generated factory, which reads no service.</summary>

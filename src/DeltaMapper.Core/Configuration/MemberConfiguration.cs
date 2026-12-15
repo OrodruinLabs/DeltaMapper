@@ -17,6 +17,9 @@ internal sealed class MemberConfiguration
     /// <summary>True when the member takes a null source value although its map skips null source members.</summary>
     public bool AllowsNull { get; set; }
 
+    /// <summary>True when the MapFrom or Condition lambda reads a value the caller supplies with the call.</summary>
+    public bool ReadsParameters { get; set; }
+
     /// <summary>Source paths the MapFrom expression reads: its longest member-access chains.</summary>
     public List<string> ReferencedSourcePaths { get; set; } = [];
 
