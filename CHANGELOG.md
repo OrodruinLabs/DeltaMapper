@@ -9,6 +9,8 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.6.0] — 2026-12-15
+
 ### Added
 
 - `MapperConfigurationBuilder.SkipNullSourceMembers()` and `IMappingExpression.SkipNullSourceMembers(bool skip = true)` leave a destination member as it is when its source value reads null, so `Patch` with a partial DTO no longer erases data. The test is on the value as read, so `int?` into `int` keeps the destination's value. A map takes its own setting, else the nearest base map's, else the global one, and `ProjectTo` ignores the setting. See [Skipping null source members](docs/api-reference.md#skipping-null-source-members-160) for every rule.
@@ -629,7 +631,8 @@ Initial release.
 - On-demand benchmark workflow via `workflow_dispatch`
 - BenchmarkDotNet suite comparing against Mapperly, AutoMapper, and hand-written code
 
-[Unreleased]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.4...v1.4.0
 [1.3.4]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.3...v1.3.4

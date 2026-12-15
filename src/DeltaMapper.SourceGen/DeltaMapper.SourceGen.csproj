@@ -7,7 +7,7 @@
 
     <!-- NuGet package identity -->
     <PackageId>DeltaMapper.SourceGen</PackageId>
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
     <Authors>Jose Mejia</Authors>
     <Description>Roslyn source generator for DeltaMapper. Attach [GenerateMap] to a partial profile class and get compile-time mapping delegates with zero reflection at runtime. Customize maps with [IgnoreMember], [MapMember], [NullSubstitute] and [SkipNullSourceMembers] attributes. Includes DM001/DM002/DM003/DM004/DM005/DM010 analyzer diagnostics and DM006/DM007/DM008/DM009, which are off until enabled in .editorconfig. MIT licensed.</Description>
     <PackageTags>mapper;source-generator;roslyn;analyzer;dto;diff;patch;net8;net9;net10;csharp</PackageTags>
@@ -18,7 +18,7 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
-    <PackageReleaseNotes>v1.5.0: released with DeltaMapper 1.5.0; the generator is the same as in 1.4.0. DeltaMapper 1.5.0 adds UseGeneratedMaps() for apps that map only with [GenerateMap] pairs. See CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.6.0: [SkipNullSourceMembers] keeps a destination member's value when its source value is null; diagnostic DM010 reports the attribute on a destination that only an object initializer fills. See CHANGELOG.md.</PackageReleaseNotes>
     <!-- RS2008: release-tracking manifests are intentionally omitted for this prerelease source generator package -->
     <NoWarn>$(NoWarn);RS2008</NoWarn>
   </PropertyGroup>

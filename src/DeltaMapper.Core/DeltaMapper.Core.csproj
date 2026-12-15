@@ -9,7 +9,7 @@
 
     <!-- NuGet package identity -->
     <PackageId>DeltaMapper</PackageId>
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
     <Authors>Jose Mejia</Authors>
     <Description>Diff-aware .NET object mapper. Expression-compiled delegates, FrozenDictionary-backed lookup, fluent profile API, MappingDiff&lt;T&gt; / Patch support, source-generator integration, and DI extensions. MIT licensed.</Description>
     <PackageTags>mapper;object-mapper;dto;diff;patch;source-generator;net8;net9;net10;csharp</PackageTags>
@@ -20,7 +20,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
-    <PackageReleaseNotes>v1.5.0: inheritance maps with Include and IncludeBase for Map, Patch and ProjectTo; Map uses the nearest mapped base class of a source with no map of its own; member resolvers and type converters from DI; UseGeneratedMaps() for apps that map only with generated maps. See CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.6.0: SkipNullSourceMembers() keeps destination values when a source value is null; ConvertSimpleTypes() converts enums, numbers, text and dates; MapWithParameters and Patch take per-call values; runtime maps build set members; several AddDeltaMapper calls merge. ForMember now refuses a nested destination member. Read Changed and Fixed in CHANGELOG.md before you upgrade.</PackageReleaseNotes>
   </PropertyGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.0" />
