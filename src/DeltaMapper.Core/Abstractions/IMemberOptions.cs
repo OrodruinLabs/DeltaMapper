@@ -24,4 +24,8 @@ public interface IMemberOptions<TSrc>
 
     /// <summary>Only map this member when the condition is true.</summary>
     void Condition(Expression<Func<TSrc, bool>> predicate);
+
+    /// <summary>Lets this member take a null source value although its map skips null source members.</summary>
+    void AllowNull()
+        => throw new NotSupportedException("This IMemberOptions implementation does not support AllowNull.");
 }

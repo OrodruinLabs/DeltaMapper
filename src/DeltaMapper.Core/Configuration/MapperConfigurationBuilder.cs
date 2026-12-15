@@ -15,6 +15,7 @@ public sealed class MapperConfigurationBuilder
     private readonly Dictionary<(Type, Type), TypeConverterEntry> _typeConverters = new();
     private bool _fillsExistingDestinationsInPlace;
     private bool _usesGeneratedMaps;
+    private bool _skipsNullSourceMembers;
 
     /// <summary>Adds a mapping profile by type (instantiates via parameterless constructor).</summary>
     public MapperConfigurationBuilder AddProfile<TProfile>() where TProfile : Profile, new()
@@ -137,6 +138,14 @@ public sealed class MapperConfigurationBuilder
         return this;
     }
 
+    /// <summary>Leaves a destination member as it is when its source value reads null, in every runtime map.</summary>
+    /// <remarks>A map opts out with <c>SkipNullSourceMembers(false)</c>; generated maps use the attribute.</remarks>
+    public MapperConfigurationBuilder SkipNullSourceMembers()
+    {
+        _skipsNullSourceMembers = true;
+        return this;
+    }
+
     /// <summary>Lets Build succeed with no profile; the maps come from [GenerateMap] pairs.</summary>
     public MapperConfigurationBuilder UseGeneratedMaps()
     {
@@ -182,7 +191,8 @@ public sealed class MapperConfigurationBuilder
             .ToDictionary(
                 pair => pair,
                 pair => MemberPlanResolver.Resolve(
-                    inheritance.EffectiveConfiguration(pair), _typeConverters, latestMaps.Keys, inheritance.DerivedOf(pair)));
+                    inheritance.EffectiveConfiguration(pair), _typeConverters, latestMaps.Keys, inheritance.DerivedOf(pair),
+                    _skipsNullSourceMembers));
         var serviceSlots = ServiceSlots.In(latestPlans.Values);
         var compiled = TypeMapCompiler.CompileAll(latestPlans, _typeConverters, serviceSlots, _middlewares.Count > 0, _fillsExistingDestinationsInPlace);
 

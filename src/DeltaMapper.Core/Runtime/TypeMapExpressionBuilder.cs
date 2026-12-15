@@ -16,7 +16,7 @@ internal sealed class TypeMapExpressionBuilder(
     TypeMapPlan plan,
     InlinableChildren children,
     IdentityAnalysis analysis,
-    Func<MemberPlan, ValueResolver?> resolverFor,
+    Func<MemberPlan, bool, ValueResolver?> resolverFor,
     bool fillsExistingInPlace,
     Func<(Type, Type), LambdaExpression?> newInlinedBodyOf)
 {
@@ -43,6 +43,9 @@ internal sealed class TypeMapExpressionBuilder(
     private delegate Expression PropertyWrite(Expression boxedDestination, MemberExpression member, Expression value);
 
     private Type DestinationType => plan.DestinationType;
+
+    /// <summary>True when a new instance replaces the passed one, so a skipped member takes the passed value.</summary>
+    private bool CopiesFromExisting => plan.AlwaysCreatesNewInstance || (plan.Constructor != null && !_fillsInPlace);
 
     /// <summary>True when the map can recurse without end: it reaches itself, or user code may call back.</summary>
     /// <remarks>User code that calls IMapper.Map enters at a root, so each lap needs a check in its own plan.</remarks>
@@ -133,24 +136,95 @@ internal sealed class TypeMapExpressionBuilder(
                 Expression.Call(_ctx, nameof(MapperContext.EndConstruction), null, _source, destinationType)));
     }
 
-    /// <summary>A plain copy typed as the parameter, else an object: the resolver's value or the fallback.</summary>
+    /// <summary>The argument for a parameter; a passed destination gives a skipped parameter its own value.</summary>
+    /// <remarks>With none passed, or a value the parameter cannot hold, the argument is the 1.5.0 one.</remarks>
     private Expression ArgumentValue(MemberPlan parameter)
     {
         if (parameter.EmptyCollectionType is { } collectionType)
             return Expression.Convert(Expression.New(collectionType), typeof(object));
-        if (parameter.IsPlainCopy && parameter.Conversion == ConversionKind.Direct
-            && ConstructorCallExpression.CanBeTyped(parameter.Type))
-            return DirectValue(parameter);
 
-        Expression fallback = Expression.Constant(parameter.Fallback, typeof(object));
-        if (ResolverOf(parameter) is not { } resolver)
-            return fallback;
+        var withoutPassed = Argument(parameter, skipsNull: false, Expression.Constant(parameter.Fallback, typeof(object)));
+        if (!CanSkip(parameter) || FittedType(parameter) is not { } fittedType || PassedValue(parameter) is not { } passedValue)
+            return withoutPassed;
+
+        var passed = Expression.Variable(typeof(object), "passed");
+        var withPassed = Argument(parameter, parameter.SkipsNull, FittingValues.As(passed, fittedType));
+        var onPassed = Expression.Block(
+            withoutPassed.Type,
+            [passed],
+            Expression.Assign(passed, Expression.Convert(passedValue, typeof(object))),
+            Expression.Condition(FittingValues.Fits(passed, fittedType), withPassed, withoutPassed));
+        return Expression.Condition(ExistingIsPassed(), onPassed, withoutPassed);
+    }
+
+    /// <summary>The type a passed value is fitted to: a by-ref parameter's element; null if untypable.</summary>
+    private static Type? FittedType(MemberPlan parameter)
+    {
+        var type = parameter.Type.IsByRef ? parameter.Type.GetElementType() : parameter.Type;
+        return type != null && ConstructorCallExpression.CanBeTyped(type) ? type : null;
+    }
+
+    /// <summary>True when the argument can be a skip: a null source, a condition, a proxy or no map.</summary>
+    private static bool CanSkip(MemberPlan parameter) => parameter.SkipsNull || !IsTypedDirectCopy(parameter);
+
+    private static bool IsTypedDirectCopy(MemberPlan parameter)
+        => parameter.IsPlainCopy && parameter.Conversion == ConversionKind.Direct
+           && ConstructorCallExpression.CanBeTyped(parameter.Type);
+
+    /// <summary>A typed plain copy, else an object: the resolver's value, or <paramref name="onSkip"/>.</summary>
+    private Expression Argument(MemberPlan parameter, bool skipsNull, Expression onSkip)
+    {
+        if (IsTypedDirectCopy(parameter))
+            return skipsNull ? SkippedNullArgument(parameter, onSkip) : DirectValue(parameter);
+
+        var objectOnSkip = Expression.Convert(onSkip, typeof(object));
+        if (ResolverOf(parameter, skipsNull) is not { } resolver)
+            return objectOnSkip;
 
         var value = Expression.Variable(typeof(object), "value");
         return Expression.Block(
             [value],
-            Expression.Assign(value, Expression.Invoke(Expression.Constant(resolver), _source, _ctx)),
-            Expression.Condition(Expression.ReferenceEqual(value, Expression.Constant(Skip)), fallback, value));
+            Expression.Assign(value, ResolvedValue(parameter, resolver, skipsNull, PassedOrNull)),
+            Expression.Condition(Expression.ReferenceEqual(value, Expression.Constant(Skip)), objectOnSkip, value));
+    }
+
+    private Expression SkippedNullArgument(MemberPlan parameter, Expression onNull)
+        => BranchOnNull(ReadSource(parameter), value => Typed(parameter, value), Expression.Convert(onNull, parameter.Type));
+
+    /// <summary>The resolver's call; a partly null unflattened value gets its null parts from the old object.</summary>
+    /// <remarks>Only a resolver built to skip nulls gives a partly null value, so it never leaves this call.</remarks>
+    private Expression ResolvedValue(
+        MemberPlan member, ValueResolver resolver, bool skipsNull, Func<MemberPlan, Expression> oldNestedValueOf)
+    {
+        var read = Expression.Invoke(Expression.Constant(resolver), _source, _ctx);
+        return skipsNull && member.Kind == MemberMapKind.Unflattened
+            ? Expression.Call(typeof(MemberValueResolvers), nameof(CarryOldParts), null, read, oldNestedValueOf(member), _ctx)
+            : read;
+    }
+
+    /// <summary>The passed destination's value of a parameter, boxed; no destination exists yet.</summary>
+    private Expression PassedOrNull(MemberPlan parameter)
+        => PassedValue(parameter) is { } passed
+            ? Expression.Convert(passed, typeof(object))
+            : Expression.Constant(null, typeof(object));
+
+    /// <summary>The passed destination's value of the member; null when none is kept.</summary>
+    /// <remarks>Needs a new instance in place of the passed one, a null-skipping map and a getter.</remarks>
+    private MemberExpression? PassedValue(MemberPlan member)
+        => CopiesFromExisting && member.KeepsPassedValue
+           && member.Property is { CanRead: true } property && ConstructorCallExpression.CanBeTyped(property.PropertyType)
+            ? Expression.Property(CastDestination(_existing, DestinationType), property)
+            : null;
+
+    /// <summary>The object a partly null unflattened member is built over: the passed one's, else its own.</summary>
+    private Expression OldNestedValue(MemberPlan member)
+    {
+        Expression own = member.Property is { CanRead: true }
+            ? Expression.Convert(DestinationMember(member), typeof(object))
+            : Expression.Constant(null, typeof(object));
+        return PassedValue(member) is { } passed
+            ? Expression.Condition(ExistingIsPassed(), Expression.Convert(passed, typeof(object)), own)
+            : own;
     }
 
     private Expression RegisterDestination()
@@ -210,9 +284,13 @@ internal sealed class TypeMapExpressionBuilder(
     private ValueResolver? ResolverOf(MemberPlan member)
     {
         if (!_resolvers.TryGetValue(member, out var resolver))
-            _resolvers[member] = resolver = resolverFor(member);
+            _resolvers[member] = resolver = resolverFor(member, member.SkipsNull);
         return resolver;
     }
+
+    /// <summary>The member's resolver, built for <paramref name="skipsNull"/> if that differs from its plan.</summary>
+    private ValueResolver? ResolverOf(MemberPlan member, bool skipsNull)
+        => skipsNull == member.SkipsNull ? ResolverOf(member) : resolverFor(member, skipsNull);
 
     // ── One member: inline when it is a plain copy, else through its resolver ──
 
@@ -243,24 +321,57 @@ internal sealed class TypeMapExpressionBuilder(
 
     private Expression ReadSource(MemberPlan member) => Expression.Property(_typedSource, member.Source!.Properties[0]);
 
-    private Expression AssignDirect(MemberPlan member) => WriteMember(member, DirectValue(member));
+    private Expression AssignDirect(MemberPlan member)
+        => member.SkipsNull
+            ? WriteWhenNotNull(member, ReadSource(member), value => WriteMember(member, Typed(member, value)))
+            : WriteMember(member, DirectValue(member));
 
-    private Expression DirectValue(MemberPlan member)
-    {
-        var value = ReadSource(member);
-        return value.Type == member.Type ? value : Expression.Convert(value, member.Type);
-    }
+    private Expression DirectValue(MemberPlan member) => Typed(member, ReadSource(member));
+
+    private static Expression Typed(MemberPlan member, Expression value)
+        => value.Type == member.Type ? value : Expression.Convert(value, member.Type);
 
     private Expression AssignResolved(MemberPlan member, ValueResolver resolver)
     {
         var value = Expression.Variable(typeof(object), "value");
+        var isAssigned = Expression.ReferenceNotEqual(value, Expression.Constant(Skip));
+        var write = WriteMember(member, value);
         return Expression.Block(
             [value],
-            Expression.Assign(value, Expression.Invoke(Expression.Constant(resolver), _source, _ctx)),
-            Expression.IfThen(
-                Expression.ReferenceNotEqual(value, Expression.Constant(Skip)),
-                WriteMember(member, value)));
+            Expression.Assign(value, ResolvedValue(member, resolver, member.SkipsNull, OldNestedValue)),
+            Expression.IfThenElse(isAssigned, write, KeepPassedValue(member)));
     }
+
+    // ── A member that skips a null source value: left as it is, or given the passed destination's value ──
+
+    /// <summary>Reads the source once and runs the write when it is not null; a null keeps the passed value.</summary>
+    private Expression WriteWhenNotNull(MemberPlan member, Expression read, Func<Expression, Expression> write)
+        => BranchOnNull(read, write, KeepPassedValue(member));
+
+    /// <summary>Reads once: <paramref name="whenNotNull"/> of the value, or <paramref name="whenNull"/>.</summary>
+    private static Expression BranchOnNull(Expression read, Func<Expression, Expression> whenNotNull, Expression whenNull)
+    {
+        if (IsNonNullableValueType(read.Type))
+            return whenNotNull(read);
+
+        var value = Expression.Variable(read.Type, "read");
+        var notNull = whenNotNull(value);
+        return Expression.Block(
+            [value],
+            Expression.Assign(value, read),
+            Expression.Condition(IsNull(value), whenNull, notNull, whenNull.Type == notNull.Type ? notNull.Type : typeof(void)));
+    }
+
+    private static Expression IsNull(Expression value)
+        => Nullable.GetUnderlyingType(value.Type) != null
+            ? Expression.Not(Expression.Property(value, nameof(Nullable<int>.HasValue)))
+            : Expression.ReferenceEqual(value, Expression.Constant(null, value.Type));
+
+    /// <summary>When a new instance replaces the passed destination, writes the passed value of the member.</summary>
+    private Expression KeepPassedValue(MemberPlan member)
+        => PassedValue(member) is { } passed
+            ? Expression.IfThen(ExistingIsPassed(), WriteMember(member, passed))
+            : Expression.Empty();
 
     // ── A nested member: null, identity check, then the child's compiled map ──
 
@@ -272,9 +383,9 @@ internal sealed class TypeMapExpressionBuilder(
         var value = Expression.Variable(member.SourceValueType!, "nested");
         var assignMapped = WriteMember(member, MapThroughChild(value, child));
         var isNotNull = Expression.ReferenceNotEqual(value, Expression.Constant(null, value.Type));
-        Expression assignWhenNull = AssignsNullNestedValue(member)
+        Expression assignWhenNull = !member.SkipsNull && AssignsNullNestedValue(member)
             ? WriteMember(member, Expression.Constant(null, member.Type))
-            : Expression.Empty();
+            : KeepPassedValue(member);
         return Expression.Block(
             [value],
             Expression.Assign(value, ReadSource(member)),
@@ -314,10 +425,12 @@ internal sealed class TypeMapExpressionBuilder(
         if (ElementMapperFor(member) is not { } element)
             return null;
 
-        var copy = CollectionLoopExpression.Copy(ReadSource(member), member.Type, element.Map, element.Repeats);
-        return Expression.IfThen(
-            Expression.Not(Expression.Property(_ctx, nameof(MapperContext.IsProxyMapping))),
-            WriteMember(member, copy));
+        Expression Write(Expression source)
+            => WriteMember(member, CollectionLoopExpression.Copy(source, member.Type, element.Map, element.Repeats));
+
+        var write = member.SkipsNull ? WriteWhenNotNull(member, ReadSource(member), Write) : Write(ReadSource(member));
+        return Expression.IfThenElse(
+            Expression.Property(_ctx, nameof(MapperContext.IsProxyMapping)), KeepPassedValue(member), write);
     }
 
     /// <summary>How the loop maps one element, and how it finds a repeat when only this list can repeat it.</summary>

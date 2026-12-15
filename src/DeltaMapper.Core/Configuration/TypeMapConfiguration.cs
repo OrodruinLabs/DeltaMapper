@@ -14,6 +14,9 @@ internal sealed class TypeMapConfiguration
     public Func<object, object>? CustomFactory { get; set; }
     public bool HasReverseMap { get; set; }
 
+    /// <summary>Whether the map skips null source members; null leaves it to a base map, then the builder.</summary>
+    public bool? SkipsNullSourceMembers { get; set; }
+
     /// <summary>The Include and IncludeBase links this map declares, as written.</summary>
     public List<TypeMapLink> DeclaredLinks { get; } = [];
 
@@ -39,6 +42,7 @@ internal sealed class TypeMapConfiguration
             DestinationType = DestinationType,
             MemberValidation = MemberValidation,
             HasReverseMap = HasReverseMap,
+            SkipsNullSourceMembers = SkipsNullSourceMembers ?? baseMap.SkipsNullSourceMembers,
             CustomFactory = CustomFactory,
             BeforeMapAction = Both(baseMap.BeforeMapAction, BeforeMapAction),
             AfterMapAction = Both(baseMap.AfterMapAction, AfterMapAction),

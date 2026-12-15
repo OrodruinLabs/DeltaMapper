@@ -12,7 +12,10 @@ internal sealed class MemberConfiguration
     public bool IsIgnored { get; set; }
     public object? NullSubstituteValue { get; set; }
     public bool HasNullSubstitute { get; set; }
-    public Func<object, bool>? ConditionPredicate { get; set; }
+    public Func<object, MapperContext, bool>? ConditionPredicate { get; set; }
+
+    /// <summary>True when the member takes a null source value although its map skips null source members.</summary>
+    public bool AllowsNull { get; set; }
 
     /// <summary>Source paths the MapFrom expression reads: its longest member-access chains.</summary>
     public List<string> ReferencedSourcePaths { get; set; } = [];

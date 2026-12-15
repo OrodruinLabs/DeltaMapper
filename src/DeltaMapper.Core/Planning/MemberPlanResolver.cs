@@ -15,9 +15,10 @@ internal static class MemberPlanResolver
         TypeMapConfiguration typeMap,
         IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
         IReadOnlyCollection<(Type Source, Type Destination)> registeredPairs,
-        IReadOnlyList<(Type Source, Type Destination)> links)
+        IReadOnlyList<(Type Source, Type Destination)> links,
+        bool skipsNullByDefault)
     {
-        var resolver = new Resolver(typeMap, typeConverters, registeredPairs, links);
+        var resolver = new Resolver(typeMap, typeConverters, registeredPairs, links, skipsNullByDefault);
         return resolver.Resolve();
     }
 
@@ -35,8 +36,10 @@ internal static class MemberPlanResolver
         TypeMapConfiguration typeMap,
         IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
         IReadOnlyCollection<(Type Source, Type Destination)> registeredPairs,
-        IReadOnlyList<(Type Source, Type Destination)> links)
+        IReadOnlyList<(Type Source, Type Destination)> links,
+        bool skipsNullByDefault)
     {
+        private readonly bool _skipsNull = typeMap.SkipsNullSourceMembers ?? skipsNullByDefault;
         private readonly Type _srcType = typeMap.SourceType;
         private readonly Type _dstType = typeMap.DestinationType;
         private readonly bool _hasParameterlessConstructor = HasParameterlessConstructor(typeMap.DestinationType);
@@ -244,6 +247,8 @@ internal static class MemberPlanResolver
                     NestedSource = nestedSource,
                     UnflattenParts = parts ?? [],
                     Configuration = configuration,
+                    KeepsPassedValue = KeepsPassedValue(kind),
+                    SkipsNull = SkipsNullSourceValue(kind, configuration),
                     Fallback = fallback,
                     ParamsCollectionType = parameter == null ? null : ParamsCollectionInstanceType(parameter),
                     Candidates = candidates,
@@ -310,6 +315,14 @@ internal static class MemberPlanResolver
             // 7. Nothing feeds this member
             return Make(MemberMapKind.Unmapped);
         }
+
+        /// <summary>True when the map skips nulls and this kind of member takes the passed value.</summary>
+        private bool KeepsPassedValue(MemberMapKind kind)
+            => _skipsNull && kind is not (MemberMapKind.Ignored or MemberMapKind.Unmapped);
+
+        /// <summary>True when the member keeps its value for a null source and takes no null of its own.</summary>
+        private bool SkipsNullSourceValue(MemberMapKind kind, MemberConfiguration? configuration)
+            => KeepsPassedValue(kind) && kind != MemberMapKind.NullSubstitute && configuration is not { AllowsNull: true };
 
         /// <summary>The first source of a member: own, flattened, included, then included-flattened.</summary>
         private BoundSource? FindSource(string name, Type type)

@@ -105,6 +105,16 @@ internal sealed class MemberPlan
     /// <summary>The first ForMember configured for this member.</summary>
     public MemberConfiguration? Configuration { get; init; }
 
+    /// <summary>True when a skipped member takes the passed object's value; the map must skip nulls.</summary>
+    /// <remarks>An ignored or unmapped member is not copied: a constructor may have computed its value.</remarks>
+    public bool KeepsPassedValue { get; init; }
+
+    /// <summary>True when Map leaves the member as it is when its source value reads null.</summary>
+    public bool SkipsNull { get; init; }
+
+    /// <summary>True for a property that keeps its value for a null; a parameter may still take one.</summary>
+    public bool SkipsNullIntoProperty => SkipsNull && !IsConstructorParameter;
+
     /// <summary>Constructor parameters: the declared default, an empty array for params, else default(T).</summary>
     public object? Fallback { get; init; }
 

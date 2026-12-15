@@ -37,6 +37,7 @@ internal sealed class MappingExpression<TSrc, TDst> : IMappingExpression<TSrc, T
             NullSubstituteValue = memberOptions.NullSubstituteValue,
             HasNullSubstitute = memberOptions.HasNullSubstitute,
             ConditionPredicate = memberOptions.ConditionPredicate,
+            AllowsNull = memberOptions.AllowsNull,
             ReferencedSourcePaths = memberOptions.ReferencedSourcePaths,
             ReadsWholeSource = memberOptions.ReadsWholeSource,
             ConditionSourcePaths = memberOptions.ConditionSourcePaths,
@@ -71,6 +72,13 @@ internal sealed class MappingExpression<TSrc, TDst> : IMappingExpression<TSrc, T
     public IMappingExpression<TSrc, TDst> ReverseMap()
     {
         TypeMapConfig.HasReverseMap = true;
+        return this;
+    }
+
+    /// <inheritdoc />
+    public IMappingExpression<TSrc, TDst> SkipNullSourceMembers(bool skip = true)
+    {
+        TypeMapConfig.SkipsNullSourceMembers = skip;
         return this;
     }
 

@@ -10,7 +10,10 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
     public bool IsIgnored { get; private set; }
     public object? NullSubstituteValue { get; private set; }
     public bool HasNullSubstitute { get; private set; }
-    public Func<object, bool>? ConditionPredicate { get; private set; }
+    public Func<object, MapperContext, bool>? ConditionPredicate { get; private set; }
+
+    /// <summary>True when the member takes a null source value although its map skips null source members.</summary>
+    public bool AllowsNull { get; private set; }
 
     /// <summary>Source paths the MapFrom expression reads: its longest member-access chains.</summary>
     public List<string> ReferencedSourcePaths { get; } = [];
@@ -119,6 +122,9 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
         HasNullSubstitute = true;
     }
 
+    /// <inheritdoc />
+    public void AllowNull() => AllowsNull = true;
+
     public void Condition(Expression<Func<TSrc, bool>> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
@@ -127,7 +133,7 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
                 "Cannot combine Condition() with Ignore() on the same member. " +
                 "Use Condition() alone to conditionally skip mapping.");
         var compiled = predicate.Compile();
-        ConditionPredicate = src => compiled((TSrc)src);
+        ConditionPredicate = (src, _) => compiled((TSrc)src);
         var collector = CollectReads(predicate);
         ConditionSourcePaths.AddRange(collector.Paths);
         ConditionReadsWholeSource = collector.ReadsWholeSource;

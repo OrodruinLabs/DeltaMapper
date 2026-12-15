@@ -19,20 +19,24 @@ internal static class MemberValueResolvers
     /// <summary>Returned by a value resolver when nothing should be assigned.</summary>
     internal static readonly object Skip = new();
 
+    /// <summary>The read of a conversion that is handed its value: the value itself.</summary>
+    private static readonly ValueResolver Unchanged = (value, _) => value;
+
     /// <summary>Builds the value for a member, or null when the member is not assigned at all.</summary>
-    /// <remarks>A null nested value becomes <paramref name="nullResult"/>: null or a parameter fallback.</remarks>
+    /// <remarks>A null nested value becomes <paramref name="nullResult"/>; a skipped null gives Skip.</remarks>
     internal static ValueResolver? BuildValue(
         MemberPlan member,
         IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
         ServiceSlots slots,
-        object? nullResult)
+        object? nullResult,
+        bool skipsNull)
     {
-        var value = BuildUnconditionedValue(member, typeConverters, slots, nullResult);
+        var value = BuildUnconditionedValue(member, typeConverters, slots, nullResult, skipsNull);
         if (value == null) return null;
 
         var predicate = member.ConditionIsEvaluated ? member.Configuration?.ConditionPredicate : null;
         if (predicate == null) return value;
-        return (src, ctx) => predicate(src) ? value(src, ctx) : Skip;
+        return (src, ctx) => predicate(src, ctx) ? value(src, ctx) : Skip;
     }
 
     /// <summary>True when a null nested value is assigned as null; a struct cannot hold null.</summary>
@@ -45,7 +49,8 @@ internal static class MemberValueResolvers
         MemberPlan member,
         IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
         ServiceSlots slots,
-        object? nullResult)
+        object? nullResult,
+        bool skipsNull)
     {
         // An unmapped member gets no value, a parameter its fallback; only a same-named parameter keeps a raw value.
         if (!member.IsMapped)
@@ -57,25 +62,23 @@ internal static class MemberValueResolvers
                 return null;
 
             case MemberMapKind.Explicit:
-                return BuildExplicit(member, slots, nullResult);
+                return BuildExplicit(member, slots, nullResult, skipsNull);
 
             case MemberMapKind.NullSubstitute:
                 return BuildNullSubstitute(member, typeConverters, slots);
 
             case MemberMapKind.Unflattened:
-                return BuildUnflattened(member);
+                return BuildUnflattened(member, skipsNull);
 
             case MemberMapKind.SourceMember when member.Source!.Properties.Count == 1:
-            {
-                var getter = CompileGetter(member.Source.Properties[0]);
-                if (member.Conversion == ConversionKind.Incompatible)
-                    return getter;
-                return ApplyConversion(member, getter, typeConverters, slots, nullResult);
-            }
+                return Converted(member, CompileGetter(member.Source.Properties[0]), typeConverters, slots, nullResult, skipsNull);
 
             case MemberMapKind.IncludedMember when member.Source!.Properties.Count == 2:
             {
                 // An included member's property is read through the included member; a null one gives no value.
+                if (skipsNull)
+                    return Converted(member, BuildReader(member.SourceTypeRoot(), member.Source), typeConverters, slots, nullResult, skipsNull);
+
                 var readIncluded = CompileGetter(member.Source.Properties[0]);
                 var getter = CompileGetter(member.Source.Properties[1]);
                 var convert = ApplyConversion(member, getter, typeConverters, slots, nullResult);
@@ -95,19 +98,27 @@ internal static class MemberValueResolvers
             {
                 // Flattening reads the chain null-safely; null into a non-nullable value type assigns nothing (1.2.0).
                 var read = BuildReader(member.SourceTypeRoot(), member.Source!);
-                var isNonNullableValueType = IsNonNullableValueType(member.Type);
+                var skipsAnyNull = skipsNull || IsNonNullableValueType(member.Type);
                 return (src, ctx) =>
                 {
                     var value = read(src, ctx);
-                    return value == null && isNonNullableValueType ? Skip : value;
+                    return value == null && skipsAnyNull ? Skip : value;
                 };
             }
         }
     }
 
-    private static ValueResolver BuildExplicit(MemberPlan member, ServiceSlots slots, object? nullResult)
+    private static ValueResolver BuildExplicit(MemberPlan member, ServiceSlots slots, object? nullResult, bool skipsNull)
     {
         var resolver = member.Configuration!.CustomResolver!.Build(slots);
+        return skipsNull
+            ? SkippingNull(resolver, ConvertExplicit(member, Unchanged, nullResult))
+            : ConvertExplicit(member, resolver, nullResult);
+    }
+
+    /// <summary>The value of a MapFrom as the member holds it: a collection or nested object is mapped.</summary>
+    private static ValueResolver ConvertExplicit(MemberPlan member, ValueResolver read, object? nullResult)
+    {
         switch (member.Conversion)
         {
             case ConversionKind.Collection:
@@ -115,13 +126,36 @@ internal static class MemberValueResolvers
                 var se = member.SourceElementType!;
                 var de = member.DestinationElementType!;
                 var collectionType = member.Type;
-                return (src, ctx) => CollectionMaterializer.MapCollection(resolver(src, ctx), se, de, collectionType, ctx);
+                return (src, ctx) => CollectionMaterializer.MapCollection(read(src, ctx), se, de, collectionType, ctx);
             }
             case ConversionKind.NestedMap:
-                return MapNested(member, resolver, nullResult);
+                return MapNested(member, read, nullResult);
             default:
-                return resolver;
+                return read;
         }
+    }
+
+    /// <summary>Gives <see cref="Skip"/> for a null read, else converts the value that was read.</summary>
+    private static ValueResolver SkippingNull(ValueResolver read, ValueResolver convert)
+        => (src, ctx) => read(src, ctx) is { } value ? convert(value, ctx) : Skip;
+
+    /// <summary>Applies the conversion to what <paramref name="read"/> returns, after a null skip when asked.</summary>
+    /// <remarks>A skipping collection reads nothing for a proxy, whose navigation a read could load.</remarks>
+    private static ValueResolver Converted(
+        MemberPlan member,
+        ValueResolver read,
+        IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
+        ServiceSlots slots,
+        object? nullResult,
+        bool skipsNull)
+    {
+        if (!skipsNull)
+            return ApplyConversion(member, read, typeConverters, slots, nullResult);
+
+        var skipping = SkippingNull(read, ApplyConversion(member, Unchanged, typeConverters, slots, nullResult));
+        return member.Conversion == ConversionKind.Collection
+            ? (src, ctx) => ctx.IsProxyMapping ? Skip : skipping(src, ctx)
+            : skipping;
     }
 
     /// <summary>The source value, or the substitute for a null; a value of another type converts.</summary>
@@ -137,7 +171,7 @@ internal static class MemberValueResolvers
             return (_, _) => substitute;
 
         var read = BuildReader(member.SourceTypeRoot(), member.Source);
-        var convert = ApplyConversion(member, (value, _) => value, typeConverters, slots, nullResult: null);
+        var convert = ApplyConversion(member, Unchanged, typeConverters, slots, nullResult: null);
         var memberType = Nullable.GetUnderlyingType(member.Type) ?? member.Type;
         return (src, ctx) => read(src, ctx) switch
         {
@@ -166,19 +200,74 @@ internal static class MemberValueResolvers
     private static object WidenTo(object value, Type memberType)
         => System.Convert.ChangeType(value, Nullable.GetUnderlyingType(memberType) ?? memberType);
 
-    private static ValueResolver BuildUnflattened(MemberPlan member)
+    /// <summary>A new nested object from the flat source members; a skipped null leaves its part unset.</summary>
+    /// <remarks>With <paramref name="skipsNull"/>, a null part gives a <see cref="PartlyUnflattened"/>.</remarks>
+    private static ValueResolver BuildUnflattened(MemberPlan member, bool skipsNull)
     {
         var factory = CompileFactory(member.Type);
         var parts = member.UnflattenParts
-            .Select(p => (Getter: CompileGetter(p.Source), Setter: CompileSetter(p.NestedDestination)))
+            .Select(p => new UnflattenedPart(
+                CompileGetter(p.Source),
+                CompileSetter(p.NestedDestination),
+                p.NestedDestination.CanRead ? CompileGetter(p.NestedDestination) : null))
             .ToArray();
+        if (skipsNull)
+            return (src, ctx) => UnflattenWithoutNulls(src, ctx, factory, parts);
+
         return (src, ctx) =>
         {
             var nested = factory();
-            foreach (var (getter, setter) in parts)
-                setter(nested, getter(src, ctx));
+            foreach (var part in parts)
+                part.Setter(nested, part.Source(src, ctx));
             return nested;
         };
+    }
+
+    private static object UnflattenWithoutNulls(object src, MapperContext ctx, Func<object> factory, UnflattenedPart[] parts)
+    {
+        object? nested = null;
+        List<UnflattenedPart>? nullParts = null;
+        foreach (var part in parts)
+        {
+            if (part.Source(src, ctx) is not { } value)
+            {
+                (nullParts ??= []).Add(part);
+                continue;
+            }
+
+            nested ??= factory();
+            part.Setter(nested, value);
+        }
+
+        if (nested == null)
+            return Skip;
+
+        return nullParts == null ? nested : new PartlyUnflattened(nested, nullParts);
+    }
+
+    /// <summary>One nested part: its source getter, its setter, and its getter when the nested type has one.</summary>
+    private sealed record UnflattenedPart(ValueResolver Source, Action<object, object?> Setter, ValueResolver? Reader);
+
+    /// <summary>A new nested object whose null parts are still unset, with the parts to carry over.</summary>
+    private sealed record PartlyUnflattened(object Nested, List<UnflattenedPart> NullParts);
+
+    /// <summary>The nested object, its null parts copied from <paramref name="old"/>.</summary>
+    /// <remarks>Any other value is returned as it is; the old object is read, never written.</remarks>
+    internal static object? CarryOldParts(object? value, object? old, MapperContext ctx)
+    {
+        if (value is not PartlyUnflattened partly)
+            return value;
+
+        if (old != null)
+        {
+            foreach (var part in partly.NullParts)
+            {
+                if (part.Reader != null)
+                    part.Setter(partly.Nested, part.Reader(old, ctx));
+            }
+        }
+
+        return partly.Nested;
     }
 
     /// <summary>Applies the member's conversion to the value <paramref name="read"/> returns.</summary>

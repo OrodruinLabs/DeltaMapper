@@ -11,10 +11,11 @@ namespace DeltaMapper.Configuration.Strict;
 internal static class ValueRules
 {
     /// <summary>A nullable value read by name into a non-nullable value member: a null is lost.</summary>
-    /// <remarks>A NullSubstitute states what a null becomes, so it is not a name match here.</remarks>
+    /// <remarks>A NullSubstitute or a skipped property loses no null, so neither is reported.</remarks>
     internal static void NullableToNonNullable(StrictInput input, List<string> errors)
         => StrictMembers.Report(input, errors, (plan, member) =>
             member.IsFedByNameMatch
+            && !member.SkipsNullIntoProperty
             && member.Conversion is not (ConversionKind.Incompatible or ConversionKind.TypeConverter)
             && member.SourceValueType is { } source && Nullable.GetUnderlyingType(source) != null
             && IsNonNullableValueType(member.Type)

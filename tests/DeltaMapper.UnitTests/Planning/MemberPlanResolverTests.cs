@@ -26,7 +26,7 @@ public class MemberPlanResolverTests
         Dictionary<(Type, Type), TypeConverterEntry>? converters = null,
         (Type, Type)[]? registeredPairs = null)
         => MemberPlanResolver.Resolve(
-            new Inline<TSrc, TDst>(configure).TypeMaps[0], converters ?? NoConverters, registeredPairs ?? [], []);
+            new Inline<TSrc, TDst>(configure).TypeMaps[0], converters ?? NoConverters, registeredPairs ?? [], [], skipsNullByDefault: false);
 
     private static MemberPlan Member(TypeMapPlan plan, string name)
         => plan.Members.Single(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -220,7 +220,7 @@ public class MemberPlanResolverTests
         if (withConverter)
             converters[(source, destination)] = TypeConverterEntry.OfFunc<object?, object?>(value => value);
 
-        var member = MemberPlanResolver.Resolve(profile.TypeMaps[0], converters, [], []).Members.Single();
+        var member = MemberPlanResolver.Resolve(profile.TypeMaps[0], converters, [], [], skipsNullByDefault: false).Members.Single();
 
         member.Kind.Should().Be(MemberMapKind.SourceMember);
         member.Conversion.Should().Be(Enum.Parse<ConversionKind>(expected));

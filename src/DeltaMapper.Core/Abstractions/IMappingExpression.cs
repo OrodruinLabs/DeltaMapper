@@ -38,4 +38,10 @@ public interface IMappingExpression<TSrc, TDst>
     /// <remarks>The base pair needs its own CreateMap; the types must derive from the base pair's.</remarks>
     IMappingExpression<TSrc, TDst> IncludeBase<TBaseSrc, TBaseDst>()
         => throw new NotSupportedException("This IMappingExpression implementation does not support IncludeBase.");
+
+    /// <summary>Leaves a destination member as it is when its source value reads null.</summary>
+    /// <param name="skip">True skips null source values; false opts this map out of the global setting.</param>
+    /// <remarks>A member with AllowNull, or with a NullSubstitute and no MapFrom, is not skipped.</remarks>
+    IMappingExpression<TSrc, TDst> SkipNullSourceMembers(bool skip = true)
+        => throw new NotSupportedException("This IMappingExpression implementation does not support SkipNullSourceMembers.");
 }
