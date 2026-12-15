@@ -9,6 +9,8 @@ DeltaMapper uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-12-15
+
 ### Added
 
 - `Include<TDerivedSrc, TDerivedDst>()` and `IncludeBase<TBaseSrc, TBaseDst>()` link a derived map to a base map. The derived map takes the base map's `ForMember` configuration and its `BeforeMap` and `AfterMap` hooks (base first); its own `ForMember` for a member replaces the whole inherited member, and `ConstructUsing`, `MemberList`, `IncludeMembers` and `ReverseMap` stay with each map. `Map` and `Patch` through a base pair run the linked derived map that fits the instance, and a `ReverseMap` on both pairs links the reverse maps too. `Build` throws `DeltaMapperException`, listing every error, for a link whose pairs do not derive from each other, whose derived source is the base source, that names a pair with no `CreateMap`, that sends one source to two destinations, or that gives a map two bases. `GetTypeMaps()` lists an inherited member as `Explicit`, with the base map's lambda as its `SourceExpression`. `Include`, `IncludeBase` and `MapFrom<TResolver, TMember>()` are default interface members: another `IMappingExpression` or `IMemberOptions` implementation throws `NotSupportedException`. Generated maps stay exact-pair. `IncludeAllDerived` is not provided.
@@ -596,7 +598,8 @@ Initial release.
 - On-demand benchmark workflow via `workflow_dispatch`
 - BenchmarkDotNet suite comparing against Mapperly, AutoMapper, and hand-written code
 
-[Unreleased]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.4...v1.4.0
 [1.3.4]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.3...v1.3.4
 [1.3.3]: https://github.com/OrodruinLabs/DeltaMapper/compare/v1.3.2...v1.3.3

@@ -9,7 +9,7 @@
 
     <!-- NuGet package identity -->
     <PackageId>DeltaMapper.OpenTelemetry</PackageId>
-    <Version>1.4.0</Version>
+    <Version>1.5.0</Version>
     <Authors>Jose Mejia</Authors>
     <Description>OpenTelemetry tracing middleware for DeltaMapper — emits an Activity span for each map run through the mapping pipeline</Description>
     <PackageTags>mapper;opentelemetry;tracing;activity;observability;net8;net9;net10;csharp</PackageTags>
