@@ -1,6 +1,9 @@
+using System.Linq.Expressions;
+using DeltaMapper.Configuration;
 using DeltaMapper.UnitTests.TestModels;
 using FluentAssertions;
 using Xunit;
+using static DeltaMapper.UnitTests.TestMappers;
 
 namespace DeltaMapper.UnitTests;
 
@@ -176,5 +179,203 @@ public class ForMemberTests
                 .ForMember(d => d.FullName, o => o.MapFrom(s => $"{s.FirstName} {s.LastName}"))
                 .ForMember(d => d.Email, o => o.NullSubstitute("no-email"));
         }
+    }
+
+    // ── The destination member must be a direct member ───────────────────────
+
+    private const string NotAMemberMessage = "Expression must be a member access expression*";
+    private const string MapFromMessage = "ForMember names a direct member of the destination; use MapFrom on";
+    private const string MappedValue = "mapped";
+    private const string SourceValue = "from source";
+    private const string InitialValue = "initial";
+
+    private static readonly Raw StaticSource = new();
+
+    public readonly record struct Money(string Label)
+    {
+        public static implicit operator string(Money money) => money.Label;
+    }
+
+    public sealed class Raw
+    {
+        public string Value { get; set; } = MappedValue;
+        public int Number { get; set; } = 7;
+        public Address Home { get; set; } = new() { City = SourceValue };
+        public Money Money { get; set; } = new(SourceValue);
+    }
+
+    public sealed class Place { public string City { get; set; } = ""; }
+
+    public sealed class Address
+    {
+        public string City { get; set; } = "";
+        public Place Place { get; set; } = new();
+        public Address GetSelf() => this;
+    }
+
+    public interface IHasLabel { string Label { get; set; } }
+
+    public interface IHasHome { Address Home { get; set; } }
+
+    public class Named { public string Name { get; set; } = ""; }
+
+    public sealed class Wrapper
+    {
+        public string Name { get; set; } = "";
+
+        public static explicit operator Wrapper(Person person) => new() { Name = person.Name };
+    }
+
+    public sealed class Person : Named, IHasLabel, IHasHome
+    {
+        public string Tag = "";
+        public string Label { get; set; } = "";
+        public int Count { get; set; }
+        public Money Money { get; set; } = new(InitialValue);
+        public Address Home { get; set; } = new();
+        public Address[] Homes { get; set; } = [];
+        public List<Address> HomeList { get; set; } = [];
+        public Address GetHome() => Home;
+        public static string Shared { get; set; } = "";
+    }
+
+    private static Person MapPerson(Action<IMappingExpression<Raw, Person>> configure)
+    {
+        var config = ConfigurationFor(maps => configure(maps.Add<Raw, Person>(MemberList.None)));
+        return config.CreateMapper().Map<Raw, Person>(new Raw());
+    }
+
+    private static void MapNameThroughDoubleCast<TDst>(IMappingExpression<Raw, TDst> map)
+        where TDst : class
+        => map.ForMember(d => ((Named)(object)d).Name, o => o.MapFrom(s => s.Value));
+
+    public static TheoryData<Expression<Func<Person, string>>, Func<Person, string>> DirectMembers => new()
+    {
+        { d => d.Name, p => p.Name },
+        { d => ((Named)d).Name, p => p.Name },
+        { d => ((IHasLabel)d).Label, p => p.Label },
+        { d => ((Named)(object)d).Name, p => p.Name },
+        { d => ((IHasLabel)(object)d).Label, p => p.Label },
+        { d => ((Named)(Named)d).Name, p => p.Name },
+        { d => (d as Named)!.Name, p => p.Name },
+        { d => (d as IHasLabel)!.Label, p => p.Label },
+    };
+
+    public static TheoryData<Expression<Func<Person, object?>>, string> NestedMembers => new()
+    {
+        { d => d.Home.City, "Home" },
+        { d => d.Home.Place.City, "Home" },
+        { d => d.Name.Length, "Name" },
+        { d => ((IHasHome)d).Home.City, "Home" },
+        { d => ((IHasHome)(object)d).Home.City, "Home" },
+        { d => (d as IHasHome)!.Home.City, "Home" },
+        { d => ((Address)(object)d.Home).City, "Home" },
+        { d => (d.Home as Address)!.Place.City, "Home" },
+    };
+
+    public static TheoryData<Expression<Func<Person, object?>>> NoDestinationMember => new()
+    {
+        { d => Person.Shared },
+        { d => StaticSource.Value },
+        { d => d.GetHome().City },
+        { d => d.Home.GetSelf().City },
+        { d => d.Home.GetSelf().Place.City },
+        { d => d.Homes[0].City },
+        { d => d.Homes[0] },
+        { d => d.HomeList[0].City },
+        { d => ((Wrapper)d).Name },
+    };
+
+    [Theory]
+    [MemberData(nameof(DirectMembers))]
+    public void ForMember_DirectMember_IsConfigured(Expression<Func<Person, string>> member, Func<Person, string> read)
+    {
+        var person = MapPerson(m => m.ForMember(member, o => o.MapFrom(s => s.Value)));
+
+        read(person).Should().Be(MappedValue, because: "the rule names {0}", member);
+    }
+
+    [Fact]
+    public void ForMember_DirectMemberOfAGenericDestinationWithNoBaseClass_IsConfigured()
+    {
+        var person = MapPerson(MapNameThroughDoubleCast);
+
+        person.Name.Should().Be(MappedValue);
+    }
+
+    [Fact]
+    public void ForMember_Field_IsStillAccepted()
+    {
+        var act = () => MapPerson(m => m.ForMember(d => d.Tag, o => o.MapFrom(s => s.Value)));
+
+        act.Should().NotThrow(because: "origin/main accepts a field, which the map then leaves alone");
+    }
+
+    [Fact]
+    public void ForMember_MemberBoxedByAConvert_IsConfigured()
+    {
+        MapPerson(m => m.ForMember<object>(d => d.Count, o => o.MapFrom(s => s.Number))).Count.Should().Be(7);
+    }
+
+    [Fact]
+    public void ForMember_IgnoredNestedObject_IsNotMapped()
+    {
+        var person = MapPerson(m => m.ForMember(d => d.Home, o => o.Ignore()));
+
+        person.Home.City.Should().BeEmpty(because: "without the Ignore Home takes the source's Home, whose City is set");
+    }
+
+    [Fact]
+    public void ForMember_MemberConvertedByAnImplicitOperatorAroundTheBody_IsConfigured()
+    {
+        var person = MapPerson(m => m.ForMember<string>(d => d.Money, o => o.Ignore()));
+
+        person.Money.Label.Should().Be(InitialValue, because: "Money would take the source's Money without the Ignore");
+    }
+
+    [Theory]
+    [MemberData(nameof(NestedMembers))]
+    public void ForMember_NestedMember_NamesTheDestinationMemberTheMapFromBelongsOn(
+        Expression<Func<Person, object?>> member, string root)
+    {
+        var act = () => MapPerson(m => m.ForMember(member, o => o.Ignore()));
+
+        act.Should().Throw<ArgumentException>().WithMessage($"{MapFromMessage} '{root}'.*")
+            .Which.ParamName.Should().Be("destinationMember");
+    }
+
+    [Theory]
+    [MemberData(nameof(NoDestinationMember))]
+    public void ForMember_ExpressionWithNoDestinationMember_ThrowsTheMemberAccessError(
+        Expression<Func<Person, object?>> member)
+    {
+        var act = () => MapPerson(m => m.ForMember(member, o => o.Ignore()));
+
+        act.Should().Throw<ArgumentException>().WithMessage(NotAMemberMessage)
+            .Which.ParamName.Should().Be("destinationMember");
+    }
+
+    [Fact]
+    public void ForMember_CapturedVariable_ThrowsTheMemberAccessError()
+    {
+        var captured = new Raw();
+
+        var act = () => MapPerson(m => m.ForMember(d => captured.Value, o => o.Ignore()));
+
+        act.Should().Throw<ArgumentException>().WithMessage(NotAMemberMessage);
+    }
+
+    public class SourceBase { public Place Body { get; set; } = new(); }
+
+    public sealed class SourceWithBase : SourceBase;
+
+    [Fact]
+    public void IncludeMembers_CastOfTheSourceParameter_StaysRefused()
+    {
+        var act = () => ConfigurationFor(
+            maps => maps.Add<SourceWithBase, Person>().IncludeMembers(s => ((SourceBase)s).Body));
+
+        act.Should().Throw<ArgumentException>().WithMessage("*is not one.*")
+            .Which.ParamName.Should().Be("members");
     }
 }

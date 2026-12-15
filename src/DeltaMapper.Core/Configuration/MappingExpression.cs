@@ -24,7 +24,7 @@ internal sealed class MappingExpression<TSrc, TDst> : IMappingExpression<TSrc, T
     {
         ArgumentNullException.ThrowIfNull(destinationMember);
         ArgumentNullException.ThrowIfNull(options);
-        var memberName = GetMemberName(destinationMember);
+        var memberName = GetDirectMemberName(destinationMember);
         var memberOptions = new MemberOptions<TSrc>();
         options(memberOptions);
 
@@ -118,11 +118,7 @@ internal sealed class MappingExpression<TSrc, TDst> : IMappingExpression<TSrc, T
 
     private static System.Reflection.PropertyInfo GetIncludedMember(Expression<Func<TSrc, object?>> expression)
     {
-        var body = expression.Body;
-        if (body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary)
-            body = unary.Operand;
-
-        if (body is not MemberExpression { Member: System.Reflection.PropertyInfo property } access
+        if (AsMemberAccess(expression) is not { Member: System.Reflection.PropertyInfo property } access
             || access.Expression != expression.Parameters[0])
             throw new ArgumentException($"{IncludeMembersRule} '{expression}' is not one.", IncludeMembersParameter);
 
@@ -146,14 +142,55 @@ internal sealed class MappingExpression<TSrc, TDst> : IMappingExpression<TSrc, T
         return !(type.IsValueType && type.Namespace == "System");
     }
 
-    private static string GetMemberName<TMember>(Expression<Func<TDst, TMember>> expression)
+    private const string ForMemberParameter = "destinationMember";
+
+    private static string GetDirectMemberName<TMember>(Expression<Func<TDst, TMember>> expression)
     {
-        var body = expression.Body;
-        // Handle UnaryExpression (Convert) wrapping value-type member access
-        if (body is UnaryExpression unary && unary.NodeType == ExpressionType.Convert)
-            body = unary.Operand;
-        if (body is MemberExpression memberExpression)
-            return memberExpression.Member.Name;
-        throw new ArgumentException("Expression must be a member access expression (e.g., d => d.PropertyName).");
+        var access = AsMemberAccess(expression);
+        var root = access is null ? null : RootMember(access);
+
+        if (root is null || WithoutTypeChanges(root.Expression) != expression.Parameters[0])
+            throw new ArgumentException(
+                "Expression must be a member access expression (e.g., d => d.PropertyName).", ForMemberParameter);
+
+        if (root != access)
+            throw new ArgumentException(
+                $"ForMember names a direct member of the destination; use MapFrom on '{root.Member.Name}'.",
+                ForMemberParameter);
+
+        return root.Member.Name;
+    }
+
+    private static MemberExpression RootMember(MemberExpression access)
+    {
+        var root = access;
+        while (WithoutTypeChanges(root.Expression) is MemberExpression owner)
+            root = owner;
+
+        return root;
+    }
+
+    private static MemberExpression? AsMemberAccess(LambdaExpression expression)
+    {
+        var body = expression.Body is UnaryExpression
+        {
+            NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked
+        } conversion
+            ? conversion.Operand
+            : expression.Body;
+
+        return body as MemberExpression;
+    }
+
+    private static Expression? WithoutTypeChanges(Expression? expression)
+    {
+        while (expression is UnaryExpression
+               {
+                   NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked or ExpressionType.TypeAs,
+                   Method: null
+               } conversion)
+            expression = conversion.Operand;
+
+        return expression;
     }
 }
