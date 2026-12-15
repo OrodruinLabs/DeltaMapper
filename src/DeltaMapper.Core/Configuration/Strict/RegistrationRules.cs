@@ -37,6 +37,56 @@ internal static class RegistrationRules
         }
     }
 
+    /// <summary>A pair strictly derived on both sides that no Include or IncludeBase links to a base.</summary>
+    internal static void DerivedMapNotIncluded(StrictInput input, List<string> errors)
+    {
+        errors.AddRange(UnlinkedDerivedMaps(input.Plans)
+            .GroupBy(unlinked => (unlinked.BaseMap, unlinked.Derived.SourceType))
+            .Select(group => UnlinkedMessage(group.Key.BaseMap, group.Select(unlinked => unlinked.Derived).ToList())));
+    }
+
+    /// <summary>Each unlinked derived map with its nearest base, when that base has no link for its source.</summary>
+    private static IEnumerable<(TypeMapPlan Derived, TypeMapPlan BaseMap)> UnlinkedDerivedMaps(IReadOnlyList<TypeMapPlan> plans)
+    {
+        var linked = plans.SelectMany(plan => plan.Links).ToHashSet();
+        foreach (var plan in plans.Where(plan => !linked.Contains((plan.SourceType, plan.DestinationType))))
+        {
+            if (NearestBase(plan, plans) is { } baseMap && baseMap.Links.All(link => link.Source != plan.SourceType))
+                yield return (plan, baseMap);
+        }
+    }
+
+    /// <summary>The registered map the plan derives from on both sides, closest source first.</summary>
+    /// <remarks>Map cannot dispatch on a shared source or destination, so such a map is no base.</remarks>
+    private static TypeMapPlan? NearestBase(TypeMapPlan plan, IReadOnlyList<TypeMapPlan> plans)
+    {
+        var bases = plans.Where(candidate => candidate.SourceType != plan.SourceType
+                                             && candidate.DestinationType != plan.DestinationType
+                                             && candidate.SourceType.IsAssignableFrom(plan.SourceType)
+                                             && candidate.DestinationType.IsAssignableFrom(plan.DestinationType)).ToList();
+        return bases
+            .OrderBy(candidate => bases.Count(other => candidate.SourceType.IsAssignableFrom(other.SourceType)))
+            .ThenBy(candidate => bases.Count(other => candidate.DestinationType.IsAssignableFrom(other.DestinationType)))
+            .ThenBy(candidate => candidate.SourceType.FullName, StringComparer.Ordinal)
+            .ThenBy(candidate => candidate.DestinationType.FullName, StringComparer.Ordinal)
+            .FirstOrDefault();
+    }
+
+    private static string UnlinkedMessage(TypeMapPlan baseMap, IReadOnlyList<TypeMapPlan> derived)
+    {
+        var baseDescription = $"the map from '{TypeDisplay.Name(baseMap.SourceType)}' to '{TypeDisplay.Name(baseMap.DestinationType)}'";
+        if (derived.Count == 1)
+            return $"{StrictMessage.Map(derived[0])} derives from {baseDescription} but is not linked to it, " +
+                   "so it takes none of that map's configuration and mapping through the base pair does not use it. " +
+                   $"Call Include<{PairArguments(derived[0])}>() on the base map or IncludeBase<{PairArguments(baseMap)}>() on the derived map.";
+        return $"Maps {string.Join(", ", derived.Select(plan => $"'{TypeDisplay.Name(plan.SourceType)}' to '{TypeDisplay.Name(plan.DestinationType)}'"))} derive from {baseDescription} but are not linked to it, " +
+               "so they take none of that map's configuration and mapping through the base pair does not use them. " +
+               "A base map links each source to one destination; call Include or IncludeBase for one of them.";
+    }
+
+    private static string PairArguments(TypeMapPlan plan)
+        => $"{TypeDisplay.Name(plan.SourceType)}, {TypeDisplay.Name(plan.DestinationType)}";
+
     private static string MissingMapMessage(TypeMapPlan plan, MemberPlan member, Type source, Type destination)
     {
         var pair = $"'{TypeDisplay.Name(source)}' to '{TypeDisplay.Name(destination)}'";

@@ -24,6 +24,7 @@ internal static class StrictValidator
         (ValidationRules.NonPublicAccessors, MatchingRules.NonPublicAccessors),
         (ValidationRules.StructDestinationCallbacks, MatchingRules.StructDestinationCallbacks),
         (ValidationRules.CaseCollidingMembers, MatchingRules.CaseCollidingMembers),
+        (ValidationRules.DerivedMapNotIncluded, RegistrationRules.DerivedMapNotIncluded),
     ];
 
     /// <summary>Returns one line per error of the enabled rules; empty when none fails.</summary>
