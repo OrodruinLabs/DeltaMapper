@@ -70,6 +70,8 @@ builder.Services.AddDeltaMapper(cfg =>
 
 `AddDeltaMapper` takes no license key. Remove the `cfg.LicenseKey` line.
 
+`AddDeltaMapper` registers `IMapper` as a singleton. When a map uses a member resolver (the counterpart of `IValueResolver`) or a type converter from DI (the counterpart of an `ITypeConverter` class), it registers `IMapper` as scoped instead, so inject it where a scoped service can be injected; see [Member resolvers](api-reference.md#member-resolvers-150) and [Type converters from DI](api-reference.md#type-converters-from-di-150).
+
 Code that builds the configuration by hand changes the same way. From 15.0 the `MapperConfiguration` constructor takes an `ILoggerFactory` as a second argument (`new MapperConfiguration(cfg => ..., loggerFactory)`). `MapperConfiguration.Create` takes only the configuration action, so drop the logger factory argument.
 
 ---
@@ -120,7 +122,7 @@ A `[GenerateMap]` map needs a constructor that the profile class can call withou
 
 ## Type Converters
 
-AutoMapper converts between two types with `ConvertUsing`, given a lambda or an `ITypeConverter<TSource, TDestination>` class. DeltaMapper registers a lambda with `CreateTypeConverter`:
+AutoMapper converts between two types with `ConvertUsing`, given a lambda or an `ITypeConverter<TSource, TDestination>` class. DeltaMapper registers a lambda with `CreateTypeConverter`, and a converter class with `CreateTypeConverter<TSource, TDest, TConverter>()`:
 
 **AutoMapper:**
 
@@ -138,9 +140,33 @@ cfg.CreateMap<string, DateTime>().ConvertUsing<StringToDateTimeConverter>();
 
 ```csharp
 cfg.CreateTypeConverter<string, DateTime>(s => DateTime.Parse(s));
+// or, for a class built from the service provider (Convert takes only the source)
+cfg.CreateTypeConverter<string, DateTime, StringToDateTimeConverter>();
 ```
 
 The converter is registered globally and applies to every map that has a member pair of exactly those types. A null source value is not passed to it; the destination gets `default`. Type converters run in `Map` only: `ProjectTo` projects such a member as the pair would be without the converter (nested map, collection, numeric or enum cast), and throws `DeltaMapperException` when the pair has no such conversion.
+
+---
+
+## Inheritance maps
+
+`Include` and `IncludeBase` link a derived map to a base map, as in AutoMapper:
+
+```csharp
+CreateMap<Animal, AnimalDto>().Include<Dog, DogDto>();
+CreateMap<Dog, DogDto>();
+```
+
+The differences:
+
+- A base map runs a derived map only for a linked pair. A derived type with no link keeps running the base map. There is no `IncludeAllDerived`.
+- A `ForMember` on the derived map replaces the whole inherited member. AutoMapper merges per option, so a base `Condition` or `NullSubstitute` survives a derived `MapFrom` there and not here.
+- Both maps need their own `CreateMap`. `Build` throws for a pair that is linked to itself, to two bases, or whose source is the base source.
+- `Map<TDestination>(object)` and `Map(object, Type, Type)` map a class with no map of its own with the map of its nearest mapped base class. Only the source side falls back, and only to compiled maps.
+- `ProjectTo` builds the derived DTOs from the links too, so a query returns each row as its derived DTO; see [Polymorphic projections](efcore-integration.md#polymorphic-projections-150).
+- `ValidationRules.DerivedMapNotIncluded` finds a derived map that no link joins to its base.
+
+The rest, with the dispatch rules, is in the [API reference](api-reference.md#inheritance-include-and-includebase).
 
 ---
 
@@ -209,9 +235,9 @@ Review the diff after running these scripts — edge cases (inline `Profile` sub
 
 ---
 
-## Feature status as of v1.4.0
+## Feature status
 
-| AutoMapper feature | DeltaMapper v1.4.0 status |
+| AutoMapper feature | DeltaMapper status |
 |---|---|
 | `AssertConfigurationIsValid()` | `config.AssertConfigurationIsValid()` — runtime validation at startup; `AssertConfigurationIsValid(ValidationRules.Strict)` adds opt-in rules (1.4.0); DM001/DM002 compile-time diagnostics also available via the source generator |
 | `MemberList.Destination` / `Source` / `None` | Same, plus `MemberList.Both` |
@@ -221,12 +247,15 @@ Review the diff after running these scripts — edge cases (inline `Profile` sub
 | Flattening (`Order.Customer.Name` → `CustomerName`) | Supported — automatic by convention |
 | Unflattening (`CustomerName` → `Customer.Name`) | Supported — automatic by convention on any map |
 | Assembly scanning (`cfg.AddMaps(assembly)`) | `cfg.AddProfilesFromAssembly(assembly)` / `cfg.AddProfilesFromAssemblyContaining<T>()` |
-| `ConvertUsing` / `ITypeConverter<Src, Dst>` | `cfg.CreateTypeConverter<Src, Dst>(converter)` inline lambda (`Map` runs it; `ProjectTo` projects the member without it) |
+| `ConvertUsing` with a lambda | `cfg.CreateTypeConverter<Src, Dst>(converter)` inline lambda (`Map` runs it; `ProjectTo` projects the member without it) |
+| `ITypeConverter<TSource, TDestination>` | `ITypeConverter<TSource, TDestination>` with `CreateTypeConverter<TSource, TDest, TConverter>()` (1.5.0): `Convert` takes only the source, and the converter is built from the service provider; see [Type converters from DI](api-reference.md#type-converters-from-di-150) |
 | `ConstructUsing(src => ...)` | `ConstructUsing(src => ...)` — same signature |
 | `IMappingAction<Src, Dst>` | Use `BeforeMap` / `AfterMap` hooks |
 | `IValueConverter<TSrcMember, TDstMember>` | Not implemented — use a `MapFrom` resolver |
-| `IValueResolver<Src, Dst, TMember>` | Not implemented — use a `MapFrom` resolver |
-| `Include<TBaseSrc, TBaseDst>()` / `IncludeBase<...>()` / `IncludeAllDerived()` (inheritance maps) | Not implemented. A map applies to its exact source and destination types; a base-type map is not applied to a derived instance. Register a `CreateMap` for each derived pair and state the shared members in each. An interface-typed member or element with no map of its own is mapped with the map of the instance's class |
+| `IValueResolver<Src, Dst, TMember>` | `IMemberResolver<TSource, TMember>` with `MapFrom<TResolver, TMember>()` (1.5.0): the resolver takes only the source and is built from the service provider; see [Member resolvers](api-reference.md#member-resolvers-150) |
+| `Include<TDerivedSrc, TDerivedDst>()` / `IncludeBase<TBaseSrc, TBaseDst>()` (inheritance maps) | Supported (1.5.0); see [Inheritance maps](#inheritance-maps) |
+| `IncludeAllDerived()` | Not provided. Call `Include` on the base map for each derived pair, or `IncludeBase` on each derived map |
+| Map by the runtime type of a source that has no map of its own | `Map<TDestination>(object)` and `Map(object, Type, Type)` use the map of the nearest mapped base class (1.5.0); see [Inheritance maps](#inheritance-maps) |
 | `ProjectTo` parameters | `ProjectionParameter.Of<T>(name)` in `MapFrom`, values passed as a dictionary (1.4.0); no anonymous-object form |
 | `ProjectTo` explicit expansion | Not implemented |
 | Global `ForAllMaps` / `ForAllPropertyMaps` | Not supported |

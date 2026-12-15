@@ -197,6 +197,8 @@ These members carry `[RequiresUnreferencedCode]`, `[RequiresDynamicCode]` or bot
 
 `Map` and `ProjectTo` carry no annotation. `ProjectTo` projects a `CreateMap` plan, so it needs a runtime profile.
 
+Generated maps stay exact-pair. `Include`, `IncludeBase` and the nearest-base fallback of `Map<TDestination>(object)` run on compiled maps only: a pair takes part when it has a `CreateMap`, and a generated pair does not inherit a base map's configuration.
+
 When the configuration has no runtime map, `Map<TDestination>(object)` with a collection source maps each element with the most specific generated map its instance has, and builds the array or list from the destination types the generated code registered.
 
 ## How It Works

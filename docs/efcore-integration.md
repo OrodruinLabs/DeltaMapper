@@ -145,9 +145,31 @@ Verified with the SQL Server provider on EF Core 8, 9 and 10:
 | Shape | `Where` / `OrderBy` after `ProjectTo` |
 |---|---|
 | Settable class, init-only type with a public parameterless constructor | Yes, on every member |
-| Positional record, constructor-only class | Yes, on every member, when each constructor parameter has a property of the same name and type (positional records always do); otherwise filter or sort before `ProjectTo` |
+| Positional record, constructor-only class | Yes, on every member, when each constructor parameter has a property of the same name and type, declared on the DTO's own type (positional records always do); otherwise filter or sort before `ProjectTo` |
 | Nested DTO members (`d.Customer.Name`) | Yes |
 | Record with constructor parameters plus extra `init` properties | Yes on the `init` members; on constructor-parameter members EF Core throws, so filter or sort those before `ProjectTo` |
+| DTO built by a map with `Include` links, at the root or nested | No: filter or sort the entity before `ProjectTo` |
+
+### Polymorphic projections (1.5.0)
+
+A map with [`Include` or `IncludeBase`](api-reference.md#inheritance-include-and-includebase) links projects each row as the DTO of its most specific linked entity type:
+
+```csharp
+CreateMap<Vehicle, VehicleDto>().Include<Car, CarDto>().Include<Truck, TruckDto>();
+CreateMap<Car, CarDto>();
+CreateMap<Truck, TruckDto>();
+
+var dtos = await dbContext.Vehicles
+    .Where(v => v.IsActive)
+    .ProjectTo<Vehicle, VehicleDto>(config)
+    .ToListAsync();   // CarDto for a Car, TruckDto for a Truck, VehicleDto for any other Vehicle
+```
+
+- The projection is a chain of type tests, most derived first, ending in the base map. It runs on SQLite for table-per-hierarchy and table-per-type mappings, and on SQL Server a table-per-hierarchy mapping translates to a `CASE` on the discriminator.
+- Nested members and collection elements whose map has links dispatch the same way.
+- Adding `Include` even only so that `Map` dispatches makes `ProjectTo` polymorphic too. The DTO members then sit behind a type test, which EF Core cannot bind a later `Where` to: filter or sort the entity before `ProjectTo`, as in the example. A map with no links projects as in the table above.
+- A linked derived map that a projection refuses makes the base projection throw `DeltaMapperException`, and the message names that map.
+- A source type that no link names is projected by the nearest linked map above it.
 
 ### What is supported
 
@@ -169,13 +191,14 @@ Verified with the SQL Server provider on EF Core 8, 9 and 10:
 | Numeric and enum pairs `Map` does not convert (`long` into `int`, enum into `int`, `int` into enum, `decimal` into `double`, flattened `int` into `long`) | Yes, as a cast, as in 1.2.0 |
 | Enum to a different enum type | Yes, by name (`CASE WHEN` in SQL) |
 | Struct source with a registered map, to a struct or class destination | Yes, as a nested object |
-| `BeforeMap` / `AfterMap` / `ConstructUsing` / `Condition` | No — throws `DeltaMapperException` |
+| Linked derived maps (`Include` / `IncludeBase`) | Yes (1.5.0), as a type-test chain; see [Polymorphic projections](#polymorphic-projections-150) |
+| `BeforeMap` / `AfterMap` / `ConstructUsing` / `Condition` / `MapFrom<TResolver, TMember>()` | No — throws `DeltaMapperException` |
 
 ### What a projection refuses, and why
 
 A destination member that has a matched source the projection cannot express makes the projection build throw `DeltaMapperException`, naming the map, the member and the reason. The one member a projection leaves out on purpose is a recursive navigation, described below.
 
-- `BeforeMap`, `AfterMap`, `ConstructUsing` and `Condition` run code a query cannot run.
+- `BeforeMap`, `AfterMap`, `ConstructUsing` and `Condition` run code a query cannot run, and so does a [member resolver](api-reference.md#member-resolvers-150), which the container builds.
 - A collection element whose types have no registered map: register the map.
 - A nested member whose types have no registered map and no cast between them: register the map.
 - A member covered by `CreateTypeConverter` whose pair has no conversion a query can run (see below): the converter is a compiled delegate, not an expression. Use `MapFrom` with an expression, or map in memory.
@@ -198,7 +221,7 @@ An enum-to-enum member maps by name. A row whose source value has a name the des
 
 ### Type converters
 
-`Map` runs a converter registered with `CreateTypeConverter`. A projection cannot, so it projects the member as the pair would be without the converter: as a nested object, a collection, or any cast the types allow (a numeric, enum, `bool` or `char` cast, an operator, a downcast). For such a member `Map` and `ProjectTo` can give different values. Only a pair with none of these conversions is refused, with a message that names the converter.
+`Map` runs a converter registered with `CreateTypeConverter`, a function or a [converter from DI](api-reference.md#type-converters-from-di-150). A projection cannot, so it projects the member as the pair would be without the converter: as a nested object, a collection, or any cast the types allow (a numeric, enum, `bool` or `char` cast, an operator, a downcast). For such a member `Map` and `ProjectTo` can give different values. Only a pair with none of these conversions is refused, with a message that names the converter.
 
 ### Where `ProjectTo` and `Map` differ on purpose
 
@@ -224,7 +247,7 @@ These cases cannot behave like `Map` inside a query.
 
 ### Checking that every map projects
 
-`GetTypeMaps()` lists every map. `IsProjectable` is false when a map uses `BeforeMap`, `AfterMap`, `ConstructUsing` or a `Condition`. Building each projection once catches the rest, for example in a test:
+`GetTypeMaps()` lists every map. `IsProjectable` is false when a map uses `BeforeMap`, `AfterMap`, `ConstructUsing`, a `Condition` or a member resolver. Building each projection once catches the rest, for example in a test:
 
 ```csharp
 foreach (var map in config.GetTypeMaps().Where(m => m.IsProjectable))

@@ -12,6 +12,7 @@ MapperConfiguration config = MapperConfiguration.Create(cfg =>
     cfg.CreateTypeConverter<string, DateTime>(s => DateTime.Parse(s)); // global converter
     cfg.Use<MyLoggingMiddleware>();         // add pipeline middleware
     cfg.FillExistingDestinationsInPlace();  // opt in (1.4.0): see below
+    cfg.UseGeneratedMaps();                 // 1.5.0: build with no profile, maps from [GenerateMap] pairs
 });
 
 IMapper mapper = config.CreateMapper();
@@ -66,8 +67,9 @@ config.AssertConfigurationIsValid(ValidationRules.Strict);
 | `NullSubstituteType` | A `NullSubstitute` value of a type the member cannot hold, so `Map` throws for a null |
 | `StructDestinationCallbacks` | `BeforeMap` or `AfterMap` on a struct destination, which the callback receives as a copy |
 | `CaseCollidingMembers` | Member names that differ only by case, so a name match has more than one candidate |
+| `DerivedMapNotIncluded` (1.5.0) | A map whose source and destination both derive from those of another registered map, with no `Include` or `IncludeBase` linking it to a base; see [Inheritance](#inheritance-include-and-includebase) |
 
-`ValidationRules.Default` (0) adds nothing. `ValidationRules.Strict` is every rule in the table. It is an enum member, so the compiler copies its value into your assembly, and its set is fixed at these twelve rules for all of 1.x: a rule added later does not join `Strict`, so `Strict` checks the same rules after an upgrade. A later rule has its own name.
+`ValidationRules.Default` (0) adds nothing. `ValidationRules.Strict` is the twelve rules of 1.4.0, listed first in the table; `DerivedMapNotIncluded` is outside it, so pass it yourself: `ValidationRules.Strict | ValidationRules.DerivedMapNotIncluded`. `Strict` is an enum member, so the compiler copies its value into your assembly, and its set is fixed at those twelve rules for all of 1.x: a rule added later does not join `Strict`, so `Strict` checks the same rules after an upgrade. A later rule has its own name.
 
 ## `Profile`
 
@@ -95,6 +97,7 @@ public class OrderProfile : Profile
 | `ForMember(dst => dst.Prop, o => o.Ignore())` | Skip this destination member |
 | `ForMember(dst => dst.Prop, o => o.NullSubstitute(value))` | Use `value` when source is null |
 | `ForMember(dst => dst.Prop, o => o.Condition(src => ...))` | Map the member only when the condition is true (see [Conditional mapping](#conditional-mapping)) |
+| `ForMember(dst => dst.Prop, o => o.MapFrom<TResolver, TMember>())` | Computes the member with a resolver taken from the service provider (1.5.0; see [Member resolvers](#member-resolvers-150)) |
 
 Configure each destination member in one `ForMember` call (`o => { o.Condition(...); o.MapFrom(...); }`). When a member is configured more than once, the first configuration is used and later ones are ignored; on a map that uses [`IncludeMembers`](#includemembers), it is an error when the configuration is built.
 
@@ -104,6 +107,8 @@ Configure each destination member in one `ForMember` call (`o => { o.Condition(.
 | `AfterMap((src, dst) => ...)` | Hook runs after property assignment |
 | `ReverseMap()` | Registers convention-matched reverse map (`TDst -> TSrc`); an explicit `CreateMap<TDst, TSrc>()` wins over it |
 | `ConstructUsing(src => ...)` | Builds the destination with your factory (see [ConstructUsing](#constructusing)) |
+| `Include<TDerivedSrc, TDerivedDst>()` | Links a derived map to this one (see [Inheritance](#inheritance-include-and-includebase)) |
+| `IncludeBase<TBaseSrc, TBaseDst>()` | Links this map to a base map (see [Inheritance](#inheritance-include-and-includebase)) |
 | `IncludeMembers(src => src.Body, ...)` | Lets an included member's properties fill destination members by name (see [IncludeMembers](#includemembers)) |
 
 ### `MemberList` Enum
@@ -189,6 +194,91 @@ Rules:
 - `ReverseMap()` creates the reverse map without included members.
 - `ProjectTo` supports included members (plain member access in SQL).
 
+## Inheritance (`Include` and `IncludeBase`)
+
+Link a derived map to a base map, and the derived map takes the base map's member configuration, and a base map given a derived instance runs the derived map. State the link on either side; both make the same link.
+
+```csharp
+CreateMap<Animal, AnimalDto>()
+    .ForMember(d => d.Name, o => o.MapFrom(s => s.Title))
+    .Include<Dog, DogDto>();                    // or, on the derived map: .IncludeBase<Animal, AnimalDto>()
+CreateMap<Dog, DogDto>();                       // keeps what it configures, takes the rest from the base
+
+IMapper mapper = config.CreateMapper();
+AnimalDto dto = mapper.Map<Animal, AnimalDto>(dog);  // a DogDto, because dog is a Dog
+```
+
+**What the derived map takes from the base**
+
+- Each `ForMember` of the base, unless the derived map has a `ForMember` for that member. The derived one replaces the whole inherited member: the base's `MapFrom`, `Condition` and `NullSubstitute` for that member are all dropped.
+- `BeforeMap` and `AfterMap`: the base's hook runs first, then the derived map's own.
+- A link chain passes configuration on: a pair takes from its nearest base, which has already taken from its own.
+- Not taken: `ConstructUsing`, `MemberList`, `IncludeMembers` and `ReverseMap`.
+- `GetTypeMaps()` lists an inherited member as `Explicit`, and its `SourceExpression` is the base map's lambda, typed on the base source.
+
+**What `Map` does with the link**
+
+- A derived map runs only when its pair is linked and the instance is of its source type. An instance of the base source type runs the base map, and an unlinked derived type keeps running the base map.
+- Several links are tried nearest first. A grandchild reaches its own map through linked maps, and otherwise runs the nearest linked map above it.
+- A destination passed to `Map` is filled by the derived map only when it is the derived destination type; a base destination is filled by the base map.
+- A `ReverseMap` on both pairs also links the two reverse maps the other way round, so mapping back dispatches too. A reverse link that would give one source two destinations, or a map two bases, is dropped, and so is one whose derived source is the base source. An explicit `CreateMap` for the reverse pair is linked only by an `Include` or `IncludeBase` you write.
+- With middleware, dispatching to a derived map is not another pipeline call.
+- `Patch` on a linked pair diffs the members of the destination's runtime type.
+- `ProjectTo` dispatches the same way; see [Projections](#projections-projectto-getprojection).
+
+**What `Build` refuses**, all reported together: a pair linked to itself, a derived source that is the base source, pair types that do not derive from the base pair's, a pair that lacks its own `CreateMap` (a `ReverseMap` counts as one), a base that sends one derived source to two destinations, and a derived pair with two bases. The result does not depend on the order of profiles or calls. When a later `CreateMap` replaces an earlier one for the same pair, the links the earlier one declared are dropped.
+
+Generated maps stay exact-pair: a pair needs a `CreateMap` to take part, as [Source Generator](source-generator.md#aot-and-trimming) explains. `ValidationRules.DerivedMapNotIncluded` finds derived maps that no link joins to their base.
+
+### `DerivedMapNotIncluded` (1.5.0)
+
+An opt-in rule for `AssertConfigurationIsValid(ValidationRules)`. It reports a map whose source and destination both derive from those of another registered map, when no `Include` or `IncludeBase` links it to a base: it takes none of that map's configuration, and mapping through the base pair does not use it. Not reported are a map linked to any base, a map whose source the nearest base map already links to another destination, and a pair that shares its source or its destination with the other map.
+
+## Member resolvers (1.5.0)
+
+A resolver computes one destination member with services from the container. Implement `IMemberResolver<TSource, TMember>` and name it in `MapFrom`:
+
+```csharp
+public sealed class DisplayNameResolver(INameFormatter formatter) : IMemberResolver<User, string>
+{
+    public string Resolve(User source) => formatter.Format(source.First, source.Last);
+}
+
+CreateMap<User, UserDto>()
+    .ForMember(d => d.DisplayName, o => o.MapFrom<DisplayNameResolver, string>());
+
+services.AddDeltaMapper(cfg => cfg.AddProfile<UserProfile>());
+```
+
+- The resolver is built with `GetRequiredService` from the provider the mapper holds. `AddDeltaMapper` registers each resolver type as transient with `TryAdd`, so a registration you made first stays.
+- Each root `Map` call takes one instance of a resolver type, on its first use, and every map of the call shares it.
+- With a resolver or a [type converter from DI](#type-converters-from-di-150) in any map, `AddDeltaMapper` registers `IMapper` as scoped, so it can read scoped services such as a `DbContext`. A configuration with neither keeps the singleton `IMapper`.
+- Without the container, create the mapper with `config.CreateMapper(serviceProvider)`. `config.CreateMapper()` throws `DeltaMapperException` when a map uses a resolver or a converter from DI. Create the mapper per scope: a mapper made from the root provider takes its resolvers from the root.
+- The container disposes a disposable resolver with the scope that built it. Register a disposable resolver yourself, with the lifetime you want, and avoid giving a root-provider mapper a disposable transient: the root keeps it until it is disposed.
+- `ProjectTo` and `GetProjection` throw `DeltaMapperException` naming a map that has a resolver member, and its `TypeMapInfo.IsProjectable` is false. Use a `MapFrom` expression for a member a query must compute.
+- `GetTypeMaps()` lists the member as `Explicit`, with a null `SourceExpression` and `ReadsWholeSource` true.
+- `MapFrom<TResolver, TMember>()` is a default interface member of `IMemberOptions<TSrc>`: another implementation throws `NotSupportedException`.
+
+### Type converters from DI (1.5.0)
+
+A converter that needs services implements `ITypeConverter<TSource, TDestination>` and is named in `CreateTypeConverter<TSource, TDest, TConverter>()`:
+
+```csharp
+public sealed class CurrencyConverter(IRateProvider rates) : ITypeConverter<Money, decimal>
+{
+    public decimal Convert(Money source) => rates.ToBase(source);
+}
+
+services.AddDeltaMapper(cfg => cfg.CreateTypeConverter<Money, decimal, CurrencyConverter>());
+```
+
+- It applies as a `Func` converter does: to every member whose source and destination types are exactly that pair and whose value cannot be assigned as is. A null value is not converted; the destination gets `default` and the converter is not built.
+- Each root `Map` call takes one instance of the converter type, on its first use, and every member of the call shares it.
+- The last `CreateTypeConverter` for a pair wins, whichever overload.
+- Registration, scope and disposal follow the [member resolver](#member-resolvers-150) rules: `AddDeltaMapper` registers the converter types the maps use as transient with `TryAdd`, and `config.CreateMapper()` throws `DeltaMapperException` when a map uses one.
+- `ProjectTo` projects the member as it does for a `Func` converter (see [Type Converters](#type-converters)), and `IsProjectable` stays true.
+- The source generator does not support converters from DI.
+
 ## `FillExistingDestinationsInPlace()` (1.4.0)
 
 ```csharp
@@ -248,7 +338,7 @@ LambdaExpression GetProjection(Type sourceType, Type destinationType, IReadOnlyD
 
 The `ProjectTo` and `GetProjection` members are default interface members, so an `IMapper` implementation written against 1.2.0 still compiles; calling them on it throws `NotSupportedException`. `GetProjection` on the mapper returns the same cached expression as `MapperConfiguration.GetProjection`, so code that holds only an `IMapper` (a service from dependency injection, for example) can reach it.
 
-`Map<TDestination>(object source)` resolves the map by the source's runtime type, so a source held as an interface maps by its concrete type. `Map<TSource, TDestination>` resolves by the declared `TSource`; for an interface `TSource` it uses a `CreateMap` for that interface pair.
+`Map<TDestination>(object source)` resolves the map by the source's runtime type, so a source held as an interface maps by its concrete type. A class with no map of its own to the destination maps with the map of its nearest mapped base class, which also applies to `Map(object, Type, Type)`, the overloads that map onto an existing destination and the elements of a root collection. Only the source side falls back: the destination type must be one a map builds. The fallback uses compiled maps; generated maps do not take part. `Map<TSource, TDestination>` resolves by the declared `TSource`; for an interface `TSource` it uses a `CreateMap` for that interface pair.
 
 The non-generic and semi-generic map-into-existing overloads both infer types at runtime from the concrete types of the provided instances:
 
@@ -290,7 +380,17 @@ var dtos = await mapper.ProjectTo<Order, OrderDto>(dbContext.Orders.Where(o => o
 
 Supported: convention matching, `ForMember`/`MapFrom`, `Ignore`, `NullSubstitute`, flattening, unflattening, `IncludeMembers`, nested objects (null-checked, struct sources included), collections and arrays, `Nullable<T>` into `T`, numeric widening, numeric, enum, `bool` and `char` casts for pairs `Map` does not convert, casts for pairs with no registered map (user-defined `explicit` and `implicit` operators, downcasts, interface to class), enum to a different enum by name, positional records, init-only types and constructor-only classes.
 
-Refused when the projection is built (throws `DeltaMapperException` naming the map, the member and the reason): `BeforeMap`, `AfterMap`, `ConstructUsing`, `Condition`, a collection element type with no registered map, a nested type with no registered map and no cast to the destination type, a member covered by `CreateTypeConverter` whose pair has no other conversion a query can run, a pair with no registered map and no cast (numeric, enum, operator or reference conversion), and a dictionary needing conversion. A failed build is not cached.
+Refused when the projection is built (throws `DeltaMapperException` naming the map, the member and the reason): `BeforeMap`, `AfterMap`, `ConstructUsing`, `Condition`, a member mapped by a [resolver](#member-resolvers-150), a collection element type with no registered map, a nested type with no registered map and no cast to the destination type, a member covered by `CreateTypeConverter` whose pair has no other conversion a query can run, a pair with no registered map and no cast (numeric, enum, operator or reference conversion), and a dictionary needing conversion. A failed build is not cached.
+
+### Projecting linked maps (1.5.0)
+
+A map with [`Include` or `IncludeBase`](#inheritance-include-and-includebase) links projects every linked derived map too. The projection tests the most derived source type first and ends in the base map, so the query returns each row as the derived destination that fits it. The links apply to nested members and collection elements as well. A pair with no link projects as before.
+
+- A linked derived map that a projection refuses (a `Condition`, say) makes the base projection throw, and the message names that map.
+- A derived source type that no link names is projected by the nearest linked map above it.
+- A self-reference a base map leaves out of its projection is left out of every derived arm.
+
+See [EF Core Integration](efcore-integration.md#polymorphic-projections-150) for what composes after such a projection.
 
 ### Projection parameters (1.4.0)
 
@@ -336,7 +436,7 @@ public sealed class TypeMapInfo
     public Type DestinationType { get; }
     public MemberList MemberValidation { get; }
     public bool UsesConstructor { get; }            // built through a constructor with parameters
-    public bool IsProjectable { get; }              // false with BeforeMap, AfterMap, ConstructUsing or a Condition;
+    public bool IsProjectable { get; }              // false with BeforeMap, AfterMap, ConstructUsing, a Condition or a resolver;
                                                     // true does not guarantee the projection builds
     public bool RunsCustomCode { get; }             // BeforeMap, AfterMap or ConstructUsing is set
     public IReadOnlyList<string> IncludedMembers { get; }
@@ -695,7 +795,7 @@ public class UserService(IMapper mapper)
 }
 ```
 
-`AddDeltaMapper` registers both `MapperConfiguration` and `IMapper` as singletons.
+`AddDeltaMapper` registers `MapperConfiguration` as a singleton. It registers `IMapper` as a singleton too, unless a map uses a [member resolver](#member-resolvers-150) or a [type converter from DI](#type-converters-from-di-150): then `IMapper` is scoped, and each resolver and converter type the maps use is registered as transient when you have not registered it.
 
 ## Error Handling
 
