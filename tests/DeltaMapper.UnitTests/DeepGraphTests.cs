@@ -46,6 +46,12 @@ public class DeepGraphTests
 
     public class DictionaryNodeDto { public Dictionary<string, DictionaryNodeDto>? Children { get; set; } }
 
+    public class Link { public Link? BoxNext { get; set; } }
+
+    public class LinkDto { public Box? Box { get; set; } }
+
+    public class Box { public LinkDto? Next { get; set; } }
+
     private sealed class DeepProfile : Profile
     {
         public DeepProfile()
@@ -53,6 +59,7 @@ public class DeepGraphTests
             CreateMap<Node, NodeDto>();
             CreateMap<RecordNode, RecordNodeDto>();
             CreateMap<Branch, BranchDto>();
+            CreateMap<Link, LinkDto>();
             CreateMap<DictionaryNode, DictionaryNodeDto>();
         }
     }
@@ -221,6 +228,21 @@ public class DeepGraphTests
     private sealed class PassThrough : IMappingMiddleware
     {
         public object Map(object source, Type destType, MapperContext ctx, Func<object> next) => next();
+    }
+
+    [Fact]
+    public void Map_ChainMappedBackThroughTheConverterOfAPart_Throws()
+    {
+        IMapper? mapper = null;
+        mapper = MapperConfiguration.Create(c => c.AddProfile<DeepProfile>().ConvertSimpleTypes()
+            .CreateTypeConverter<Link, LinkDto>(link => mapper!.Map<Link, LinkDto>(link))).CreateMapper();
+        var chain = new Link();
+        for (var level = 1; level < TooDeep; level++)
+            chain = new Link { BoxNext = chain };
+
+        var act = () => SmallStack.Run(() => mapper.Map<Link, LinkDto>(chain));
+
+        act.Should().Throw<DeltaMapperException>().WithMessage(MessageFor(nameof(Link), nameof(LinkDto)));
     }
 
     [Fact]

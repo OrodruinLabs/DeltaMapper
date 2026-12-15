@@ -13,7 +13,7 @@ internal static class ValueRules
     /// <summary>A nullable value read by name into a non-nullable value member: a null is lost.</summary>
     /// <remarks>A NullSubstitute or a skipped property loses no null, so neither is reported.</remarks>
     internal static void NullableToNonNullable(StrictInput input, List<string> errors)
-        => StrictMembers.Report(input, errors, (plan, member) =>
+        => StrictMembers.ReportValues(input, errors, (plan, member) =>
             member.IsFedByNameMatch
             && !member.SkipsNullIntoProperty
             && member.Conversion is not (ConversionKind.Incompatible or ConversionKind.TypeConverter)
@@ -34,12 +34,25 @@ internal static class ValueRules
 
     /// <summary>A member fed by name, or read under NullSubstitute, with no conversion from its source.</summary>
     internal static void IncompatibleMemberTypes(StrictInput input, List<string> errors)
-        => StrictMembers.Report(input, errors, (plan, member) =>
+    {
+        StrictMembers.Report(input, errors, (plan, member) =>
             member.ReadsSourceByNameWithoutConversion && member.SourceValueType is { } source
                 ? $"{StrictMessage.Member(plan, member.Name)} matches a source member of type '{TypeDisplay.Name(source)}', " +
                   $"but no conversion from '{TypeDisplay.Name(source)}' to '{TypeDisplay.Name(member.Type)}' exists. " +
                   "Convert it with MapFrom, register a type converter, or ignore the member."
                 : null);
+        errors.AddRange(input.Plans.SelectMany(UnfilledPartDescriptions));
+    }
+
+    /// <summary>Each part a source name matches that no conversion fills.</summary>
+    private static IEnumerable<string> UnfilledPartDescriptions(TypeMapPlan plan)
+        => plan.Members.SelectMany(member =>
+            member.UnfilledParts.Select(part => UnfilledPartDescription(plan, member, part)));
+
+    private static string UnfilledPartDescription(TypeMapPlan plan, MemberPlan member, UnflattenPart part)
+        => $"{StrictMessage.Member(plan, part.Value.Name)} matches source member '{part.Source.Name}' of type " +
+           $"'{TypeDisplay.Name(part.Source.PropertyType)}', which does not fill a '{TypeDisplay.Name(part.Value.Type)}' part, " +
+           $"so Map and ProjectTo leave it unset. Set '{member.Name}' with MapFrom.";
 
     /// <summary>An ignored constructor parameter with no declared default: it receives <c>default</c>.</summary>
     internal static void IgnoredConstructorParameter(StrictInput input, List<string> errors)
@@ -51,7 +64,7 @@ internal static class ValueRules
 
     /// <summary>An enum member converted by name from an enum with values the destination has no name for.</summary>
     internal static void EnumMembersMissing(StrictInput input, List<string> errors)
-        => StrictMembers.Report(input, errors, (plan, member) =>
+        => StrictMembers.ReportValues(input, errors, (plan, member) =>
         {
             if (member.Conversion != ConversionKind.EnumByName || member.SourceValueType is not { } source)
                 return null;

@@ -181,15 +181,25 @@ internal static class ProjectionBuilder
 
                 case MemberMapKind.Unflattened:
                 {
-                    var bindings = member.UnflattenParts.Select(p => (MemberBinding)Expression.Bind(
-                        p.NestedDestination,
-                        ConvertIfNeeded(Expression.Property(source, p.Source), p.NestedDestination.PropertyType)));
+                    var bindings = member.UnflattenParts.Select(part => PartBinding(plan, part, source));
                     return Expression.MemberInit(Expression.New(member.Type), bindings);
                 }
 
                 default:
                     return ReadAndConvert(plan, member, source, member.Source!);
             }
+        }
+
+        /// <summary>The binding of one part of an unflattened member, converted as an own property is.</summary>
+        /// <remarks>A part a type converter serves is refused: a query would give another value than Map.</remarks>
+        private MemberBinding PartBinding(TypeMapPlan plan, UnflattenPart part, Expression source)
+        {
+            var converted = part.Value.ProjectionConversion == ConversionKind.TypeConverter
+                ? null
+                : Convert(plan, part.Value, Expression.Property(source, part.Source));
+            return converted is { } value
+                ? Expression.Bind(part.NestedDestination, ConvertIfNeeded(value, part.NestedDestination.PropertyType))
+                : throw NoConversion(plan, part.Value, part.Value.SourceValueType);
         }
 
         /// <summary>The path's value as the member; a null nullable struct on it gives what Map leaves.</summary>

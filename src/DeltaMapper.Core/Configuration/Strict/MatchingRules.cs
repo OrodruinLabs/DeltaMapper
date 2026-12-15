@@ -16,7 +16,7 @@ internal static class MatchingRules
     internal static void ProjectionDiffersFromMap(StrictInput input, List<string> errors)
     {
         var namedByIncompatibleMemberTypes = input.Enabled.HasFlag(ValidationRules.IncompatibleMemberTypes);
-        StrictMembers.Report(input, errors, (plan, member) =>
+        StrictMembers.ReportValues(input, errors, (plan, member) =>
             member switch
             {
                 { Conversion: ConversionKind.TypeConverter, SourceValueType: { } source }

@@ -29,7 +29,18 @@ internal static class MemberPlanResolver
     /// <summary>How a source value of one type becomes a member of another, for Map and for ProjectTo.</summary>
     private sealed record Classified(
         ConversionKind Conversion, ConversionKind Projection, Type? SourceElement, Type? DestinationElement,
-        NestedSource NestedSource = NestedSource.Declared);
+        NestedSource NestedSource = NestedSource.Declared)
+    {
+        /// <summary>The source value as it is.</summary>
+        internal static readonly Classified Copied = new(ConversionKind.Direct, ConversionKind.Direct, null, null);
+
+        /// <summary>No conversion joins the two types.</summary>
+        internal static readonly Classified NotConverted =
+            new(ConversionKind.Incompatible, ConversionKind.Incompatible, null, null);
+    }
+
+    /// <summary>The parts of a nested type a source name matches: those a conversion fills, and the rest.</summary>
+    private sealed record PartMatches(IReadOnlyList<UnflattenPart> Filled, IReadOnlyList<UnflattenPart> Unfilled);
 
     [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
     [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
@@ -228,7 +239,7 @@ internal static class MemberPlanResolver
 
             MemberPlan Make(MemberMapKind kind, SourcePath? source = null, ConversionKind conversion = ConversionKind.Direct,
                 Type? sourceValueType = null, Type? sourceElement = null, Type? destinationElement = null,
-                IReadOnlyList<UnflattenPart>? parts = null, ConversionKind? projection = null,
+                PartMatches? parts = null, ConversionKind? projection = null,
                 NestedSource nestedSource = NestedSource.Declared)
             {
                 var valueType = sourceValueType ?? source?.LeafType;
@@ -248,7 +259,8 @@ internal static class MemberPlanResolver
                     SourceElementType = sourceElement,
                     DestinationElementType = destinationElement,
                     NestedSource = nestedSource,
-                    UnflattenParts = parts ?? [],
+                    UnflattenParts = parts?.Filled ?? [],
+                    UnfilledParts = parts?.Unfilled ?? [],
                     Configuration = configuration,
                     KeepsPassedValue = KeepsPassedValue(kind),
                     SkipsNull = SkipsNullSourceValue(kind, configuration),
@@ -298,10 +310,12 @@ internal static class MemberPlanResolver
                     destinationElement: source.Classified.DestinationElement,
                     projection: source.Classified.Projection, nestedSource: source.Classified.NestedSource);
 
+            var takesDefault = parameter is { } declared && TakesDefault(declared);
+
             MemberPlan Bound(BoundSource source)
             {
                 var bound = MakeBound(source.Kind, source);
-                return parameter is { } declared && TakesDefault(declared) && !bound.IsResolved
+                return takesDefault && !bound.IsResolved
                     ? Make(MemberMapKind.Unmapped)
                     : bound;
             }
@@ -311,15 +325,16 @@ internal static class MemberPlanResolver
                 return Bound(source);
 
             // 6. Unflattening from the source's own members
-            if (CanUnflatten(type) && Unflatten(name, type) is { Count: > 0 } parts)
+            var parts = CanUnflatten(type) ? Unflatten(name, type, PartsSkipNull(parameter, configuration)) : null;
+            if (parts is { Filled.Count: > 0 })
                 return Make(MemberMapKind.Unflattened, parts: parts);
 
             // 6b. Flattening through a nullable struct, below every 1.3.1 binding, when exactly one path matches
             if (FindNullableStructSource(name, type) is { } throughStruct)
                 return Bound(throughStruct);
 
-            // 7. Nothing feeds this member
-            return Make(MemberMapKind.Unmapped);
+            // 7. Nothing feeds this member; Strict still names the matched parts, unless a declared default stands in
+            return Make(MemberMapKind.Unmapped, parts: takesDefault ? null : parts);
         }
 
         /// <summary>True when the map skips nulls and this kind of member takes the passed value.</summary>
@@ -329,6 +344,10 @@ internal static class MemberPlanResolver
         /// <summary>True when the member keeps its value for a null source and takes no null of its own.</summary>
         private bool SkipsNullSourceValue(MemberMapKind kind, MemberConfiguration? configuration)
             => KeepsPassedValue(kind) && kind != MemberMapKind.NullSubstitute && configuration is not { AllowsNull: true };
+
+        /// <summary>True when a null leaves a part as it is: the member is a property that skips nulls.</summary>
+        private bool PartsSkipNull(ParameterInfo? parameter, MemberConfiguration? configuration)
+            => parameter == null && SkipsNullSourceValue(MemberMapKind.Unflattened, configuration);
 
         /// <summary>The first source of a member: own, flattened, included, then included-flattened.</summary>
         private BoundSource? FindSource(string name, Type type)
@@ -364,12 +383,12 @@ internal static class MemberPlanResolver
         private BoundSource BindFlattened(MemberMapKind kind, SourcePath path, Type type)
         {
             if (CanAssignFlattenedLeaf(path.LeafType, type))
-                return new BoundSource(kind, path, new Classified(ConversionKind.Direct, ConversionKind.Direct, null, null));
+                return new BoundSource(kind, path, Classified.Copied);
 
             // A leaf keeps the projection it had without the option, a cast or a refusal; an enum pair is new, by name.
             var classified = ScalarConversion(path.LeafType, type) is { } scalar
                 ? scalar with { Projection = scalar.Conversion is ConversionKind.Simple or ConversionKind.EnumByName ? scalar.Projection : ConversionKind.Incompatible }
-                : new Classified(ConversionKind.Incompatible, ConversionKind.Incompatible, null, null);
+                : Classified.NotConverted;
             return new BoundSource(kind, path, classified);
         }
 
@@ -432,8 +451,8 @@ internal static class MemberPlanResolver
                 candidates.Add(new SourcePath([own]));
             else if (FindFlattenedPath(_srcType, name) is { } ownPath)
                 candidates.Add(new SourcePath(ownPath));
-            else if (CanUnflatten(type) && Unflatten(name, type) is { Count: > 0 } parts)
-                candidates.Add(new SourcePath([parts[0].Source]));
+            else if (CanUnflatten(type) && Unflatten(name, type, skipsNull: false) is { Filled: [var first, ..] })
+                candidates.Add(new SourcePath([first.Source]));
 
             foreach (var (member, properties) in _included)
             {
@@ -456,17 +475,46 @@ internal static class MemberPlanResolver
             return candidates;
         }
 
-        private List<UnflattenPart> Unflatten(string prefix, Type nestedType)
+        /// <summary>The parts a name matches among the source's own properties, with how each converts.</summary>
+        private PartMatches Unflatten(string prefix, Type nestedType, bool skipsNull)
         {
-            var parts = new List<UnflattenPart>();
+            List<UnflattenPart> filled = [];
+            List<UnflattenPart> unfilled = [];
             foreach (var nested in WritableProperties(nestedType))
             {
-                var source = FindProperty(_srcProperties, prefix + nested.Name);
-                if (source != null && IsDirectlyAssignable(source.PropertyType, nested.PropertyType))
-                    parts.Add(new UnflattenPart(source, nested));
+                if (FindProperty(_srcProperties, prefix + nested.Name) is not { } source)
+                    continue;
+
+                var value = PartValue($"{prefix}.{nested.Name}", source, nested.PropertyType, skipsNull);
+                var part = new UnflattenPart(source, nested, value);
+                if (part.Value.IsMapped)
+                    filled.Add(part);
+                else
+                    unfilled.Add(part);
             }
 
-            return parts;
+            return new PartMatches(filled, unfilled);
+        }
+
+        /// <summary>The plan of one part: the source as it is, or, with the option on, a scalar conversion.</summary>
+        private MemberPlan PartValue(string name, PropertyInfo source, Type type, bool skipsNull)
+        {
+            var classified = IsDirectlyAssignable(source.PropertyType, type)
+                ? Classified.Copied
+                : ScalarConversion(source.PropertyType, type) ?? Classified.NotConverted;
+            var isConverted = classified.Conversion == ConversionKind.TypeConverter;
+            return new MemberPlan
+            {
+                Name = name,
+                Type = type,
+                Kind = MemberMapKind.SourceMember,
+                Source = new SourcePath([source]),
+                SourceValueType = source.PropertyType,
+                Conversion = classified.Conversion,
+                ProjectionConversion = isConverted ? ConversionKind.TypeConverter : classified.Projection,
+                Converter = isConverted ? ConverterFor(source.PropertyType, type) : null,
+                SkipsNull = skipsNull,
+            };
         }
 
         // ── Conversion order (spec 13.3) ─────────────────────────────────────

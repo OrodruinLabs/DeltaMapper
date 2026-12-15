@@ -66,7 +66,7 @@ internal static class MemberValueResolvers
                 return BuildNullSubstitute(member, slots);
 
             case MemberMapKind.Unflattened:
-                return BuildUnflattened(member, skipsNull);
+                return BuildUnflattened(member, slots, skipsNull);
 
             case MemberMapKind.SourceMember when member.Source!.Properties.Count == 1:
                 return Converted(member, CompileGetter(member.Source.Properties[0]), slots, nullResult, skipsNull);
@@ -201,14 +201,14 @@ internal static class MemberValueResolvers
     private static object WidenTo(object value, Type memberType)
         => System.Convert.ChangeType(value, Nullable.GetUnderlyingType(memberType) ?? memberType);
 
-    /// <summary>A new nested object from the flat source members; a skipped null leaves its part unset.</summary>
+    /// <summary>A new nested object from the flat source members, each converted as an own property is.</summary>
     /// <remarks>With <paramref name="skipsNull"/>, a null part gives a <see cref="PartlyUnflattened"/>.</remarks>
-    private static ValueResolver BuildUnflattened(MemberPlan member, bool skipsNull)
+    private static ValueResolver BuildUnflattened(MemberPlan member, ServiceSlots slots, bool skipsNull)
     {
         var factory = CompileFactory(member.Type);
         var parts = member.UnflattenParts
             .Select(p => new UnflattenedPart(
-                CompileGetter(p.Source),
+                Converted(p.Value, CompileGetter(p.Source), slots, nullResult: null, skipsNull),
                 CompileSetter(p.NestedDestination),
                 p.NestedDestination.CanRead ? CompileGetter(p.NestedDestination) : null))
             .ToArray();
@@ -219,7 +219,7 @@ internal static class MemberValueResolvers
         {
             var nested = factory();
             foreach (var part in parts)
-                part.Setter(nested, part.Source(src, ctx));
+                part.Setter(nested, part.Value(src, ctx));
             return nested;
         };
     }
@@ -230,7 +230,8 @@ internal static class MemberValueResolvers
         List<UnflattenedPart>? nullParts = null;
         foreach (var part in parts)
         {
-            if (part.Source(src, ctx) is not { } value)
+            var value = part.Value(src, ctx);
+            if (ReferenceEquals(value, Skip))
             {
                 (nullParts ??= []).Add(part);
                 continue;
@@ -246,8 +247,9 @@ internal static class MemberValueResolvers
         return nullParts == null ? nested : new PartlyUnflattened(nested, nullParts);
     }
 
-    /// <summary>One nested part: its source getter, its setter, and its getter when the nested type has one.</summary>
-    private sealed record UnflattenedPart(ValueResolver Source, Action<object, object?> Setter, ValueResolver? Reader);
+    /// <summary>One nested part: its converted value, its setter, and its getter if the nested type has one.</summary>
+    /// <remarks>A skipping part's value is <see cref="Skip"/> for a null source.</remarks>
+    private sealed record UnflattenedPart(ValueResolver Value, Action<object, object?> Setter, ValueResolver? Reader);
 
     /// <summary>A new nested object whose null parts are still unset, with the parts to carry over.</summary>
     private sealed record PartlyUnflattened(object Nested, List<UnflattenedPart> NullParts);

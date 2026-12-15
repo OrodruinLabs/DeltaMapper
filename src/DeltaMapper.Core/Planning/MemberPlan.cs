@@ -61,7 +61,10 @@ internal sealed class SourcePath
 }
 
 /// <summary>One nested destination property filled from a flat source property during unflattening.</summary>
-internal sealed record UnflattenPart(PropertyInfo Source, PropertyInfo NestedDestination);
+/// <param name="Source">The flat source property.</param>
+/// <param name="NestedDestination">The property of the nested type it fills.</param>
+/// <param name="Value">How the source becomes the part, as for an own property of the source's name.</param>
+internal sealed record UnflattenPart(PropertyInfo Source, PropertyInfo NestedDestination, MemberPlan Value);
 
 /// <summary>A source property a name match reads, with the type whose members the name was matched among.</summary>
 /// <param name="Owner">The type the property was matched among.</param>
@@ -90,10 +93,13 @@ internal sealed class MemberPlan
     public required MemberMapKind Kind { get; init; }
     public SourcePath? Source { get; init; }
     public IReadOnlyList<UnflattenPart> UnflattenParts { get; init; } = [];
+
+    /// <summary>The parts a source name matches and no conversion fills; Map and ProjectTo leave them unset.</summary>
+    public IReadOnlyList<UnflattenPart> UnfilledParts { get; init; } = [];
     public ConversionKind Conversion { get; init; } = ConversionKind.Direct;
 
     /// <summary>The conversion ProjectTo applies; a type converter cannot run in a query.</summary>
-    /// <remarks><see cref="ConversionKind.TypeConverter"/> remains only when the pair has no other.</remarks>
+    /// <remarks>A <see cref="ConversionKind.TypeConverter"/> remains for a part, or a pair with no other.</remarks>
     public ConversionKind ProjectionConversion { get; init; } = ConversionKind.Direct;
     public Type? SourceElementType { get; init; }
     public Type? DestinationElementType { get; init; }
@@ -157,7 +163,8 @@ internal sealed class MemberPlan
         && (declared.HasDefaultValue || TypeInspection.ParamsElementType(declared) != null || EmptyCollectionType != null);
 
     /// <summary>True when a registered type converter converts the member or one of its items.</summary>
-    public bool RunsConverter => Conversion == ConversionKind.TypeConverter || Element?.Conversion == ConversionKind.TypeConverter;
+    public bool RunsConverter => Conversion == ConversionKind.TypeConverter || Element?.Conversion == ConversionKind.TypeConverter
+                                 || UnflattenParts.Any(part => part.Value.RunsConverter);
 
     /// <summary>True when the MapFrom lambda or Condition uses the source object itself.</summary>
     public bool ReadsWholeSource =>
@@ -183,7 +190,8 @@ internal sealed class MemberPlan
         => Element is { SourceValueType: { } source } && !config.CanMapElements(source, Element.Type);
 
     /// <summary>The service types the member reads from the call's provider: its resolver and its converters.</summary>
-    public IEnumerable<Type> ServiceTypes => new[] { ResolverType, ConverterType, Element?.ConverterType }.OfType<Type>();
+    public IEnumerable<Type> ServiceTypes => new[] { ResolverType, ConverterType, Element?.ConverterType }.OfType<Type>()
+        .Concat(UnflattenParts.SelectMany(part => part.Value.ServiceTypes));
 
     /// <summary>True when the member reads a service from the call's provider.</summary>
     public bool ReadsService => ServiceTypes.Any();
