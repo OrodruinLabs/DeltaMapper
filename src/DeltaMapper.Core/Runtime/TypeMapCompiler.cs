@@ -14,8 +14,8 @@ internal static class TypeMapCompiler
     /// <remarks>With middleware no child is called directly; the context flag is read only without it.</remarks>
     internal static Dictionary<(Type, Type), CompiledMap> CompileAll(
         IReadOnlyDictionary<(Type, Type), TypeMapPlan> plans,
-        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
-        ResolverSlots slots,
+        IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
+        ServiceSlots slots,
         bool hasMiddleware,
         bool fillsExistingInPlace)
     {

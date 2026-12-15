@@ -122,7 +122,7 @@ public class MemberResolverTests
     [Fact]
     public void Resolver_ResolvedOncePerRootCall_ForList()
     {
-        var counter = new ResolverCounter();
+        var counter = new ServiceCounter();
         using var provider = ProviderWith(s => s.AddSingleton(counter).AddTransient<CountedTagResolver>());
         var mapper = ConfigurationUsing<CountedTagResolver>().CreateMapper(provider);
         var widgets = Enumerable.Range(1, SpareCount).Select(i => new Widget { Name = WidgetName + i }).ToList();
@@ -136,7 +136,7 @@ public class MemberResolverTests
     [Fact]
     public void Resolver_ResolvedOncePerRootCall_ForNestedMembers()
     {
-        var counter = new ResolverCounter();
+        var counter = new ServiceCounter();
         using var provider = ProviderWith(s => s.AddSingleton(counter).AddTransient<CountedTagResolver>());
         var mapper = ConfigurationUsing<CountedTagResolver>().CreateMapper(provider);
 

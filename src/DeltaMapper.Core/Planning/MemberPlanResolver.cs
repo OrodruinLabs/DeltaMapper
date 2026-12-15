@@ -13,7 +13,7 @@ internal static class MemberPlanResolver
 {
     internal static TypeMapPlan Resolve(
         TypeMapConfiguration typeMap,
-        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
+        IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
         IReadOnlyCollection<(Type Source, Type Destination)> registeredPairs,
         IReadOnlyList<(Type Source, Type Destination)> links)
     {
@@ -33,7 +33,7 @@ internal static class MemberPlanResolver
     [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     private sealed class Resolver(
         TypeMapConfiguration typeMap,
-        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
+        IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
         IReadOnlyCollection<(Type Source, Type Destination)> registeredPairs,
         IReadOnlyList<(Type Source, Type Destination)> links)
     {
@@ -225,7 +225,9 @@ internal static class MemberPlanResolver
                 Type? sourceValueType = null, Type? sourceElement = null, Type? destinationElement = null,
                 IReadOnlyList<UnflattenPart>? parts = null, ConversionKind? projection = null,
                 NestedSource nestedSource = NestedSource.Declared)
-                => new()
+            {
+                var valueType = sourceValueType ?? source?.LeafType;
+                return new MemberPlan
                 {
                     Name = name,
                     Type = type,
@@ -235,7 +237,8 @@ internal static class MemberPlanResolver
                     Source = source,
                     Conversion = conversion,
                     ProjectionConversion = projection ?? conversion,
-                    SourceValueType = sourceValueType ?? source?.LeafType,
+                    SourceValueType = valueType,
+                    ConverterType = ConverterServiceOf(conversion, valueType, type),
                     SourceElementType = sourceElement,
                     DestinationElementType = destinationElement,
                     NestedSource = nestedSource,
@@ -245,6 +248,7 @@ internal static class MemberPlanResolver
                     ParamsCollectionType = parameter == null ? null : ParamsCollectionInstanceType(parameter),
                     Candidates = candidates,
                 };
+            }
 
             // 1. Explicit configuration
             if (configuration != null)
@@ -462,6 +466,12 @@ internal static class MemberPlanResolver
             var projection = withoutConverters == ConversionKind.Incompatible ? conversion : withoutConverters;
             return new Classified(conversion, projection, sourceElement, destinationElement);
         }
+
+        /// <summary>The converter type the provider builds for a covered member; null for a function.</summary>
+        private Type? ConverterServiceOf(ConversionKind conversion, Type? sourceType, Type memberType)
+            => conversion == ConversionKind.TypeConverter && sourceType != null
+                ? typeConverters[(sourceType, memberType)].ServiceType
+                : null;
 
         /// <summary>How Map maps a member declared as an interface; none when no registered map takes it.</summary>
         /// <remarks>The interface's own map, else the held instance's class map; ProjectTo has no instance.</remarks>

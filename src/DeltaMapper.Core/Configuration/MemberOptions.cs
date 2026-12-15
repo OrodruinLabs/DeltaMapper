@@ -45,7 +45,7 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
         Resolver = new ExplicitResolver(slots =>
         {
             var slot = slots.SlotOf(typeof(TResolver));
-            return (src, ctx) => ctx.Resolver<TResolver>(slot).Resolve((TSrc)src);
+            return (src, ctx) => ctx.Service<TResolver>(slot).Resolve((TSrc)src);
         }, typeof(TResolver));
         ResolverReturnType = typeof(TMember);
         SourceExpression = null;

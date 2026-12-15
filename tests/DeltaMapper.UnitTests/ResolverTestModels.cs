@@ -91,15 +91,15 @@ internal sealed class PassThroughMiddleware : IMappingMiddleware
     public object Map(object source, Type destType, MapperContext ctx, Func<object> next) => next();
 }
 
-/// <summary>Counts how many resolvers a mapper builds, to pin how often it asks the container.</summary>
-internal sealed class ResolverCounter
+/// <summary>Counts how many services a mapper builds, to pin how often it asks the container.</summary>
+internal sealed class ServiceCounter
 {
     public int Built { get; set; }
 }
 
 internal sealed class CountedTagResolver : IMemberResolver<Widget, string>
 {
-    public CountedTagResolver(ResolverCounter counter) => counter.Built++;
+    public CountedTagResolver(ServiceCounter counter) => counter.Built++;
 
     public string Resolve(Widget source) => source.Name;
 }
@@ -118,4 +118,20 @@ internal sealed class WidgetProfile<TResolver> : Profile
 internal sealed class FixedServiceProvider(params object[] services) : IServiceProvider
 {
     public object? GetService(Type serviceType) => services.FirstOrDefault(serviceType.IsInstanceOfType);
+}
+
+internal sealed class Ticket
+{
+    public int Number { get; set; }
+}
+
+internal sealed class TicketDto
+{
+    public string Number { get; set; } = "";
+}
+
+/// <summary>A type converter that reads a service, so a test can tell which instance it was given.</summary>
+internal sealed class NumberFormatter(ITagger tagger) : ITypeConverter<int, string>
+{
+    public string Convert(int source) => tagger.Tag(source.ToString());
 }

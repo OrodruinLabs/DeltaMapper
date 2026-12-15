@@ -86,7 +86,7 @@ public class ProfileTests
     public void MapFrom_CustomResolver_ProducesCorrectValue()
     {
         var profile = new TestUserSummaryProfile();
-        var resolver = profile.TypeMaps[0].MemberConfigurations[0].CustomResolver!.Build(ResolverSlots.In([]));
+        var resolver = profile.TypeMaps[0].MemberConfigurations[0].CustomResolver!.Build(ServiceSlots.In([]));
 
         var user = new User { FirstName = "John", LastName = "Doe" };
         var result = resolver(user, new MapperContext(new MapperConfiguration()));

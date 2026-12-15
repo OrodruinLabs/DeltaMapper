@@ -131,6 +131,20 @@ public class RuntimeAllocationTests
         mapped.Should().BeLessThanOrEqualTo(expected + OneOffAllocationBytes, "a list of a cycle's own type loops over typed elements, with no buffer or enumerator");
     }
 
+    [Fact]
+    public void Map_FuncConverterMember_AllocatesAsAHandWrittenMapCallingTheFunc()
+    {
+        Func<string, Caption> convert = static text => new Caption(text);
+        var config = ConfigurationFor(p => p.Add<CaptionSource, CaptionDestination>(), cfg => cfg.CreateTypeConverter(convert));
+        var mapper = config.CreateMapper();
+        var source = new CaptionSource { Text = "a" };
+
+        var mapped = AllocationMeter.BytesPerCall(() => mapper.Map<CaptionSource, CaptionDestination>(source));
+        var expected = AllocationMeter.BytesPerCall(() => new CaptionDestination { Text = convert(source.Text) });
+
+        mapped.Should().BeLessThanOrEqualTo(expected + OneOffAllocationBytes, "a Func converter adds no per-call allocation");
+    }
+
     private const int PiecesInBasket = 10;
 
     /// <summary>AllocationMeter floors each average, and 8 B is below the smallest heap object.</summary>
@@ -227,6 +241,12 @@ public class RuntimeAllocationTests
 
         return mapped - written;
     }
+
+    private sealed class CaptionSource { public string Text { get; set; } = ""; }
+
+    private sealed record Caption(string Value);
+
+    private sealed class CaptionDestination { public Caption? Text { get; set; } }
 
     private sealed class IntSource { public int First { get; set; } public int Second { get; set; } public int Third { get; set; } }
 

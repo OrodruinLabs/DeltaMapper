@@ -12,7 +12,7 @@ public sealed class MapperConfigurationBuilder
 {
     private readonly List<Profile> _profiles = [];
     private readonly List<IMappingMiddleware> _middlewares = [];
-    private readonly Dictionary<(Type, Type), Func<object?, object?>> _typeConverters = new();
+    private readonly Dictionary<(Type, Type), TypeConverterEntry> _typeConverters = new();
     private bool _fillsExistingDestinationsInPlace;
     private bool _usesGeneratedMaps;
 
@@ -106,7 +106,20 @@ public sealed class MapperConfigurationBuilder
     public MapperConfigurationBuilder CreateTypeConverter<TSource, TDest>(Func<TSource, TDest> converter)
     {
         ArgumentNullException.ThrowIfNull(converter);
-        _typeConverters[(typeof(TSource), typeof(TDest))] = src => src == null ? default(TDest) : (object?)converter((TSource)src);
+        _typeConverters[(typeof(TSource), typeof(TDest))] = TypeConverterEntry.OfFunc(converter);
+        return this;
+    }
+
+    /// <summary>Registers a global converter the mapper builds from its service provider.</summary>
+    /// <typeparam name="TSource">The type of the value a member reads.</typeparam>
+    /// <typeparam name="TDest">The type the destination member holds.</typeparam>
+    /// <typeparam name="TConverter">The converter; the provider must be able to build it.</typeparam>
+    /// <remarks>One instance serves a root call; a null value gives default without building it.</remarks>
+    public MapperConfigurationBuilder CreateTypeConverter<TSource, TDest,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TConverter>()
+        where TConverter : class, ITypeConverter<TSource, TDest>
+    {
+        _typeConverters[(typeof(TSource), typeof(TDest))] = TypeConverterEntry.OfService<TSource, TDest, TConverter>();
         return this;
     }
 
@@ -150,16 +163,16 @@ public sealed class MapperConfigurationBuilder
                 "MapperConfiguration has no type maps registered. " +
                 "Add at least one Profile with CreateMap<TSource, TDest>(), or call UseGeneratedMaps() to map with [GenerateMap] pairs.");
 
-        var (latestPlans, compiled, resolvers) = allTypeMaps.Count == 0
-            ? (new Dictionary<(Type, Type), TypeMapPlan>(), new Dictionary<(Type, Type), CompiledMap>(), ResolverSlots.None)
+        var (latestPlans, compiled, serviceSlots) = allTypeMaps.Count == 0
+            ? (new Dictionary<(Type, Type), TypeMapPlan>(), new Dictionary<(Type, Type), CompiledMap>(), ServiceSlots.None)
             : CompileRuntimeMaps(allTypeMaps, reverseMaps.Select(map => (map.SourceType, map.DestinationType)).ToHashSet());
-        return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans, resolvers, DuplicateRegistrationFinder.Find(_profiles));
+        return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans, serviceSlots, DuplicateRegistrationFinder.Find(_profiles));
     }
 
     /// <summary>Plans and compiles each pair's last registration; it runs only for a profile's maps.</summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
-    private (Dictionary<(Type, Type), TypeMapPlan> Plans, Dictionary<(Type, Type), CompiledMap> Compiled, ResolverSlots Resolvers) CompileRuntimeMaps(
+    private (Dictionary<(Type, Type), TypeMapPlan> Plans, Dictionary<(Type, Type), CompiledMap> Compiled, ServiceSlots ServiceSlots) CompileRuntimeMaps(
         List<TypeMapConfiguration> allTypeMaps, IReadOnlySet<(Type, Type)> conventionReversePairs)
     {
         // Resolve the last registration of each pair into a member plan once; a replaced one is never resolved.
@@ -170,14 +183,14 @@ public sealed class MapperConfigurationBuilder
                 pair => pair,
                 pair => MemberPlanResolver.Resolve(
                     inheritance.EffectiveConfiguration(pair), _typeConverters, latestMaps.Keys, inheritance.DerivedOf(pair)));
-        var resolvers = ResolverSlots.In(latestPlans.Values);
-        var compiled = TypeMapCompiler.CompileAll(latestPlans, _typeConverters, resolvers, _middlewares.Count > 0, _fillsExistingDestinationsInPlace);
+        var serviceSlots = ServiceSlots.In(latestPlans.Values);
+        var compiled = TypeMapCompiler.CompileAll(latestPlans, _typeConverters, serviceSlots, _middlewares.Count > 0, _fillsExistingDestinationsInPlace);
 
         var buildErrors = ConfigurationValidator.BuildErrors(latestPlans.Values);
         if (buildErrors.Count > 0)
             throw new DeltaMapperException(ConfigurationValidator.FormatErrors(buildErrors));
 
-        return (latestPlans, compiled, resolvers);
+        return (latestPlans, compiled, serviceSlots);
     }
 
     /// <summary>The convention-only reverse of each surviving ReverseMap map with no explicit reverse pair.</summary>

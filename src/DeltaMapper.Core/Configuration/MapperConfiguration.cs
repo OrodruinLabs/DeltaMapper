@@ -33,7 +33,7 @@ public sealed class MapperConfiguration
         bool hasMiddleware,
         FrozenDictionary<(Type, Type), TypeMapPlan> plans,
         IReadOnlyList<TypeMapPlan> planList,
-        ResolverSlots resolvers,
+        ServiceSlots serviceSlots,
         IReadOnlyList<DuplicateRegistration> duplicateRegistrations)
     {
         _registry = registry;
@@ -45,7 +45,7 @@ public sealed class MapperConfiguration
         _typeMaps = new Lazy<IReadOnlyList<TypeMapInfo>>(BuildTypeMaps);
         ReadOnlyContext = MapperContext.ReadOnly(this);
         Routes = new PairRoutes(this);
-        Resolvers = resolvers;
+        ServiceSlots = serviceSlots;
     }
 
     /// <summary>Creates an empty configuration.</summary>
@@ -60,7 +60,7 @@ public sealed class MapperConfiguration
         _typeMaps = new Lazy<IReadOnlyList<TypeMapInfo>>(BuildTypeMaps);
         ReadOnlyContext = MapperContext.ReadOnly(this);
         Routes = new PairRoutes(this);
-        Resolvers = ResolverSlots.None;
+        ServiceSlots = ServiceSlots.None;
     }
 
     /// <summary>Creates a MapperConfiguration by scanning profiles and compiling all mappings.</summary>
@@ -72,12 +72,12 @@ public sealed class MapperConfiguration
     }
 
     /// <summary>Creates an IMapper instance from this configuration.</summary>
-    /// <exception cref="DeltaMapperException">A member maps through a resolver, which needs a provider.</exception>
+    /// <exception cref="DeltaMapperException">A member needs a resolver or converter from a provider.</exception>
     public IMapper CreateMapper()
-        => Resolvers.Count == 0 ? new Mapper(this, null) : throw MissingProvider();
+        => ServiceSlots.Count == 0 ? new Mapper(this, null) : throw MissingProvider();
 
-    /// <summary>Creates an IMapper whose member resolvers are built from <paramref name="services"/>.</summary>
-    /// <param name="services">The provider that holds the resolvers and the services they read.</param>
+    /// <summary>Creates an IMapper whose resolvers and converters are built from <paramref name="services"/>.</summary>
+    /// <param name="services">The provider that holds the resolvers, converters and the services they read.</param>
     /// <remarks>A mapper per scope keeps scoped services in their scope and needs no warm-up.</remarks>
     public IMapper CreateMapper(IServiceProvider services)
     {
@@ -86,7 +86,7 @@ public sealed class MapperConfiguration
     }
 
     private DeltaMapperException MissingProvider()
-        => new($"The member resolvers {string.Join(", ", Resolvers.Types.Select(TypeDisplay.Name))} are built from a service provider, " +
+        => new($"The member resolvers and type converters {string.Join(", ", ServiceSlots.Types.Select(TypeDisplay.Name))} are built from a service provider, " +
                "and CreateMapper() has none. Register the configuration with services.AddDeltaMapper(...) and take IMapper " +
                "from the container, or call CreateMapper(IServiceProvider) with the provider that holds them.");
 
@@ -101,8 +101,8 @@ public sealed class MapperConfiguration
     /// <summary>The routes every mapper of this configuration shares, whichever provider it is bound to.</summary>
     internal PairRoutes Routes { get; }
 
-    /// <summary>The member resolvers the maps use, each with its slot; empty when no map has one.</summary>
-    internal ResolverSlots Resolvers { get; }
+    /// <summary>The resolvers and converters the maps use, each with its slot; empty when no map has one.</summary>
+    internal ServiceSlots ServiceSlots { get; }
 
     internal object Execute(object source, Type srcType, Type dstType, MapperContext ctx)
         => Execute(source, srcType, dstType, ctx, null);
@@ -403,8 +403,8 @@ public sealed class MapperConfiguration
         Dictionary<(Type, Type), CompiledMap> maps,
         IReadOnlyList<IMappingMiddleware> middlewares,
         Dictionary<(Type, Type), TypeMapPlan> plans,
-        ResolverSlots resolvers,
+        ServiceSlots serviceSlots,
         IReadOnlyList<DuplicateRegistration> duplicateRegistrations)
         => new(maps.ToFrozenDictionary(), new MappingPipeline(middlewares), middlewares.Count > 0,
-            plans.ToFrozenDictionary(), plans.Values.ToList(), resolvers, duplicateRegistrations);
+            plans.ToFrozenDictionary(), plans.Values.ToList(), serviceSlots, duplicateRegistrations);
 }

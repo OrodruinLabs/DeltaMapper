@@ -23,8 +23,8 @@ internal static class MemberValueResolvers
     /// <remarks>A null nested value becomes <paramref name="nullResult"/>: null or a parameter fallback.</remarks>
     internal static ValueResolver? BuildValue(
         MemberPlan member,
-        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
-        ResolverSlots slots,
+        IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
+        ServiceSlots slots,
         object? nullResult)
     {
         var value = BuildUnconditionedValue(member, typeConverters, slots, nullResult);
@@ -43,8 +43,8 @@ internal static class MemberValueResolvers
 
     private static ValueResolver? BuildUnconditionedValue(
         MemberPlan member,
-        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
-        ResolverSlots slots,
+        IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
+        ServiceSlots slots,
         object? nullResult)
     {
         // An unmapped member gets no value, a parameter its fallback; only a same-named parameter keeps a raw value.
@@ -60,7 +60,7 @@ internal static class MemberValueResolvers
                 return BuildExplicit(member, slots, nullResult);
 
             case MemberMapKind.NullSubstitute:
-                return BuildNullSubstitute(member, typeConverters);
+                return BuildNullSubstitute(member, typeConverters, slots);
 
             case MemberMapKind.Unflattened:
                 return BuildUnflattened(member);
@@ -70,7 +70,7 @@ internal static class MemberValueResolvers
                 var getter = CompileGetter(member.Source.Properties[0]);
                 if (member.Conversion == ConversionKind.Incompatible)
                     return getter;
-                return ApplyConversion(member, getter, typeConverters, nullResult);
+                return ApplyConversion(member, getter, typeConverters, slots, nullResult);
             }
 
             case MemberMapKind.IncludedMember when member.Source!.Properties.Count == 2:
@@ -78,7 +78,7 @@ internal static class MemberValueResolvers
                 // An included member's property is read through the included member; a null one gives no value.
                 var readIncluded = CompileGetter(member.Source.Properties[0]);
                 var getter = CompileGetter(member.Source.Properties[1]);
-                var convert = ApplyConversion(member, getter, typeConverters, nullResult);
+                var convert = ApplyConversion(member, getter, typeConverters, slots, nullResult);
 
                 var whenNull = member.IsConstructorParameter
                                || IsNonNullableValueType(member.Type)
@@ -105,7 +105,7 @@ internal static class MemberValueResolvers
         }
     }
 
-    private static ValueResolver BuildExplicit(MemberPlan member, ResolverSlots slots, object? nullResult)
+    private static ValueResolver BuildExplicit(MemberPlan member, ServiceSlots slots, object? nullResult)
     {
         var resolver = member.Configuration!.CustomResolver!.Build(slots);
         switch (member.Conversion)
@@ -128,7 +128,8 @@ internal static class MemberValueResolvers
     /// <remarks>A value already of the member's type is assigned unchanged, as on 1.3.1.</remarks>
     private static ValueResolver BuildNullSubstitute(
         MemberPlan member,
-        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters)
+        IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
+        ServiceSlots slots)
     {
         var configured = member.Configuration!.NullSubstituteValue;
         var substitute = SubstituteAsMember(member, configured) ?? DefaultForNull(member.Type);
@@ -136,7 +137,7 @@ internal static class MemberValueResolvers
             return (_, _) => substitute;
 
         var read = BuildReader(member.SourceTypeRoot(), member.Source);
-        var convert = ApplyConversion(member, (value, _) => value, typeConverters, nullResult: null);
+        var convert = ApplyConversion(member, (value, _) => value, typeConverters, slots, nullResult: null);
         var memberType = Nullable.GetUnderlyingType(member.Type) ?? member.Type;
         return (src, ctx) => read(src, ctx) switch
         {
@@ -184,7 +185,8 @@ internal static class MemberValueResolvers
     private static ValueResolver ApplyConversion(
         MemberPlan member,
         ValueResolver read,
-        IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
+        IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
+        ServiceSlots slots,
         object? nullResult)
     {
         var name = member.Name;
@@ -230,8 +232,9 @@ internal static class MemberValueResolvers
 
             case ConversionKind.TypeConverter:
             {
-                var converter = typeConverters[(member.SourceValueType!, memberType)];
-                return (src, ctx) => converter(read(src, ctx));
+                var convert = typeConverters[(member.SourceValueType!, memberType)].Build(slots);
+                var defaultValue = DefaultForNull(memberType);
+                return (src, ctx) => read(src, ctx) is { } value ? convert(value, ctx) : defaultValue;
             }
 
             case ConversionKind.Dictionary:

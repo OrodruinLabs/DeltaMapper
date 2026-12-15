@@ -152,6 +152,12 @@ internal sealed class MemberPlan
     /// <summary>The resolver type the member maps through; null when it maps another way.</summary>
     public Type? ResolverType => Kind == MemberMapKind.Explicit ? Configuration?.CustomResolver?.ServiceType : null;
 
+    /// <summary>The converter type the provider builds for the member's type converter; null for a function.</summary>
+    public Type? ConverterType { get; init; }
+
+    /// <summary>The service type the member reads from the call's provider; null when it reads none.</summary>
+    public Type? ServiceType => ResolverType ?? ConverterType;
+
     /// <summary>The source paths this member and its Condition read; empty for Ignored or unmatched.</summary>
     /// <remarks>An unmapped member still lists the source member its name matched, which ProjectTo reads.</remarks>
     public IReadOnlyList<string> GetSourcePaths()

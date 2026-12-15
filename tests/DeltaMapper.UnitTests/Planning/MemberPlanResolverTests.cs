@@ -1,5 +1,6 @@
 using DeltaMapper.Configuration;
 using DeltaMapper.Planning;
+using DeltaMapper.Runtime;
 using FluentAssertions;
 using Xunit;
 
@@ -18,11 +19,11 @@ public class MemberPlanResolverTests
         }
     }
 
-    private static readonly Dictionary<(Type, Type), Func<object?, object?>> NoConverters = new();
+    private static readonly Dictionary<(Type, Type), TypeConverterEntry> NoConverters = new();
 
     private static TypeMapPlan Plan<TSrc, TDst>(
         Action<IMappingExpression<TSrc, TDst>>? configure = null,
-        Dictionary<(Type, Type), Func<object?, object?>>? converters = null,
+        Dictionary<(Type, Type), TypeConverterEntry>? converters = null,
         (Type, Type)[]? registeredPairs = null)
         => MemberPlanResolver.Resolve(
             new Inline<TSrc, TDst>(configure).TypeMaps[0], converters ?? NoConverters, registeredPairs ?? [], []);
@@ -215,9 +216,9 @@ public class MemberPlanResolverTests
         var profileType = typeof(Inline<,>).MakeGenericType(
             typeof(Holder<>).MakeGenericType(source), typeof(Holder<>).MakeGenericType(destination));
         var profile = (Profile)Activator.CreateInstance(profileType, [null])!;
-        var converters = new Dictionary<(Type, Type), Func<object?, object?>>();
+        var converters = new Dictionary<(Type, Type), TypeConverterEntry>();
         if (withConverter)
-            converters[(source, destination)] = value => value;
+            converters[(source, destination)] = TypeConverterEntry.OfFunc<object?, object?>(value => value);
 
         var member = MemberPlanResolver.Resolve(profile.TypeMaps[0], converters, [], []).Members.Single();
 
@@ -262,7 +263,7 @@ public class MemberPlanResolverTests
     [Fact]
     public void InterfaceMember_WithATypeConverter_PlansTheConverter()
     {
-        var converters = new Dictionary<(Type, Type), Func<object?, object?>> { [(typeof(ILocated), typeof(LocatedDto))] = v => v };
+        var converters = new Dictionary<(Type, Type), TypeConverterEntry> { [(typeof(ILocated), typeof(LocatedDto))] = TypeConverterEntry.OfFunc<object?, object?>(v => v) };
 
         var member = Plan<Holder<ILocated>, Holder<LocatedDto>>(
             converters: converters, registeredPairs: [(typeof(Located), typeof(LocatedDto))]).Members.Single();

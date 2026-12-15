@@ -15,7 +15,7 @@ public class MapperContext
     internal MapperContext(MapperConfiguration config) => Config = config;
 
     /// <summary>A context for one root map; a middleware may call <c>next</c> twice, so it records every map.</summary>
-    /// <remarks>The provider is null when the mapper keeps none; only a context with one builds resolvers.</remarks>
+    /// <remarks>The provider is null when the mapper keeps none; only a context with one builds services.</remarks>
     internal static MapperContext ForSingleRoot(MapperConfiguration config, IServiceProvider? services)
         => Fresh(config, services, config.HasMiddleware);
 
@@ -91,16 +91,16 @@ public class MapperContext
         _visited[(source, destType)] = dest;
     }
 
-    /// <summary>The call's instance of the resolver type, built from the provider on first use.</summary>
-    /// <remarks>The slot comes from <see cref="ResolverSlots"/>; the instance serves every map of the call.</remarks>
-    internal TResolver Resolver<TResolver>(int slot) where TResolver : class
+    /// <summary>The call's instance of the service type, built from the provider on first use.</summary>
+    /// <remarks>The slot comes from <see cref="ServiceSlots"/>; the instance serves every map of the call.</remarks>
+    internal TService Service<TService>(int slot) where TService : class
     {
         if (this is ResolvingMapperContext resolving)
-            return resolving.Instance<TResolver>(slot);
+            return resolving.Instance<TService>(slot);
         throw IsReadOnly
-            ? SharedContextWritten($"while resolving {typeof(TResolver).Name}")
+            ? SharedContextWritten($"while resolving {typeof(TService).Name}")
             : new DeltaMapperException(
-                $"{typeof(TResolver).Name} needs a service provider, and this mapper has none. " +
+                $"{typeof(TService).Name} needs a service provider, and this mapper has none. " +
                 "Create the mapper with MapperConfiguration.CreateMapper(IServiceProvider).");
     }
 

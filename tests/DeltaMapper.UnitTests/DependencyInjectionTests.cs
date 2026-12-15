@@ -132,6 +132,27 @@ public class DependencyInjectionTests
     }
 
     [Fact]
+    public void DI_ServiceConverter_IMapperIsScoped()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<ITagger>(new PrefixTagger(DefaultTag));
+        services.AddDeltaMapper(cfg =>
+        {
+            cfg.AddProfile(new MapsProfile(maps => maps.Add<Ticket, TicketDto>()));
+            cfg.CreateTypeConverter<int, string, NumberFormatter>();
+        });
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+
+        var inFirst = first.ServiceProvider.GetRequiredService<IMapper>();
+        inFirst.Should().BeSameAs(first.ServiceProvider.GetRequiredService<IMapper>());
+        second.ServiceProvider.GetRequiredService<IMapper>().Should().NotBeSameAs(inFirst);
+        inFirst.Map<Ticket, TicketDto>(new Ticket { Number = 1 }).Number.Should().Be($"{DefaultTag}:1");
+    }
+
+    [Fact]
     public void DI_Resolvers_SingletonConsumer_FailsUnderValidateScopes()
     {
         var services = ServicesWithResolverProfile<TagResolver>();

@@ -11,8 +11,8 @@ public static class ServiceCollectionExtensions
 {
     extension(IServiceCollection services)
     {
-        /// <summary>Registers the MapperConfiguration, an IMapper and the member resolvers the maps use.</summary>
-        /// <remarks>IMapper is scoped when maps use resolvers, else a singleton; a registered resolver stays.</remarks>
+        /// <summary>Registers the configuration, an IMapper and the resolvers and converters the maps use.</summary>
+        /// <remarks>IMapper is scoped when maps use them, else a singleton; a registered one stays.</remarks>
         public IServiceCollection AddDeltaMapper(Action<MapperConfigurationBuilder> configure)
         {
             ArgumentNullException.ThrowIfNull(services);
@@ -21,14 +21,14 @@ public static class ServiceCollectionExtensions
             configure(builder);
             var config = builder.Build();
             services.AddSingleton(config);
-            if (config.Resolvers.Count == 0)
+            if (config.ServiceSlots.Count == 0)
             {
                 services.AddSingleton(sp => sp.GetRequiredService<MapperConfiguration>().CreateMapper());
             }
             else
             {
                 services.AddScoped(sp => sp.GetRequiredService<MapperConfiguration>().CreateMapper(sp));
-                AddUnregisteredResolvers(services, config.Resolvers.Types);
+                AddUnregisteredServices(services, config.ServiceSlots.Types);
             }
 
             return services;
@@ -36,9 +36,9 @@ public static class ServiceCollectionExtensions
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
-    private static void AddUnregisteredResolvers(IServiceCollection services, IEnumerable<Type> resolverTypes)
+    private static void AddUnregisteredServices(IServiceCollection services, IEnumerable<Type> serviceTypes)
     {
-        foreach (var resolverType in resolverTypes)
-            services.TryAddTransient(resolverType);
+        foreach (var serviceType in serviceTypes)
+            services.TryAddTransient(serviceType);
     }
 }

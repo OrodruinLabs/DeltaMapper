@@ -11,7 +11,7 @@ namespace DeltaMapper.Runtime;
 public sealed class Mapper : IMapper
 {
     private readonly MapperConfiguration _config;
-    /// <summary>The provider the call's resolvers come from; kept only when a map uses a resolver.</summary>
+    /// <summary>The provider the call's services come from; kept only when a map uses one.</summary>
     private readonly IServiceProvider? _services;
     private readonly PairRoutes _routes;
     private readonly object _slotOwner;
@@ -19,7 +19,7 @@ public sealed class Mapper : IMapper
     internal Mapper(MapperConfiguration config, IServiceProvider? services)
     {
         _config = config;
-        _services = config.Resolvers.Count > 0 ? services : null;
+        _services = config.ServiceSlots.Count > 0 ? services : null;
         _routes = config.Routes;
         _slotOwner = _routes.SlotOwner;
     }
