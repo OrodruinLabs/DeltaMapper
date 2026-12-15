@@ -11,7 +11,7 @@ internal static class PlansFor
         var typeMaps = new MapsProfile(maps).TypeMaps;
         var pairs = typeMaps.Select(map => (map.SourceType, map.DestinationType)).ToList();
         return typeMaps
-            .Select(map => MemberPlanResolver.Resolve(map, new Dictionary<(Type, Type), TypeConverterEntry>(), pairs, [], skipsNullByDefault: false))
+            .Select(map => MemberPlanResolver.Resolve(map, new Dictionary<(Type, Type), TypeConverterEntry>(), pairs, [], skipsNullByDefault: false, convertsSimpleTypes: false))
             .ToDictionary(plan => (plan.SourceType, plan.DestinationType));
     }
 }

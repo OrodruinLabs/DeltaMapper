@@ -53,7 +53,7 @@ internal sealed class ContextUseAnalysis
 
     /// <summary>True when the member keeps a service or reads a parameter, or its child map or call does.</summary>
     private bool MemberUsesContext(MemberPlan member)
-        => member.ServiceType is not null
+        => member.ReadsService
            || member.Configuration is { ReadsParameters: true }
            || (TypeMapGraph.ChildMaps(member).Any()
                && (DirectChildCall.Of(member, _children) is not { } direct

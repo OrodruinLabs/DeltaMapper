@@ -1,6 +1,7 @@
 using System.Reflection;
 using DeltaMapper.Configuration;
 using DeltaMapper.Configuration.Strict;
+using DeltaMapper.Runtime;
 
 namespace DeltaMapper.Planning;
 
@@ -14,6 +15,7 @@ internal enum ConversionKind
     EnumByName,
     EnumByNumber,
     TypeConverter,
+    Simple,
     Dictionary,
     Collection,
     NestedMap,
@@ -154,6 +156,9 @@ internal sealed class MemberPlan
     public bool HasDefaultValue => Parameter is { } declared
         && (declared.HasDefaultValue || TypeInspection.ParamsElementType(declared) != null || EmptyCollectionType != null);
 
+    /// <summary>True when a registered type converter converts the member or one of its items.</summary>
+    public bool RunsConverter => Conversion == ConversionKind.TypeConverter || Element?.Conversion == ConversionKind.TypeConverter;
+
     /// <summary>True when the MapFrom lambda or Condition uses the source object itself.</summary>
     public bool ReadsWholeSource =>
         (Kind == MemberMapKind.Explicit && Configuration is { ReadsWholeSource: true })
@@ -162,11 +167,26 @@ internal sealed class MemberPlan
     /// <summary>The resolver type the member maps through; null when it maps another way.</summary>
     public Type? ResolverType => Kind == MemberMapKind.Explicit ? Configuration?.CustomResolver?.ServiceType : null;
 
-    /// <summary>The converter type the provider builds for the member's type converter; null for a function.</summary>
-    public Type? ConverterType { get; init; }
+    /// <summary>The registered type converter of a <see cref="ConversionKind.TypeConverter"/> member.</summary>
+    public TypeConverterEntry? Converter { get; init; }
 
-    /// <summary>The service type the member reads from the call's provider; null when it reads none.</summary>
-    public Type? ServiceType => ResolverType ?? ConverterType;
+    /// <summary>The converter type the provider builds for the member's type converter; null for a function.</summary>
+    public Type? ConverterType => Converter?.ServiceType;
+
+    /// <summary>How each item converts when no map serves it; null when items copy or need no conversion.</summary>
+    /// <remarks>Set for a converter or a simple conversion, with the item as the source.</remarks>
+    public MemberPlan? Element { get; init; }
+
+    /// <summary>True when each item or value converts, as no map of the pair serves it.</summary>
+    /// <param name="config">The configuration whose maps rank above the item conversion.</param>
+    public bool ItemsConvert(MapperConfiguration config)
+        => Element is { SourceValueType: { } source } && !config.CanMapElements(source, Element.Type);
+
+    /// <summary>The service types the member reads from the call's provider: its resolver and its converters.</summary>
+    public IEnumerable<Type> ServiceTypes => new[] { ResolverType, ConverterType, Element?.ConverterType }.OfType<Type>();
+
+    /// <summary>True when the member reads a service from the call's provider.</summary>
+    public bool ReadsService => ServiceTypes.Any();
 
     /// <summary>The source paths this member and its Condition read; empty for Ignored or unmatched.</summary>
     /// <remarks>An unmapped member still lists the source member its name matched, which ProjectTo reads.</remarks>
@@ -268,7 +288,7 @@ internal sealed class TypeMapPlan
 
     /// <summary>True when a hook, factory, MapFrom, Condition or converter runs; each may call the mapper.</summary>
     public bool RunsUserCode => RunsCustomCode || Members.Any(
-        member => member.Kind == MemberMapKind.Explicit || member.HasCondition || member.Conversion == ConversionKind.TypeConverter);
+        member => member.Kind == MemberMapKind.Explicit || member.HasCondition || member.RunsConverter);
 
     /// <summary>What a projection cannot express, for an error message; null when nothing blocks it.</summary>
     /// <remarks>The first hook, factory, Condition or resolver; see <see cref="TypeMapInfo"/>.</remarks>

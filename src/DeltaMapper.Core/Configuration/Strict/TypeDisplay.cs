@@ -13,6 +13,9 @@ internal static class TypeDisplay
             _ => Qualified(type, type.GetGenericArguments())
         };
 
+    /// <summary>The name as <see cref="Name"/> writes it; a question mark for a type that is not known.</summary>
+    internal static string NameOrUnknown(Type? type) => type == null ? "?" : Name(type);
+
     /// <summary>The brackets, ampersand or asterisk of an array, by-ref or pointer type.</summary>
     private static string ElementSuffix(Type type)
         => type switch

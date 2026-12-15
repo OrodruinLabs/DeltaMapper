@@ -15,6 +15,7 @@ public class RCustomer
     public string Name { get; set; } = "";
     public int Age { get; set; }
     public int? Score { get; set; }
+    public EA Tier { get; set; }
 }
 
 public class RItem
@@ -249,7 +250,7 @@ public sealed class SqliteContext(SqliteConnection connection) : SqliteBackedCon
             new ROrder
             {
                 Id = 1, Note = "first", Kind = EA.X, KindN = null, Rank = null, Shipped = true, ShippedN = null, Grade = 'A', GradeN = null, RankS = null, Created = new DateTime(2026, 1, 1),
-                Customer = new RCustomer { Id = 1, Name = "Ann", Age = 40, Score = 9 },
+                Customer = new RCustomer { Id = 1, Name = "Ann", Age = 40, Score = 9, Tier = EA.X },
                 Items = [new RItem { Id = 1, Sku = "a" }, new RItem { Id = 2, Sku = "b" }],
             },
             new ROrder

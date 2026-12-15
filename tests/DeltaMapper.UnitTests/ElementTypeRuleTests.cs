@@ -379,7 +379,7 @@ public class ElementTypeRuleTests
 
         var project = () => mapper.ProjectTo<InterfaceHolder, SetHolderDto>(source);
 
-        project.Should().Throw<DeltaMapperException>().WithMessage("*IReadOnlyList`1*HashSet`1*");
+        project.Should().Throw<DeltaMapperException>().WithMessage("*from IReadOnlyList<Person> to HashSet<PersonDto>*");
     }
 
     [Fact]
@@ -390,7 +390,7 @@ public class ElementTypeRuleTests
 
         var project = () => mapper.ProjectTo<StructHolder, SetHolderDto>(source);
 
-        project.Should().Throw<DeltaMapperException>().WithMessage("*ImmutableArray`1*HashSet`1*");
+        project.Should().Throw<DeltaMapperException>().WithMessage("*from ImmutableArray<Person> to HashSet<PersonDto>*");
     }
 
     [Fact]
@@ -409,7 +409,7 @@ public class ElementTypeRuleTests
 
         var project = () => mapper.ProjectTo<ListHolder, SetHolderDto>(source);
 
-        project.Should().Throw<DeltaMapperException>().WithMessage("*List`1*HashSet`1*");
+        project.Should().Throw<DeltaMapperException>().WithMessage("*from List<Person> to HashSet<PersonDto>*");
     }
 
     [Fact]
@@ -452,7 +452,7 @@ public class ElementTypeRuleTests
 
         var project = () => mapper.ProjectTo<ListHolder, SubclassHolderDto>(source);
 
-        project.Should().Throw<DeltaMapperException>().WithMessage("*List`1*PersonDtoList*");
+        project.Should().Throw<DeltaMapperException>().WithMessage("*from List<Person> to PersonDtoList*");
     }
 
     [Fact]
@@ -541,7 +541,7 @@ public class ElementTypeRuleTests
 
         var project = () => mapper.ProjectTo<DtoListHolder, DtoBagHolder>(source);
 
-        project.Should().Throw<DeltaMapperException>().WithMessage("*List`1*DtoBag`1*");
+        project.Should().Throw<DeltaMapperException>().WithMessage("*from List<PersonDto> to DtoBag<PersonDto>*");
     }
 
     [Fact]
@@ -562,7 +562,7 @@ public class ElementTypeRuleTests
 
         var project = () => mapper.ProjectTo<ListHolder, SetHolderDto>(source);
 
-        project.Should().Throw<DeltaMapperException>().WithMessage("*IReadOnlyList`1*HashSet`1*");
+        project.Should().Throw<DeltaMapperException>().WithMessage("*from IReadOnlyList<Person> to HashSet<PersonDto>*");
     }
 
     [Fact]

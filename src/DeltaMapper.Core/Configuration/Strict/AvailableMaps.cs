@@ -14,7 +14,7 @@ internal sealed class AvailableMaps(MapperConfiguration config)
         => member.Conversion switch
         {
             ConversionKind.NestedMap => MissingNestedPair(member),
-            ConversionKind.Collection => MissingElementPair(member.SourceElementType!, member.DestinationElementType!),
+            ConversionKind.Collection => MissingElementPair(member, member.SourceElementType!, member.DestinationElementType!),
             ConversionKind.Dictionary => MissingEntryPairs(member),
             _ => []
         };
@@ -26,9 +26,10 @@ internal sealed class AvailableMaps(MapperConfiguration config)
             yield return (declared, member.Type);
     }
 
-    private IEnumerable<(Type Source, Type Destination)> MissingElementPair(Type sourceElement, Type destinationElement)
+    /// <summary>The pair of items or values when no map serves it and no converter or simple conversion does.</summary>
+    private IEnumerable<(Type Source, Type Destination)> MissingElementPair(MemberPlan member, Type sourceElement, Type destinationElement)
     {
-        if (!config.CanMapOrCopyElements(sourceElement, destinationElement))
+        if (member.Element == null && !config.CanMapOrCopyElements(sourceElement, destinationElement))
             yield return (sourceElement, destinationElement);
     }
 
@@ -41,7 +42,7 @@ internal sealed class AvailableMaps(MapperConfiguration config)
         if (!TypeInspection.IsDirectlyAssignable(sourceKey, destinationKey)
             && !config.CanMap(sourceKey, destinationKey))
             yield return (sourceKey, destinationKey);
-        foreach (var pair in MissingElementPair(sourceValue, destinationValue))
+        foreach (var pair in MissingElementPair(member, sourceValue, destinationValue))
             yield return pair;
     }
 }

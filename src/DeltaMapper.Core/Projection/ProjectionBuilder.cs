@@ -80,7 +80,8 @@ internal static class ProjectionBuilder
             {
                 var derived = config.GetPlan(link.Source, link.Destination)
                     ?? throw new DeltaMapperException(
-                        $"The map {plan.SourceType.Name} → {plan.DestinationType.Name} links {link.Source.Name} → {link.Destination.Name}, which is not registered.");
+                        $"The map {TypeDisplay.Name(plan.SourceType)} → {TypeDisplay.Name(plan.DestinationType)} links " +
+                        $"{TypeDisplay.Name(link.Source)} → {TypeDisplay.Name(link.Destination)}, which is not registered.");
 
                 // Each arm counts the maps above it as visited, so an inherited self-reference is left out of all.
                 arms.AddRange(Visiting(link, () =>
@@ -146,7 +147,8 @@ internal static class ProjectionBuilder
                 return;
 
             throw new DeltaMapperException(
-                $"ProjectTo does not support {blocker} in {(nested ? "nested map " : "")}{plan.SourceType.Name} → {plan.DestinationType.Name}. " +
+                $"ProjectTo does not support {blocker} in {(nested ? "nested map " : "")}" +
+                $"{TypeDisplay.Name(plan.SourceType)} → {TypeDisplay.Name(plan.DestinationType)}. " +
                 "Remove it from the map configuration or use Map() instead.");
         }
 
@@ -169,7 +171,8 @@ internal static class ProjectionBuilder
                     {
                         ConversionKind.Collection => Collection(plan, member, body),
                         ConversionKind.NestedMap => Nested(plan, member, body, member.SourceValueType!),
-                        _ => body,
+                        ConversionKind.Direct => body,
+                        _ => Convert(plan, member, body),
                     };
                 }
 
@@ -185,9 +188,28 @@ internal static class ProjectionBuilder
                 }
 
                 default:
-                    return Convert(plan, member, Access(source, member.Source!));
+                    return ReadAndConvert(plan, member, source, member.Source!);
             }
         }
+
+        /// <summary>The path's value as the member; a null nullable struct on it gives what Map leaves.</summary>
+        /// <remarks>A path with no conversion keeps the leaf's default for such a null, as in 1.5.0.</remarks>
+        private Expression? ReadAndConvert(TypeMapPlan plan, MemberPlan member, Expression source, SourcePath path)
+        {
+            var (value, isPresent) = Read(source, path);
+            if (isPresent is null || member.Conversion is ConversionKind.Direct or ConversionKind.Incompatible)
+                return Convert(plan, member, Access(source, path));
+
+            return Convert(plan, member, value) is { } converted
+                ? Expression.Condition(isPresent, ConvertIfNeeded(converted, member.Type), WhenAbsent(member))
+                : null;
+        }
+
+        /// <summary>What Map leaves for a null struct on the path: a value parameter's fallback or default.</summary>
+        private static Expression WhenAbsent(MemberPlan member)
+            => IsNonNullableValueType(member.Type) && member.Fallback is { } fallback
+                ? Expression.Constant(fallback, member.Type)
+                : Expression.Default(member.Type);
 
         private Expression? Convert(TypeMapPlan plan, MemberPlan member, Expression access)
         {
@@ -203,7 +225,11 @@ internal static class ProjectionBuilder
                     return CastDefaultingNull(member, access);
 
                 case ConversionKind.EnumByName:
-                    return EnumByName(member, access);
+                    // Reading a path or a MapFrom as nullable keeps a null from reaching the CASE's no-match value.
+                    return EnumByName(member, member.Source is { IsFlattened: false } ? access : ConvertIfNeeded(access, NullableOrSame(access.Type)));
+
+                case ConversionKind.Simple:
+                    return EnumToText(access);
 
                 case ConversionKind.Collection:
                     return Collection(plan, member, access);
@@ -223,24 +249,24 @@ internal static class ProjectionBuilder
         /// <remarks>A pair none of these handles is refused, naming the type converter when one covers it.</remarks>
         private Expression? CastOrNestStruct(TypeMapPlan plan, MemberPlan member, Expression access)
         {
-            var sourceType = member.SourceValueType!;
-            if (IsComplexStruct(sourceType) && (IsComplexStruct(member.Type) || IsComplexType(member.Type))
+            if (member.SourceValueType is { } sourceType && IsComplexStruct(sourceType)
+                && (IsComplexStruct(member.Type) || IsComplexType(member.Type))
                 && config.GetPlan(sourceType, member.Type) != null)
                 return Nested(plan, member, access, sourceType);
 
             if (CastDefaultingNull(member, access) is { } cast)
                 return cast;
 
-            throw NoConversion(plan, member, sourceType);
+            throw NoConversion(plan, member, member.SourceValueType);
         }
 
         /// <summary>The refusal for a pair a projection cannot convert; names a covering type converter.</summary>
-        private static DeltaMapperException NoConversion(TypeMapPlan plan, MemberPlan member, Type sourceType)
+        private static DeltaMapperException NoConversion(TypeMapPlan plan, MemberPlan member, Type? sourceType)
             => member.ProjectionConversion == ConversionKind.TypeConverter
                 ? Refusal(plan, member,
-                    $"is converted by a type converter ({Name(sourceType)} to {Name(member.Type)}), " +
+                    $"is converted by a type converter ({TypeDisplay.NameOrUnknown(sourceType)} to {TypeDisplay.Name(member.Type)}), " +
                     "which cannot run inside a query. Use MapFrom with an expression, or map in memory.")
-                : Refusal(plan, member, $"has no conversion from {Name(sourceType)} to {Name(member.Type)}.");
+                : Refusal(plan, member, $"has no conversion from {TypeDisplay.NameOrUnknown(sourceType)} to {TypeDisplay.Name(member.Type)}.");
 
         /// <summary>Casts to the member's type; a null direct nullable leaf into a struct gives default.</summary>
         /// <remarks>The cast sits under a null test, which EF cannot strip; a flattened path fails on a null.</remarks>
@@ -248,7 +274,7 @@ internal static class ProjectionBuilder
         {
             if (Nullable.GetUnderlyingType(access.Type) is not { } valueType
                 || !IsNonNullableValueType(member.Type)
-                || member.Source is not { IsFlattened: false })
+                || member.Source is { IsFlattened: true })
                 return TryCast(access, member.Type);
 
             if (valueType == member.Type)
@@ -274,7 +300,7 @@ internal static class ProjectionBuilder
             var access = Access(source, member.Source);
             // Coalesce only makes sense when the source can actually be null.
             if (IsNonNullableValueType(access.Type))
-                return access;
+                return member.Conversion == ConversionKind.Simple ? Convert(plan, member, access) : access;
 
             if (nullIntoValueMember)
                 return CastDefaultingNull(member, access) ?? throw NoConversion(plan, member, access.Type);
@@ -296,7 +322,8 @@ internal static class ProjectionBuilder
         private static bool NeedsMapping(MemberPlan member, Expression access)
             => member.ProjectionConversion switch
             {
-                ConversionKind.EnumByName => true,
+                ConversionKind.EnumByName or ConversionKind.Simple => true,
+                ConversionKind.Incompatible => member.Conversion == ConversionKind.Simple && TryCast(access, member.Type) is null,
                 ConversionKind.NestedMap => TryCast(access, member.Type) is null,
                 ConversionKind.Collection => IsCollectionWithOtherElements(member, access) || TryCast(access, member.Type) is null,
                 _ => false,
@@ -326,10 +353,6 @@ internal static class ProjectionBuilder
                     ? System.Convert.ChangeType(value, Nullable.GetUnderlyingType(type) ?? type)
                     : substituteValue,
                 type);
-
-        /// <summary>The nullable form of a value type, else the type itself.</summary>
-        private static Type NullableOrSame(Type type)
-            => IsNonNullableValueType(type) ? typeof(Nullable<>).MakeGenericType(type) : type;
 
         // ── Nested objects and collections ──────────────────────────────────
 
@@ -374,6 +397,17 @@ internal static class ProjectionBuilder
                 elements = Expression.Call(SelectMethod.MakeGenericMethod(sourceElement, destinationElement), access,
                     Expression.Lambda(Expression.Convert(e, destinationElement), e));
             }
+            else if (member.ItemsConvert(config))
+            {
+                if (member.Element!.ProjectionConversion != ConversionKind.Simple)
+                    throw Refusal(plan, member,
+                        $"converts its items from {TypeDisplay.Name(sourceElement)} to {TypeDisplay.Name(destinationElement)} in Map, " +
+                        "which cannot run inside a query. Use MapFrom with an expression, or map in memory.");
+
+                var e = Expression.Parameter(sourceElement, "e");
+                elements = Expression.Call(SelectMethod.MakeGenericMethod(sourceElement, destinationElement), access,
+                    Expression.Lambda(EnumToText(e), e));
+            }
             else
             {
                 var pair = ElementMapPair(sourceElement, destinationElement);
@@ -406,7 +440,7 @@ internal static class ProjectionBuilder
         {
             var nestedPlan = config.GetPlan(pair.Source, pair.Destination)
                 ?? throw Refusal(plan, member,
-                    $"needs a map from {pair.Source.Name} to {pair.Destination.Name}, which is not registered.");
+                    $"needs a map from {TypeDisplay.Name(pair.Source)} to {TypeDisplay.Name(pair.Destination)}, which is not registered.");
 
             return Visiting(pair, () => Construct(nestedPlan, source, nested: true));
         }
@@ -461,11 +495,7 @@ internal static class ProjectionBuilder
                 ? Expression.Constant(null, resultType)
                 : Expression.Constant(UndefinedMarker(destinationEnum), resultType);
 
-            var distinctValues = Enum.GetValues(sourceEnum).Cast<object>()
-                .GroupBy(NumericValue)
-                .Select(g => g.First())
-                .Reverse();
-            foreach (var sourceValue in distinctValues)
+            foreach (var sourceValue in DistinctValuesLastFirst(sourceEnum))
             {
                 var name = Enum.GetName(sourceEnum, sourceValue)!;
                 if (!destinationNames.Contains(name))
@@ -488,6 +518,30 @@ internal static class ProjectionBuilder
 
             return ConvertIfNeeded(chain, member.Type);
         }
+
+        /// <summary>An enum value as its name, by a conditional chain; null for a null or an unnamed value.</summary>
+        private static Expression EnumToText(Expression access)
+        {
+            var enumType = UnderlyingOrSame(access.Type);
+            var value = access.Type == enumType ? access : Expression.Property(access, nameof(Nullable<int>.Value));
+            Expression chain = Expression.Constant(null, typeof(string));
+            foreach (var enumValue in DistinctValuesLastFirst(enumType))
+            {
+                chain = Expression.Condition(
+                    Expression.Equal(value, Expression.Constant(enumValue, enumType)),
+                    Expression.Constant(Enum.GetName(enumType, enumValue), typeof(string)),
+                    chain);
+            }
+
+            return access.Type == enumType
+                ? chain
+                : Expression.Condition(
+                    Expression.Equal(access, Expression.Constant(null, access.Type)), Expression.Constant(null, typeof(string)), chain);
+        }
+
+        /// <summary>One value of each number an enum defines, last first, so a chain tests the first first.</summary>
+        private static IEnumerable<object> DistinctValuesLastFirst(Type enumType)
+            => Enum.GetValues(enumType).Cast<object>().GroupBy(NumericValue).Select(group => group.First()).Reverse();
 
         private static decimal NumericValue(Type enumType, string name) => NumericValue(Enum.Parse(enumType, name));
 
@@ -521,8 +575,15 @@ internal static class ProjectionBuilder
         // ── Helpers ─────────────────────────────────────────────────────────
 
         /// <summary>The path's value; a null nullable struct on it gives the leaf's default, as Map does.</summary>
-        /// <remarks>The member an include names stays unguarded, as in 1.3.1: a null one fails.</remarks>
         private static Expression Access(Expression source, SourcePath path)
+        {
+            var (value, isPresent) = Read(source, path);
+            return isPresent is null ? value : Expression.Condition(isPresent, value, Expression.Default(value.Type));
+        }
+
+        /// <summary>The path's value and the test that each nullable struct on it has one; null for none.</summary>
+        /// <remarks>The member an include names stays unguarded, as in 1.3.1: a null one fails.</remarks>
+        private static (Expression Value, Expression? IsPresent) Read(Expression source, SourcePath path)
         {
             var access = source;
             var presentChecks = new List<Expression>();
@@ -536,9 +597,7 @@ internal static class ProjectionBuilder
                 access = Expression.Property(owner, property);
             }
 
-            return presentChecks.Count == 0
-                ? access
-                : Expression.Condition(presentChecks.Aggregate(Expression.AndAlso), access, Expression.Default(access.Type));
+            return (access, presentChecks.Count == 0 ? null : presentChecks.Aggregate(Expression.AndAlso));
         }
 
         /// <summary>The cast to <paramref name="type"/>, or null when no conversion exists for the pair.</summary>
@@ -564,9 +623,7 @@ internal static class ProjectionBuilder
             => expression.Type == type ? expression : Expression.Convert(expression, type);
 
         private static DeltaMapperException Refusal(TypeMapPlan plan, MemberPlan member, string reason)
-            => new($"Cannot project {plan.SourceType.Name} → {plan.DestinationType.Name}: member '{member.Name}' {reason}");
-
-        private static string Name(Type? type) => type == null ? "?" : Nullable.GetUnderlyingType(type) is { } u ? u.Name + "?" : type.Name;
+            => new($"Cannot project {TypeDisplay.Name(plan.SourceType)} → {TypeDisplay.Name(plan.DestinationType)}: member '{member.Name}' {reason}");
     }
 
     /// <summary>Rewrites references to one parameter to another expression.</summary>

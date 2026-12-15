@@ -18,8 +18,7 @@ internal sealed class ServiceSlots
     internal static ServiceSlots In(IEnumerable<TypeMapPlan> plans)
         => new([.. plans
             .SelectMany(plan => plan.Members)
-            .Select(member => member.ServiceType)
-            .OfType<Type>()
+            .SelectMany(member => member.ServiceTypes)
             .Distinct()]);
 
     /// <summary>The service types, in slot order.</summary>

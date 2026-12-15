@@ -26,12 +26,11 @@ internal static class MemberValueResolvers
     /// <remarks>A null nested value becomes <paramref name="nullResult"/>; a skipped null gives Skip.</remarks>
     internal static ValueResolver? BuildValue(
         MemberPlan member,
-        IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
         ServiceSlots slots,
         object? nullResult,
         bool skipsNull)
     {
-        var value = BuildUnconditionedValue(member, typeConverters, slots, nullResult, skipsNull);
+        var value = BuildUnconditionedValue(member, slots, nullResult, skipsNull);
         if (value == null) return null;
 
         var predicate = member.ConditionIsEvaluated ? member.Configuration?.ConditionPredicate : null;
@@ -47,7 +46,6 @@ internal static class MemberValueResolvers
 
     private static ValueResolver? BuildUnconditionedValue(
         MemberPlan member,
-        IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
         ServiceSlots slots,
         object? nullResult,
         bool skipsNull)
@@ -65,23 +63,23 @@ internal static class MemberValueResolvers
                 return BuildExplicit(member, slots, nullResult, skipsNull);
 
             case MemberMapKind.NullSubstitute:
-                return BuildNullSubstitute(member, typeConverters, slots);
+                return BuildNullSubstitute(member, slots);
 
             case MemberMapKind.Unflattened:
                 return BuildUnflattened(member, skipsNull);
 
             case MemberMapKind.SourceMember when member.Source!.Properties.Count == 1:
-                return Converted(member, CompileGetter(member.Source.Properties[0]), typeConverters, slots, nullResult, skipsNull);
+                return Converted(member, CompileGetter(member.Source.Properties[0]), slots, nullResult, skipsNull);
 
             case MemberMapKind.IncludedMember when member.Source!.Properties.Count == 2:
             {
                 // An included member's property is read through the included member; a null one gives no value.
                 if (skipsNull)
-                    return Converted(member, BuildReader(member.SourceTypeRoot(), member.Source), typeConverters, slots, nullResult, skipsNull);
+                    return Converted(member, BuildReader(member.SourceTypeRoot(), member.Source), slots, nullResult, skipsNull);
 
                 var readIncluded = CompileGetter(member.Source.Properties[0]);
                 var getter = CompileGetter(member.Source.Properties[1]);
-                var convert = ApplyConversion(member, getter, typeConverters, slots, nullResult);
+                var convert = ApplyConversion(member, getter, slots, nullResult);
 
                 var whenNull = member.IsConstructorParameter
                                || IsNonNullableValueType(member.Type)
@@ -95,43 +93,48 @@ internal static class MemberValueResolvers
             }
 
             default:
-            {
-                // Flattening reads the chain null-safely; null into a non-nullable value type assigns nothing (1.2.0).
-                var read = BuildReader(member.SourceTypeRoot(), member.Source!);
-                var skipsAnyNull = skipsNull || IsNonNullableValueType(member.Type);
-                return (src, ctx) =>
-                {
-                    var value = read(src, ctx);
-                    return value == null && skipsAnyNull ? Skip : value;
-                };
-            }
+                return BuildFlattened(member, slots, nullResult, skipsNull);
         }
+    }
+
+    /// <summary>A flattened leaf, read null-safely; a null assigns nothing into a value type or if skipping.</summary>
+    private static ValueResolver BuildFlattened(MemberPlan member, ServiceSlots slots, object? nullResult, bool skipsNull)
+    {
+        var read = BuildReader(member.SourceTypeRoot(), member.Source!);
+        var skipsAnyNull = skipsNull || IsNonNullableValueType(member.Type);
+        if (member.Conversion == ConversionKind.Direct)
+            return (src, ctx) =>
+            {
+                var value = read(src, ctx);
+                return value == null && skipsAnyNull ? Skip : value;
+            };
+
+        var convert = ApplyConversion(member, Unchanged, slots, nullResult);
+        return (src, ctx) => read(src, ctx) is { } value ? convert(value, ctx) : skipsAnyNull ? Skip : null;
     }
 
     private static ValueResolver BuildExplicit(MemberPlan member, ServiceSlots slots, object? nullResult, bool skipsNull)
     {
         var resolver = member.Configuration!.CustomResolver!.Build(slots);
         return skipsNull
-            ? SkippingNull(resolver, ConvertExplicit(member, Unchanged, nullResult))
-            : ConvertExplicit(member, resolver, nullResult);
+            ? SkippingNull(resolver, ConvertExplicit(member, Unchanged, slots, nullResult))
+            : ConvertExplicit(member, resolver, slots, nullResult);
     }
 
     /// <summary>The value of a MapFrom as the member holds it: a collection or nested object is mapped.</summary>
-    private static ValueResolver ConvertExplicit(MemberPlan member, ValueResolver read, object? nullResult)
+    private static ValueResolver ConvertExplicit(MemberPlan member, ValueResolver read, ServiceSlots slots, object? nullResult)
     {
         switch (member.Conversion)
         {
             case ConversionKind.Collection:
             {
-                var se = member.SourceElementType!;
-                var de = member.DestinationElementType!;
-                var collectionType = member.Type;
-                return (src, ctx) => CollectionMaterializer.MapCollection(read(src, ctx), se, de, collectionType, ctx);
+                var element = ElementConverterOf(member, slots);
+                return (src, ctx) => CollectionMaterializer.MapCollection(read(src, ctx), member, element, ctx);
             }
             case ConversionKind.NestedMap:
                 return MapNested(member, read, nullResult);
             default:
-                return read;
+                return ApplyConversion(member, read, slots, nullResult);
         }
     }
 
@@ -144,15 +147,14 @@ internal static class MemberValueResolvers
     private static ValueResolver Converted(
         MemberPlan member,
         ValueResolver read,
-        IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
         ServiceSlots slots,
         object? nullResult,
         bool skipsNull)
     {
         if (!skipsNull)
-            return ApplyConversion(member, read, typeConverters, slots, nullResult);
+            return ApplyConversion(member, read, slots, nullResult);
 
-        var skipping = SkippingNull(read, ApplyConversion(member, Unchanged, typeConverters, slots, nullResult));
+        var skipping = SkippingNull(read, ApplyConversion(member, Unchanged, slots, nullResult));
         return member.Conversion == ConversionKind.Collection
             ? (src, ctx) => ctx.IsProxyMapping ? Skip : skipping(src, ctx)
             : skipping;
@@ -162,7 +164,6 @@ internal static class MemberValueResolvers
     /// <remarks>A value already of the member's type is assigned unchanged, as on 1.3.1.</remarks>
     private static ValueResolver BuildNullSubstitute(
         MemberPlan member,
-        IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
         ServiceSlots slots)
     {
         var configured = member.Configuration!.NullSubstituteValue;
@@ -171,7 +172,7 @@ internal static class MemberValueResolvers
             return (_, _) => substitute;
 
         var read = BuildReader(member.SourceTypeRoot(), member.Source);
-        var convert = ApplyConversion(member, Unchanged, typeConverters, slots, nullResult: null);
+        var convert = ApplyConversion(member, Unchanged, slots, nullResult: null);
         var memberType = Nullable.GetUnderlyingType(member.Type) ?? member.Type;
         return (src, ctx) => read(src, ctx) switch
         {
@@ -274,7 +275,6 @@ internal static class MemberValueResolvers
     private static ValueResolver ApplyConversion(
         MemberPlan member,
         ValueResolver read,
-        IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
         ServiceSlots slots,
         object? nullResult)
     {
@@ -321,21 +321,27 @@ internal static class MemberValueResolvers
 
             case ConversionKind.TypeConverter:
             {
-                var convert = typeConverters[(member.SourceValueType!, memberType)].Build(slots);
+                var convert = member.Converter!.Build(slots);
                 var defaultValue = DefaultForNull(memberType);
-                return (src, ctx) => read(src, ctx) is { } value ? convert(value, ctx) : defaultValue;
+                return (src, ctx) => read(src, ctx) is { } value ? convert(value, ctx) ?? defaultValue : defaultValue;
+            }
+
+            case ConversionKind.Simple:
+            {
+                var convert = SimpleConversions.Build(member.SourceValueType!, memberType, name);
+                var onNull = NullSimply(member);
+                return (src, ctx) => read(src, ctx) is { } value ? convert(value) : onNull();
             }
 
             case ConversionKind.Dictionary:
-                return CollectionMaterializer.BuildDictionary(member, read);
+                return CollectionMaterializer.BuildDictionary(member, read, ElementConverterOf(member, slots));
 
             case ConversionKind.Collection:
             {
-                var se = member.SourceElementType!;
-                var de = member.DestinationElementType!;
+                var element = ElementConverterOf(member, slots);
                 return (src, ctx) => ctx.IsProxyMapping
                     ? Skip
-                    : CollectionMaterializer.MapCollection(read(src, ctx), se, de, memberType, ctx);
+                    : CollectionMaterializer.MapCollection(read(src, ctx), member, element, ctx);
             }
 
             case ConversionKind.NestedMap:
@@ -344,6 +350,29 @@ internal static class MemberValueResolvers
             default:
                 return read;
         }
+    }
+
+    /// <summary>The converter of the member's items or dictionary values; null when none needs one.</summary>
+    private static ElementConverter? ElementConverterOf(MemberPlan member, ServiceSlots slots)
+        => member.Element is { } element
+            ? new ElementConverter(ApplyConversion(element, Unchanged, slots, nullResult: null), member.Name, element.Type)
+            : null;
+
+    /// <summary>What a null becomes in a simple conversion: null, a value type's default, or an enum error.</summary>
+    private static Func<object?> NullSimply(MemberPlan member)
+    {
+        var memberType = member.Type;
+        if (!memberType.IsEnum)
+            return DefaultOf(memberType);
+
+        var failure = MappingMessage.NullIntoNonNullableEnum(member.Name, memberType.Name);
+        return () => throw new DeltaMapperException(failure);
+    }
+
+    private static Func<object?> DefaultOf(Type memberType)
+    {
+        var defaultValue = DefaultForNull(memberType);
+        return () => defaultValue;
     }
 
     /// <summary>Maps the value through the declared type's map, or the held instance's for an interface.</summary>

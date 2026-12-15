@@ -13,29 +13,32 @@ internal static class CollectionMaterializer
     /// <summary>Maps a source collection to a destination collection; null in, null out.</summary>
     internal static object? MapCollection(
         object? sourceCollection,
-        Type srcElementType,
-        Type dstElementType,
-        Type dstCollectionType,
+        MemberPlan member,
+        ElementConverter? converter,
         MapperContext ctx)
     {
         if (sourceCollection == null)
             return null;
 
+        var srcElementType = member.SourceElementType!;
+        var dstElementType = member.DestinationElementType!;
+
         var enumerable = (System.Collections.IEnumerable)sourceCollection;
         var directAssign = IsDirectlyAssignable(srcElementType, dstElementType);
         var elementSource = ctx.Config.SelectMapSource(srcElementType, dstElementType);
+        var convert = member.ItemsConvert(ctx.Config) ? converter : null;
         var capacity = enumerable is System.Collections.ICollection c ? c.Count : 0;
         List<object> items = new(capacity);
         foreach (var item in enumerable)
         {
-            if (item == null)
-            {
+            if (!directAssign && convert != null)
+                items.Add(convert.Convert(item, ctx)!);
+            else if (item == null)
                 items.Add(null!);
-                continue;
-            }
-            items.Add(directAssign ? item : ctx.Config.ExecuteElement(item, elementSource, ctx));
+            else
+                items.Add(directAssign ? item : ctx.Config.ExecuteElement(item, elementSource, ctx));
         }
-        return CreateCollection(dstCollectionType, dstElementType, items);
+        return CreateCollection(member.Type, dstElementType, items);
     }
 
     private static object CreateCollection(Type destCollectionType, Type elementType, List<object> items)
@@ -56,7 +59,7 @@ internal static class CollectionMaterializer
         return list;
     }
 
-    internal static ValueResolver BuildDictionary(MemberPlan member, ValueResolver read)
+    internal static ValueResolver BuildDictionary(MemberPlan member, ValueResolver read, ElementConverter? valueConverter)
     {
         IsDictionaryMapping(member.SourceValueType!, member.Type,
             out var srcKeyType, out var srcValType, out var dstKeyType, out var dstValType);
@@ -82,6 +85,7 @@ internal static class CollectionMaterializer
             if (srcDict == null) return null;
 
             var valueSource = ctx.Config.SelectMapSource(sVal, dVal);
+            var convert = member.ItemsConvert(ctx.Config) ? valueConverter : null;
             var newDict = (System.Collections.IDictionary)Activator.CreateInstance(dstDictType)!;
             foreach (var kvp in (System.Collections.IEnumerable)srcDict)
             {
@@ -95,7 +99,9 @@ internal static class CollectionMaterializer
                     newDict[key] = null;
                     continue;
                 }
-                var val = valAssignable ? entryVal : ctx.Config.ExecuteElement(entryVal, valueSource, ctx);
+                var val = valAssignable ? entryVal
+                    : convert != null ? convert.Convert(entryVal, ctx)
+                    : ctx.Config.ExecuteElement(entryVal, valueSource, ctx);
                 newDict[key] = val;
             }
             return newDict;

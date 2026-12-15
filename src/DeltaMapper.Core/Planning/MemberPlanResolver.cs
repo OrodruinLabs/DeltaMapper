@@ -16,9 +16,10 @@ internal static class MemberPlanResolver
         IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
         IReadOnlyCollection<(Type Source, Type Destination)> registeredPairs,
         IReadOnlyList<(Type Source, Type Destination)> links,
-        bool skipsNullByDefault)
+        bool skipsNullByDefault,
+        bool convertsSimpleTypes)
     {
-        var resolver = new Resolver(typeMap, typeConverters, registeredPairs, links, skipsNullByDefault);
+        var resolver = new Resolver(typeMap, typeConverters, registeredPairs, links, skipsNullByDefault, convertsSimpleTypes);
         return resolver.Resolve();
     }
 
@@ -37,7 +38,8 @@ internal static class MemberPlanResolver
         IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
         IReadOnlyCollection<(Type Source, Type Destination)> registeredPairs,
         IReadOnlyList<(Type Source, Type Destination)> links,
-        bool skipsNullByDefault)
+        bool skipsNullByDefault,
+        bool convertsSimpleTypes)
     {
         private readonly bool _skipsNull = typeMap.SkipsNullSourceMembers ?? skipsNullByDefault;
         private readonly Type _srcType = typeMap.SourceType;
@@ -241,7 +243,8 @@ internal static class MemberPlanResolver
                     Conversion = conversion,
                     ProjectionConversion = projection ?? conversion,
                     SourceValueType = valueType,
-                    ConverterType = ConverterServiceOf(conversion, valueType, type),
+                    Converter = conversion == ConversionKind.TypeConverter && valueType != null ? ConverterFor(valueType, type) : null,
+                    Element = ElementPlan(name, conversion, valueType, type, sourceElement, destinationElement),
                     SourceElementType = sourceElement,
                     DestinationElementType = destinationElement,
                     NestedSource = nestedSource,
@@ -277,6 +280,9 @@ internal static class MemberPlanResolver
                     if (returnType != null && !IsDirectlyAssignable(returnType, type)
                         && IsUnbuildableCollectionPair(returnType, type))
                         return Make(MemberMapKind.Explicit, conversion: ConversionKind.NestedMap, sourceValueType: returnType);
+                    if (returnType != null && !IsDirectlyAssignable(returnType, type) && ScalarConversion(returnType, type) is { } scalar)
+                        return Make(MemberMapKind.Explicit, conversion: scalar.Conversion, sourceValueType: returnType,
+                            projection: scalar.Projection);
                     return Make(MemberMapKind.Explicit, sourceValueType: returnType);
                 }
 
@@ -355,10 +361,16 @@ internal static class MemberPlanResolver
         private BoundSource Bind(MemberMapKind kind, SourcePath path, Type type)
             => new(kind, path, Classify(path.LeafType, type));
 
-        private static BoundSource BindFlattened(MemberMapKind kind, SourcePath path, Type type)
+        private BoundSource BindFlattened(MemberMapKind kind, SourcePath path, Type type)
         {
-            var conversion = CanAssignFlattenedLeaf(path.LeafType, type) ? ConversionKind.Direct : ConversionKind.Incompatible;
-            return new BoundSource(kind, path, new Classified(conversion, conversion, null, null));
+            if (CanAssignFlattenedLeaf(path.LeafType, type))
+                return new BoundSource(kind, path, new Classified(ConversionKind.Direct, ConversionKind.Direct, null, null));
+
+            // A leaf keeps the projection it had without the option, a cast or a refusal; an enum pair is new, by name.
+            var classified = ScalarConversion(path.LeafType, type) is { } scalar
+                ? scalar with { Projection = scalar.Conversion is ConversionKind.Simple or ConversionKind.EnumByName ? scalar.Projection : ConversionKind.Incompatible }
+                : new Classified(ConversionKind.Incompatible, ConversionKind.Incompatible, null, null);
+            return new BoundSource(kind, path, classified);
         }
 
         /// <summary>The source a NullSubstitute reads; none for a flattened leaf that cannot be the member.</summary>
@@ -372,7 +384,7 @@ internal static class MemberPlanResolver
             if (source.Path.IsFlattened && source.Classified.Conversion == ConversionKind.Incompatible)
                 return IsNumericWidening(leaf, type) ? source with { Classified = Classify(leaf, type) } : null;
 
-            return KeepsEnumNumber(source.Classified, leaf, type, substitute)
+            return !source.Path.IsFlattened && KeepsEnumNumber(source.Classified, leaf, type, substitute)
                 ? source with { Classified = source.Classified with
                     { Conversion = ConversionKind.EnumByNumber, Projection = ConversionKind.EnumByNumber } }
                 : source;
@@ -467,7 +479,7 @@ internal static class MemberPlanResolver
                 source, destination, out var sourceElement, out var destinationElement);
 
             // A type converter ranks above a dictionary, collection or nested map, and below earlier conversions.
-            var converted = typeConverters.ContainsKey((source, destination))
+            var converted = ConverterFor(source, destination) != null
                             && withoutConverters is ConversionKind.Dictionary or ConversionKind.Collection
                                 or ConversionKind.NestedMap or ConversionKind.Incompatible;
             if (!converted && withoutConverters == ConversionKind.Incompatible
@@ -475,16 +487,87 @@ internal static class MemberPlanResolver
                 return new Classified(
                     ConversionKind.NestedMap, withoutConverters, sourceElement, destinationElement, nestedSource);
 
+            if (!converted && withoutConverters == ConversionKind.Incompatible && HandlesSimply(source, destination))
+                return new Classified(ConversionKind.Simple, ProjectionOfSimple(source, destination), null, null);
+
             var conversion = converted ? ConversionKind.TypeConverter : withoutConverters;
             var projection = withoutConverters == ConversionKind.Incompatible ? conversion : withoutConverters;
             return new Classified(conversion, projection, sourceElement, destinationElement);
         }
 
-        /// <summary>The converter type the provider builds for a covered member; null for a function.</summary>
-        private Type? ConverterServiceOf(ConversionKind conversion, Type? sourceType, Type memberType)
-            => conversion == ConversionKind.TypeConverter && sourceType != null
-                ? typeConverters[(sourceType, memberType)].ServiceType
+        /// <summary>The converter registered for the pair; with the option on, its nullable forms too.</summary>
+        /// <remarks>The exact pair first, then each nullable form, so the table never bypasses a converter.</remarks>
+        private TypeConverterEntry? ConverterFor(Type source, Type destination)
+        {
+            var exact = typeConverters.GetValueOrDefault((source, destination));
+            if (exact != null || !convertsSimpleTypes)
+                return exact;
+
+            var sources = new[] { UnderlyingOrSame(source), NullableOrSame(UnderlyingOrSame(source)) };
+            var destinations = new[] { UnderlyingOrSame(destination), NullableOrSame(UnderlyingOrSame(destination)) };
+            return destinations
+                .SelectMany(to => sources.Select(from => typeConverters.GetValueOrDefault((from, to))))
+                .FirstOrDefault(entry => entry != null);
+        }
+
+        /// <summary>How each item converts when no map serves it; null when items copy or need no conversion.</summary>
+        private MemberPlan? ElementPlan(
+            string name, ConversionKind conversion, Type? valueType, Type type, Type? sourceElement, Type? destinationElement)
+        {
+            if (conversion == ConversionKind.Collection && sourceElement != null && destinationElement != null)
+                return ConvertingElement(name, sourceElement, destinationElement);
+
+            return conversion == ConversionKind.Dictionary && valueType != null
+                   && IsDictionaryMapping(valueType, type, out _, out var sourceValue, out _, out var destinationValue)
+                ? ConvertingElement(name, sourceValue, destinationValue)
                 : null;
+        }
+
+        /// <summary>The conversion of one item: a converter first, else the option's conversions.</summary>
+        private MemberPlan? ConvertingElement(string name, Type source, Type destination)
+        {
+            if (IsDirectlyAssignable(source, destination))
+                return null;
+
+            var converter = ConverterFor(source, destination);
+            var conversion = converter != null
+                ? ConversionKind.TypeConverter
+                : ScalarConversion(source, destination)?.Conversion;
+            return conversion is not { } kind
+                ? null
+                : new MemberPlan
+                {
+                    Name = name,
+                    Type = destination,
+                    Kind = MemberMapKind.SourceMember,
+                    Conversion = kind,
+                    ProjectionConversion = kind == ConversionKind.Simple ? ProjectionOfSimple(source, destination) : ConversionKind.Incompatible,
+                    SourceValueType = source,
+                    Converter = converter,
+                };
+        }
+
+        private bool HandlesSimply(Type source, Type destination)
+            => convertsSimpleTypes && SimpleConversions.Handles(source, destination);
+
+        /// <summary>A query runs enum to text; every other pair it casts or refuses, as without the option.</summary>
+        private static ConversionKind ProjectionOfSimple(Type source, Type destination)
+            => SimpleConversions.RunsInQuery(source, destination) ? ConversionKind.Simple : ConversionKind.Incompatible;
+
+        /// <summary>How a leaf or a MapFrom result becomes the member: today's rules, a converter, the table.</summary>
+        /// <remarks>Null when the option is off or the pair is not a scalar one.</remarks>
+        private Classified? ScalarConversion(Type source, Type destination)
+        {
+            if (!convertsSimpleTypes)
+                return null;
+
+            var classified = Classify(source, destination);
+            return classified.Conversion is ConversionKind.NumericWidening or ConversionKind.SameEnumNullability
+                or ConversionKind.NullableToValue or ConversionKind.EnumByName or ConversionKind.TypeConverter
+                or ConversionKind.Simple
+                ? classified
+                : null;
+        }
 
         /// <summary>How Map maps a member declared as an interface; none when no registered map takes it.</summary>
         /// <remarks>The interface's own map, else the held instance's class map; ProjectTo has no instance.</remarks>

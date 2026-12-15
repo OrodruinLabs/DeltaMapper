@@ -14,7 +14,6 @@ internal static class TypeMapCompiler
     /// <remarks>With middleware no child is called directly; the context flag is read only without it.</remarks>
     internal static Dictionary<(Type, Type), CompiledMap> CompileAll(
         IReadOnlyDictionary<(Type, Type), TypeMapPlan> plans,
-        IReadOnlyDictionary<(Type, Type), TypeConverterEntry> typeConverters,
         ServiceSlots slots,
         bool hasMiddleware,
         bool fillsExistingInPlace)
@@ -27,7 +26,7 @@ internal static class TypeMapCompiler
             TypeMapPlan plan, Func<(Type, Type), LambdaExpression?> newInlinedBodyOf)
             => new TypeMapExpressionBuilder(
                 plan, children, identity,
-                (member, skipsNull) => BuildValue(member, typeConverters, slots, NullResultOf(member), skipsNull),
+                (member, skipsNull) => BuildValue(member, slots, NullResultOf(member), skipsNull),
                 fillsExistingInPlace, newInlinedBodyOf).Build();
         var leafChildren = new LeafChildBodies(plans, identity, plan => BodyOf(plan, _ => null));
         foreach (var ((sourceType, destinationType), plan) in plans)

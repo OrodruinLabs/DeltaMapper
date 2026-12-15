@@ -70,6 +70,51 @@ internal static class EnumConversion
         return true;
     }
 
+    /// <summary>The name of an enum value as text; a [Flags] value gives its names joined by a comma.</summary>
+    /// <remarks>False for a value, or a part of one, that has no name.</remarks>
+    internal static bool TryFormatName(object value, out object? result)
+    {
+        var text = ((Enum)value).ToString();
+        var named = AllPartsNamed(text, GetOrCreateEnumNameMap(value.GetType()));
+        result = named ? text : null;
+        return named;
+    }
+
+    /// <summary>The conversion of text to an enum value by name: exact case first, then ignoring case.</summary>
+    /// <remarks>A comma list is read only for a [Flags] enum; the text of a number is no name.</remarks>
+    internal static ConversionAttempt NameParser(Type enumType)
+    {
+        var exact = new Dictionary<string, ulong>(StringComparer.Ordinal);
+        var ignoringCase = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in Enum.GetNames(enumType))
+        {
+            var bits = ToUInt64(Enum.Parse(enumType, name));
+            exact[name] = bits;
+            ignoringCase.TryAdd(name, bits);
+        }
+
+        var readsLists = enumType.IsDefined(typeof(FlagsAttribute), false);
+        return (object text, out object? result) =>
+        {
+            ulong combined = 0;
+            var parts = readsLists ? ((string)text).Split(',') : [(string)text];
+            foreach (var part in parts)
+            {
+                var name = part.Trim();
+                if (!exact.TryGetValue(name, out var bits) && !ignoringCase.TryGetValue(name, out bits))
+                {
+                    result = null;
+                    return false;
+                }
+
+                combined |= bits;
+            }
+
+            result = Enum.ToObject(enumType, combined);
+            return true;
+        };
+    }
+
     private static bool AllPartsNamed(string composite, FrozenSet<string> dstNames)
     {
         foreach (var part in composite.Split(',', StringSplitOptions.TrimEntries))

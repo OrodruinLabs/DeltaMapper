@@ -23,6 +23,15 @@ internal static class MatchingRules
                     => $"{StrictMessage.Member(plan, member.Name)} is converted by a type converter ('{TypeDisplay.Name(source)}' to " +
                        $"'{TypeDisplay.Name(member.Type)}') in Map, which ProjectTo cannot run: it maps the member without the " +
                        "converter, or refuses the query. Use MapFrom with an expression, or map in memory.",
+                { Conversion: ConversionKind.Simple, SourceValueType: { } source } when member.ProjectionConversion != ConversionKind.Simple
+                    => $"{StrictMessage.Member(plan, member.Name)} converts '{TypeDisplay.Name(source)}' to " +
+                       $"'{TypeDisplay.Name(member.Type)}' with ConvertSimpleTypes in Map, which ProjectTo does not do: it casts the " +
+                       "member without a check, or refuses the query. Convert it with MapFrom and an expression, so both agree.",
+                { Element: { } item } when (member.Conversion == ConversionKind.Dictionary
+                                            || item.ProjectionConversion != ConversionKind.Simple)
+                                           && member.ItemsConvert(input.Configuration)
+                    => $"{StrictMessage.Member(plan, member.Name)} converts its items from '{TypeDisplay.Name(item.SourceValueType!)}' to " +
+                       $"'{TypeDisplay.Name(item.Type)}' in Map, which ProjectTo refuses. Use MapFrom with an expression, or map in memory.",
                 { IsNameMatchWithoutConversion: true, SourceValueType: { } source } when !namedByIncompatibleMemberTypes
                     => $"{StrictMessage.Member(plan, member.Name)} reads '{TypeDisplay.Name(source)}' into '{TypeDisplay.Name(member.Type)}' " +
                        "by name. Map has no conversion for the pair, so it leaves the member or throws, while ProjectTo casts it, " +

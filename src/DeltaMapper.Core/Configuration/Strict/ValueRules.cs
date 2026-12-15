@@ -24,8 +24,11 @@ internal static class ValueRules
                 : null);
 
     /// <summary>What Map does with a null: an enum conversion throws, any other gives the member's default.</summary>
+    /// <remarks>A null flattened leaf assigns nothing, so it never throws.</remarks>
     private static string NullOutcome(MemberPlan member)
-        => member.Conversion is ConversionKind.SameEnumNullability or ConversionKind.EnumByName
+        => member.Source is not { IsFlattened: true }
+           && (member.Conversion is ConversionKind.SameEnumNullability or ConversionKind.EnumByName
+               || (member.Conversion == ConversionKind.Simple && member.Type.IsEnum))
             ? "Map throws for a null source value"
             : $"Map gives default('{TypeDisplay.Name(member.Type)}') for a null source value";
 

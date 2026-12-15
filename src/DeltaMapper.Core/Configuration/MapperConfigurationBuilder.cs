@@ -16,6 +16,7 @@ public sealed class MapperConfigurationBuilder
     private bool _fillsExistingDestinationsInPlace;
     private bool _usesGeneratedMaps;
     private bool _skipsNullSourceMembers;
+    private bool _convertsSimpleTypes;
 
     /// <summary>Adds a mapping profile by type (instantiates via parameterless constructor).</summary>
     public MapperConfigurationBuilder AddProfile<TProfile>() where TProfile : Profile, new()
@@ -139,10 +140,18 @@ public sealed class MapperConfigurationBuilder
     }
 
     /// <summary>Leaves a destination member as it is when its source value reads null, in every runtime map.</summary>
-    /// <remarks>A map opts out with <c>SkipNullSourceMembers(false)</c>; generated maps use the attribute.</remarks>
+    /// <remarks>Off per map: <c>SkipNullSourceMembers(false)</c>. Generated: <c>[SkipNullSourceMembers]</c>.</remarks>
     public MapperConfigurationBuilder SkipNullSourceMembers()
     {
         _skipsNullSourceMembers = true;
+        return this;
+    }
+
+    /// <summary>Converts enums, numbers, text, dates and Guids; in Map, a value that does not fit throws.</summary>
+    /// <remarks>Runtime maps only, not <c>[GenerateMap]</c> pairs. A registered converter ranks above it.</remarks>
+    public MapperConfigurationBuilder ConvertSimpleTypes()
+    {
+        _convertsSimpleTypes = true;
         return this;
     }
 
@@ -192,9 +201,9 @@ public sealed class MapperConfigurationBuilder
                 pair => pair,
                 pair => MemberPlanResolver.Resolve(
                     inheritance.EffectiveConfiguration(pair), _typeConverters, latestMaps.Keys, inheritance.DerivedOf(pair),
-                    _skipsNullSourceMembers));
+                    _skipsNullSourceMembers, _convertsSimpleTypes));
         var serviceSlots = ServiceSlots.In(latestPlans.Values);
-        var compiled = TypeMapCompiler.CompileAll(latestPlans, _typeConverters, serviceSlots, _middlewares.Count > 0, _fillsExistingDestinationsInPlace);
+        var compiled = TypeMapCompiler.CompileAll(latestPlans, serviceSlots, _middlewares.Count > 0, _fillsExistingDestinationsInPlace);
 
         var buildErrors = ConfigurationValidator.BuildErrors(latestPlans.Values);
         if (buildErrors.Count > 0)

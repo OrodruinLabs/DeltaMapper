@@ -18,6 +18,11 @@ internal static class TypeInspection
     /// <summary>The type a <see cref="Nullable{T}"/> holds, else <paramref name="type"/> itself.</summary>
     internal static Type UnderlyingOrSame(Type type) => Nullable.GetUnderlyingType(type) ?? type;
 
+    /// <summary>The nullable form of a value type, else the type itself; a ref struct has none.</summary>
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
+    internal static Type NullableOrSame(Type type)
+        => IsNonNullableValueType(type) && !type.IsByRefLike ? typeof(Nullable<>).MakeGenericType(type) : type;
+
     /// <summary>True when the substitute is of the member's underlying type or widens to it.</summary>
     internal static bool IsOrWidensToMember(object substituteValue, Type memberType)
     {
