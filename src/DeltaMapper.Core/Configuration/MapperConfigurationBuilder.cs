@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using DeltaMapper.Configuration.Strict;
 using DeltaMapper.Middleware;
 using DeltaMapper.Planning;
@@ -23,7 +24,7 @@ public sealed class MapperConfigurationBuilder
     /// <summary>Adds a mapping profile by type (instantiates via parameterless constructor).</summary>
     public MapperConfigurationBuilder AddProfile<TProfile>() where TProfile : Profile, new()
     {
-        return AddProfile(new TProfile());
+        return WithConstructorErrorsAsThrown(() => AddProfile(new TProfile()));
     }
 
     /// <summary>Adds an existing mapping profile instance.</summary>
@@ -40,6 +41,27 @@ public sealed class MapperConfigurationBuilder
     public MapperConfigurationBuilder AddProfilesFromAssembly(Assembly assembly, bool includeReferencedAssemblies = false)
     {
         ArgumentNullException.ThrowIfNull(assembly);
+        return WithConstructorErrorsAsThrown(() => AddScannedProfiles(assembly, includeReferencedAssemblies));
+    }
+
+    /// <summary>Runs <paramref name="add"/>; an error a profile's constructor throws arrives unwrapped.</summary>
+    /// <remarks>Reflection wraps it in a <see cref="TargetInvocationException"/> that hides its message.</remarks>
+    private static MapperConfigurationBuilder WithConstructorErrorsAsThrown(Func<MapperConfigurationBuilder> add)
+    {
+        try
+        {
+            return add();
+        }
+        catch (TargetInvocationException wrapper) when (wrapper.InnerException is { } thrown)
+        {
+            ExceptionDispatchInfo.Throw(thrown);
+            throw;
+        }
+    }
+
+    [RequiresUnreferencedCode(RuntimeMapMessages.ProfileScan)]
+    private MapperConfigurationBuilder AddScannedProfiles(Assembly assembly, bool includeReferencedAssemblies)
+    {
         var scanned = new HashSet<string>();
         ScanAssembly(assembly, scanned);
 
