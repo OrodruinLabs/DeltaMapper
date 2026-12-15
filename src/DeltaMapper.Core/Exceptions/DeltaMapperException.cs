@@ -1,3 +1,5 @@
+using DeltaMapper.Configuration.Strict;
+
 namespace DeltaMapper;
 
 /// <summary>Thrown when a mapping operation fails; includes the source type, destination type and a hint.</summary>
@@ -11,6 +13,10 @@ public sealed class DeltaMapperException : Exception
 
     /// <summary>Creates an exception for when no mapping is registered between source and destination types.</summary>
     public static DeltaMapperException ForMissingMapping(Type sourceType, Type destinationType)
-        => new($"No mapping registered from '{sourceType.Name}' to '{destinationType.Name}'. " +
-               $"Register a mapping in a Profile using CreateMap<{sourceType.Name}, {destinationType.Name}>().");
+    {
+        var source = TypeDisplay.Name(sourceType);
+        var destination = TypeDisplay.Name(destinationType);
+        return new($"No mapping registered from '{source}' to '{destination}'. " +
+                   $"Register a mapping in a Profile using CreateMap<{source}, {destination}>().");
+    }
 }

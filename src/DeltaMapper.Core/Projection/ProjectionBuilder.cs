@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using DeltaMapper.Configuration.Strict;
 using DeltaMapper.Runtime;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -23,15 +24,20 @@ internal static class ProjectionBuilder
 
     internal static LambdaExpression Build(Type sourceType, Type destinationType, MapperConfiguration config)
     {
-        var plan = config.GetPlan(sourceType, destinationType)
-            ?? throw new DeltaMapperException(
-                $"No mapping configuration found for {sourceType.Name} → {destinationType.Name}. " +
-                $"Register a map with CreateMap<{sourceType.Name}, {destinationType.Name}>() in a Profile.");
+        var plan = config.GetPlan(sourceType, destinationType) ?? throw MissingMap(sourceType, destinationType);
 
         var parameter = Expression.Parameter(sourceType, "src");
         var builder = new Builder(config, (sourceType, destinationType));
         var body = builder.Construct(plan, parameter, nested: false);
         return Expression.Lambda(typeof(Func<,>).MakeGenericType(sourceType, destinationType), body, parameter);
+    }
+
+    private static DeltaMapperException MissingMap(Type sourceType, Type destinationType)
+    {
+        var source = TypeDisplay.Name(sourceType);
+        var destination = TypeDisplay.Name(destinationType);
+        return new($"No mapping configuration found for {source} → {destination}. " +
+                   $"Register a map with CreateMap<{source}, {destination}>() in a Profile.");
     }
 
     /// <summary>One type test of a dispatch chain and the construction behind it.</summary>

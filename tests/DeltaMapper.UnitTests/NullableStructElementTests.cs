@@ -108,7 +108,7 @@ public class NullableStructElementTests
         var act = () => PointMapper().Map<NullablePointsSource, NonNullableListDestination>(
             new NullablePointsSource { Points = [new Pt { X = 1 }] });
 
-        act.Should().Throw<DeltaMapperException>().WithMessage("*No mapping registered from*Nullable*");
+        act.Should().Throw<DeltaMapperException>().WithMessage("*No mapping registered from 'Pt?' to 'PtDto'*");
     }
 
     [Fact]
