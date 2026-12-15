@@ -167,7 +167,7 @@ var dtos = await dbContext.Vehicles
 
 - The projection is a chain of type tests, most derived first, ending in the base map. It runs on SQLite for table-per-hierarchy and table-per-type mappings, and on SQL Server a table-per-hierarchy mapping translates to a `CASE` on the discriminator.
 - Nested members and collection elements whose map has links dispatch the same way.
-- Adding `Include` even only so that `Map` dispatches makes `ProjectTo` polymorphic too. The DTO members then sit behind a type test, which EF Core cannot bind a later `Where` to: filter or sort the entity before `ProjectTo`, as in the example. A map with no links projects as in the table above.
+- Adding `Include` even only so that `Map` dispatches makes `ProjectTo` polymorphic too. The DTO members then sit behind a type test, which EF Core cannot bind a later `Where` or `OrderBy` to: filter or sort the entity before `ProjectTo`, as in the example. A map with no links projects as in the table above.
 - A linked derived map that a projection refuses makes the base projection throw `DeltaMapperException`, and the message names that map.
 - A source type that no link names is projected by the nearest linked map above it.
 

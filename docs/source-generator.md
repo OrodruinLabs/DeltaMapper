@@ -33,8 +33,8 @@ gives it one.
 
 | Call Pattern | Mean (flat) | Use When |
 |---|---:|---|
-| `UserProfile.MapUserToUserDto(src)` | **8.7 ns** | Hot path, no middleware needed |
-| `mapper.Map<User, UserDto>(src)` | **14.3 ns** | DI and one `IMapper` API |
+| `UserProfile.MapUserToUserDto(src)` | **10.1 ns** | Hot path, no middleware needed |
+| `mapper.Map<User, UserDto>(src)` | **15.6 ns** | DI and one `IMapper` API |
 
 5-property object, .NET 10, Intel Xeon 6975P-C on a GitHub-hosted runner; hand-written code took 9.2 ns in the same run. See [BENCHMARKS.md](../BENCHMARKS.md).
 
@@ -199,7 +199,7 @@ These members carry `[RequiresUnreferencedCode]`, `[RequiresDynamicCode]` or bot
 
 Generated maps stay exact-pair. `Include`, `IncludeBase` and the nearest-base fallback of `Map<TDestination>(object)` run on compiled maps only: a pair takes part when it has a `CreateMap`, and a generated pair does not inherit a base map's configuration.
 
-When the configuration has no runtime map, `Map<TDestination>(object)` with a collection source maps each element with the most specific generated map its instance has, and builds the array or list from the destination types the generated code registered.
+When the configuration has no runtime map, `Map<TDestination>(object)` with a collection source maps each element with the generated map of the collection's own element type, whatever the element's runtime type: a `Car` in a `List<Vehicle>` maps with the `Vehicle` map. That element type, be it a class, an interface or `object`, needs a generated map of its own to the destination element type; without one the call throws `DeltaMapperException`. The array or list is built from the destination types the generated code registered.
 
 ## How It Works
 
