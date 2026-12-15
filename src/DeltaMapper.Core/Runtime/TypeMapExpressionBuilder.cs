@@ -155,7 +155,8 @@ internal sealed class TypeMapExpressionBuilder(
 
     private Expression RegisterDestination()
     {
-        var register = ContextExpressions.Register(_ctx, _source, DestinationType, _destination);
+        var register = Expression.Block(_identity.RecordedUnder.Select(
+            type => ContextExpressions.Register(_ctx, _source, type, _destination)));
         return MapperContext.RecordsOnlyWhenTrackingAll(_identity.Registration)
             ? Expression.IfThen(ContextExpressions.TracksAll(_ctx), register)
             : register;

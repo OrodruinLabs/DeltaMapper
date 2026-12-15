@@ -31,7 +31,8 @@ internal static class TypeMapCompiler
         var leafChildren = new LeafChildBodies(plans, identity, plan => BodyOf(plan, _ => null));
         foreach (var ((sourceType, destinationType), plan) in plans)
             maps[(sourceType, destinationType)].Bind(
-                BodyOf(plan, leafChildren.NewBodyOf).Compile(), contextUse.Uses(sourceType, destinationType));
+                LinkDispatch.Wrap(plan, BodyOf(plan, leafChildren.NewBodyOf), maps).Compile(),
+                contextUse.Uses(sourceType, destinationType));
         return maps;
     }
 

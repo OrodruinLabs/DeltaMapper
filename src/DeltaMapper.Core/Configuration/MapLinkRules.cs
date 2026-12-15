@@ -29,6 +29,11 @@ internal static class MapLinkRules
             yield return $"{Describe(link.Derived)} cannot inherit from {Describe(link.Base)}: " +
                          "its source and destination types must derive from the base pair's.";
 
+        if (link.KeepsBaseSource)
+            yield return $"{Describe(link.Derived)} cannot inherit from {Describe(link.Base)}: " +
+                         "a base map picks a derived map by the source's type, " +
+                         "so the derived source must derive from the base source.";
+
         if (!mappedPairs.Contains(link.Base))
             yield return $"The base map {Describe(link.Base)} of {Describe(link.Derived)} has no CreateMap.";
 

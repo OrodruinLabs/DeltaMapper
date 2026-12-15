@@ -5,7 +5,7 @@ using DeltaMapper.Planning;
 namespace DeltaMapper.Runtime;
 
 /// <summary>Decides which child maps are leaves, compiled into the map that calls them.</summary>
-/// <remarks>A leaf cannot recurse, runs no user code and calls no map in the plan set.</remarks>
+/// <remarks>A leaf cannot recurse, runs no user code, links no derived map and calls no map in the plan set.</remarks>
 [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
 [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal sealed class LeafChildBodies(
@@ -19,7 +19,7 @@ internal sealed class LeafChildBodies(
         => plans.TryGetValue(pair, out var plan) && IsLeaf(plan) ? buildBody(plan) : null;
 
     private bool IsLeaf(TypeMapPlan plan)
-        => !identity.CanRecurse(plan) && !plan.Members.Any(CallsAMap);
+        => plan.Links.Count == 0 && !identity.CanRecurse(plan) && !plan.Members.Any(CallsAMap);
 
     private bool CallsAMap(MemberPlan member)
         => TypeMapGraph.ChildMaps(member).Any(child => plans.ContainsKey(child.Pair));

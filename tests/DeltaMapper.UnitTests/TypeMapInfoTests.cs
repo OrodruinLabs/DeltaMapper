@@ -39,6 +39,11 @@ public class TypeMapInfoTests
         public EB Kind { get; set; }
     }
 
+    public class Animal { public string Name { get; set; } = ""; }
+    public class Dog : Animal { public string Breed { get; set; } = ""; }
+    public class AnimalDto { public string Name { get; set; } = ""; }
+    public class DogDto : AnimalDto { public string Breed { get; set; } = ""; }
+
     public class Simple { public int Id { get; set; } }
     public class SimpleDto { public int Id { get; set; } }
     public record SimpleRec(int Id);
@@ -133,6 +138,22 @@ public class TypeMapInfoTests
         ((Action)(() => config.GetProjection<Simple, SimpleDto>())).Should()
             .Throw<DeltaMapperException>().WithMessage($"*{setup}*");
         plain.GetTypeMaps().Single().IsProjectable.Should().BeTrue();
+    }
+
+    [Fact]
+    public void IsProjectable_FalseWhenALinkedDerivedMapCannotProject()
+    {
+        var config = ConfigurationFor(p =>
+        {
+            p.Add<Animal, AnimalDto>().Include<Dog, DogDto>();
+            p.Add<Dog, DogDto>().AfterMap((_, _) => { });
+        });
+
+        var maps = config.GetTypeMaps().ToDictionary(map => map.SourceType);
+
+        maps[typeof(Dog)].IsProjectable.Should().BeFalse("the AfterMap cannot project");
+        maps[typeof(Animal)].IsProjectable.Should().BeFalse("the base map dispatches to the derived map");
+        ((Action)(() => config.GetProjection<Animal, AnimalDto>())).Should().Throw<DeltaMapperException>();
     }
 
     [Fact]

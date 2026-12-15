@@ -5,6 +5,7 @@ namespace DeltaMapper.Configuration;
 /// <summary>Stores all configuration for a single source-to-destination type pair.</summary>
 internal sealed class TypeMapConfiguration
 {
+    // A field added here must be added to InheritFrom, which copies this configuration field by field.
     public Type SourceType { get; init; } = null!;
     public Type DestinationType { get; init; } = null!;
     public List<MemberConfiguration> MemberConfigurations { get; } = [];

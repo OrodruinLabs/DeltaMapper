@@ -23,6 +23,12 @@ public class StrictMissingNestedMapsParityTests : IDisposable
     public class OfLeaf { public Dictionary<string, Leaf> Entries { get; set; } = []; }
     public class OfLeafDto { public Dictionary<string, LeafDto> Entries { get; set; } = []; }
 
+    public class Pet { public string Title { get; set; } = ""; }
+    public class Terrier : Pet { }
+    public class PetDto { public string Name { get; set; } = ""; }
+    public class Kennel { public Terrier Resident { get; set; } = new(); public List<Terrier> Residents { get; set; } = []; }
+    public class KennelDto { public PetDto Resident { get; set; } = new(); public List<PetDto> Residents { get; set; } = []; }
+
     public interface IShape { double Area { get; } }
     public class Circle : IShape { public double Area { get; set; } }
     public class ShapeDto { public double Area { get; set; } }
@@ -70,6 +76,20 @@ public class StrictMissingNestedMapsParityTests : IDisposable
         ["collection of derived to base elements"] = new(false,
             () => TestMappers.ConfigurationFor(maps => maps.Add<Gallery, GalleryView>()),
             MapTo(new Gallery { Items = [new Circle()] }, typeof(GalleryView))),
+        ["nested derived class, map of its base"] = new(false,
+            () => TestMappers.ConfigurationFor(maps =>
+            {
+                maps.Add<Kennel, KennelDto>().ForMember(d => d.Residents, o => o.Ignore());
+                maps.Add<Pet, PetDto>().ForMember(d => d.Name, o => o.MapFrom(s => s.Title));
+            }),
+            MapTo(new Kennel(), typeof(KennelDto))),
+        ["collection of derived elements, map of their base"] = new(false,
+            () => TestMappers.ConfigurationFor(maps =>
+            {
+                maps.Add<Kennel, KennelDto>().ForMember(d => d.Resident, o => o.Ignore());
+                maps.Add<Pet, PetDto>().ForMember(d => d.Name, o => o.MapFrom(s => s.Title));
+            }),
+            MapTo(new Kennel { Residents = [new Terrier()] }, typeof(KennelDto))),
         ["collection of ints to longs"] = new(true,
             () => TestMappers.ConfigurationFor(maps => maps.Add<Numbers, LongNumbers>()),
             MapTo(new Numbers { Items = [1] }, typeof(LongNumbers))),

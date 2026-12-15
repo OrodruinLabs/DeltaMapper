@@ -57,7 +57,7 @@ internal static class RegistrationRules
     }
 
     /// <summary>The registered map the plan derives from on both sides, closest source first.</summary>
-    /// <remarks>Map cannot dispatch on a shared source or destination, so such a map is no base.</remarks>
+    /// <remarks>A shared source cannot select the map; a shared destination marks a per-source map.</remarks>
     private static TypeMapPlan? NearestBase(TypeMapPlan plan, IReadOnlyList<TypeMapPlan> plans)
     {
         var bases = plans.Where(candidate => candidate.SourceType != plan.SourceType

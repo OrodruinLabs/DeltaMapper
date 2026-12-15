@@ -58,15 +58,19 @@ internal sealed class MapInheritance
     }
 
     /// <summary>The swapped links that keep one derived map per source and one base per map.</summary>
-    /// <remarks>A reverse link only dispatches, so an ambiguous one is dropped and the reverse map slices.</remarks>
+    /// <remarks>A reverse link only dispatches, so one that is ambiguous or keeps the base source is dropped.</remarks>
     private static IEnumerable<TypeMapLink> UnambiguousSwappedLinks(
         IReadOnlyCollection<TypeMapLink> declared, IReadOnlySet<(Type, Type)> conventionReversePairs)
     {
-        var candidates = SwappedLinks(declared, conventionReversePairs).Except(declared).ToList();
+        var candidates = SwappedLinks(declared, conventionReversePairs)
+            .Except(declared)
+            .Where(link => !link.KeepsBaseSource)
+            .ToList();
         var all = declared.Concat(candidates).ToList();
         var sharedSources = Shared(all, link => (link.Base, link.Derived.Source));
         var sharedDerived = Shared(all, link => link.Derived);
-        return candidates.Where(link => !sharedSources.Contains((link.Base, link.Derived.Source)) && !sharedDerived.Contains(link.Derived));
+        return candidates.Where(
+            link => !sharedSources.Contains((link.Base, link.Derived.Source)) && !sharedDerived.Contains(link.Derived));
     }
 
     /// <summary>A reverse link joins two maps that a ReverseMap made, so mapping back dispatches too.</summary>

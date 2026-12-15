@@ -22,7 +22,7 @@ internal sealed class AvailableMaps(MapperConfiguration config)
     private IEnumerable<(Type Source, Type Destination)> MissingNestedPair(MemberPlan member)
     {
         var declared = member.SourceValueType!;
-        if (member.NestedSource == NestedSource.Declared && !config.HasPairMap(declared, member.Type))
+        if (member.NestedSource == NestedSource.Declared && !config.CanMap(declared, member.Type))
             yield return (declared, member.Type);
     }
 
@@ -38,7 +38,8 @@ internal sealed class AvailableMaps(MapperConfiguration config)
                 member.SourceValueType!, member.Type, out var sourceKey, out var sourceValue, out var destinationKey, out var destinationValue))
             yield break;
 
-        if (!TypeInspection.IsDirectlyAssignable(sourceKey, destinationKey) && !config.HasPairMap(sourceKey, destinationKey))
+        if (!TypeInspection.IsDirectlyAssignable(sourceKey, destinationKey)
+            && !config.CanMap(sourceKey, destinationKey))
             yield return (sourceKey, destinationKey);
         foreach (var pair in MissingElementPair(sourceValue, destinationValue))
             yield return pair;

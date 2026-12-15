@@ -358,9 +358,6 @@ public class InheritanceConfigurationTests
 
     // ── Links in the plan ─────────────────────────────────────────────────────
 
-    private static IReadOnlyList<(Type Source, Type Destination)> LinksOf<TSrc, TDst>(MapperConfiguration config)
-        => config.GetPlan(typeof(TSrc), typeof(TDst))!.Links;
-
     [Fact]
     public void LinkDeclaredFromBothSides_IsOneLink()
     {
@@ -376,21 +373,21 @@ public class InheritanceConfigurationTests
     [Fact]
     public void Links_ListNearestDerivedFirst()
     {
-        var config = ConfigurationFor(p =>
+        var mapper = MapperFor(p =>
         {
             p.Add<Animal, AnimalDto>().Include<Dog, DogDto>().Include<Puppy, PuppyDto>();
             p.Add<Dog, DogDto>();
             p.Add<Puppy, PuppyDto>();
         });
 
-        LinksOf<Animal, AnimalDto>(config).Should().Equal(
-            (typeof(Puppy), typeof(PuppyDto)), (typeof(Dog), typeof(DogDto)));
+        mapper.Map<Animal, AnimalDto>(new Puppy()).Should().BeOfType<PuppyDto>("a Puppy is also a Dog, and the nearer map wins");
+        mapper.Map<Animal, AnimalDto>(new Dog()).Should().BeOfType<DogDto>();
     }
 
     [Fact]
     public void Links_ProfileOrderIndependent()
     {
-        MapperConfiguration Configure(bool baseFirst)
+        IMapper Configure(bool baseFirst)
         {
             var baseProfile = new MapsProfile(p => p.Add<Animal, AnimalDto>()
                 .ForMember(d => d.Name, o => o.MapFrom(s => s.Title)));
@@ -399,16 +396,16 @@ public class InheritanceConfigurationTests
             {
                 if (baseFirst) { cfg.AddProfile(baseProfile); cfg.AddProfile(derivedProfile); }
                 else { cfg.AddProfile(derivedProfile); cfg.AddProfile(baseProfile); }
-            });
+            }).CreateMapper();
         }
 
-        var baseFirst = Configure(baseFirst: true);
-        var derivedFirst = Configure(baseFirst: false);
+        foreach (var mapper in new[] { Configure(baseFirst: true), Configure(baseFirst: false) })
+        {
+            var dto = mapper.Map<Animal, AnimalDto>(Rex());
 
-        LinksOf<Animal, AnimalDto>(derivedFirst).Should().Equal(LinksOf<Animal, AnimalDto>(baseFirst))
-            .And.Equal((typeof(Dog), typeof(DogDto)));
-        derivedFirst.CreateMapper().Map<Dog, DogDto>(Rex()).Name.Should().Be("Rex");
-        baseFirst.CreateMapper().Map<Dog, DogDto>(Rex()).Name.Should().Be("Rex");
+            dto.Should().BeOfType<DogDto>();
+            dto.Name.Should().Be("Rex");
+        }
     }
 
     // ── ReverseMap ────────────────────────────────────────────────────────────
@@ -416,51 +413,82 @@ public class InheritanceConfigurationTests
     [Fact]
     public void ReverseMap_BothPairsReversed_AddsSwappedLink()
     {
-        var config = ConfigurationFor(p =>
+        var mapper = MapperFor(p =>
         {
             p.Add<Animal, AnimalDto>().ReverseMap().Include<Dog, DogDto>();
             p.Add<Dog, DogDto>().ReverseMap();
         });
 
-        LinksOf<AnimalDto, Animal>(config).Should().Equal((typeof(DogDto), typeof(Dog)));
+        mapper.Map<AnimalDto, Animal>(new DogDto { Breed = "Collie" }).Should().BeOfType<Dog>();
     }
 
     [Fact]
     public void ReverseMap_OnlyBaseReversed_NoLink()
     {
-        var config = ConfigurationFor(p =>
+        var mapper = MapperFor(p =>
         {
             p.Add<Animal, AnimalDto>().ReverseMap().Include<Dog, DogDto>();
             p.Add<Dog, DogDto>();
         });
 
-        LinksOf<AnimalDto, Animal>(config).Should().BeEmpty();
+        mapper.Map<AnimalDto, Animal>(new DogDto()).Should().BeOfType<Animal>("no reverse map of the derived pair exists to link");
     }
 
     [Fact]
     public void ExplicitReversePair_NoAutomaticLink()
     {
-        var config = ConfigurationFor(p =>
+        var mapper = MapperFor(p =>
         {
             p.Add<Animal, AnimalDto>().ReverseMap().Include<Dog, DogDto>();
             p.Add<Dog, DogDto>().ReverseMap();
             p.Add<DogDto, Dog>();
         });
 
-        LinksOf<AnimalDto, Animal>(config).Should().BeEmpty("an explicit reverse map declares its own links");
+        mapper.Map<AnimalDto, Animal>(new DogDto()).Should().BeOfType<Animal>("an explicit reverse map declares its own links");
     }
+
+    private const string PuppyMark = "puppy";
 
     [Fact]
     public void ReverseMap_AmbiguousSwappedLinks_BuildsWithoutReverseLink()
     {
-        var config = ConfigurationFor(p =>
+        var mapper = MapperFor(p =>
         {
             p.Add<Animal, AnimalDto>().ReverseMap().Include<Dog, DogDto>().Include<Puppy, DogDto>();
             p.Add<Dog, DogDto>().ReverseMap();
-            p.Add<Puppy, DogDto>().ReverseMap();
+            p.Add<Puppy, DogDto>().ForMember(d => d.Breed, o => o.MapFrom(_ => PuppyMark)).ReverseMap();
         });
 
-        LinksOf<Animal, AnimalDto>(config).Should().HaveCount(2, "the forward links are valid");
-        LinksOf<AnimalDto, Animal>(config).Should().BeEmpty("the swap would send DogDto to two destinations");
+        mapper.Map<Animal, AnimalDto>(new Puppy { Breed = "x" }).Should().BeOfType<DogDto>()
+            .Which.Breed.Should().Be(PuppyMark, "the Puppy link is valid and nearer than the Dog link");
+        mapper.Map<Animal, AnimalDto>(new Dog { Breed = "Collie" }).Should().BeOfType<DogDto>()
+            .Which.Breed.Should().Be("Collie");
+        mapper.Map<AnimalDto, Animal>(new DogDto()).Should().BeOfType<Animal>("the swap would send DogDto to two destinations");
+    }
+
+    [Fact]
+    public void Include_DerivedSourceEqualsBaseSource_BuildThrows()
+    {
+        var build = Build(p =>
+        {
+            p.Add<Animal, AnimalDto>().Include<Animal, DogDto>();
+            p.Add<Animal, DogDto>();
+        });
+
+        build.Should().Throw<DeltaMapperException>()
+            .WithMessage("*Animal → DogDto*Animal → AnimalDto*derived source must derive from the base source*");
+    }
+
+    [Fact]
+    public void ReverseMap_PerSourceLinkSharingDestination_BuildsWithoutReverseLink()
+    {
+        var mapper = MapperFor(p =>
+        {
+            p.Add<Animal, AnimalDto>().ReverseMap().Include<Dog, AnimalDto>();
+            p.Add<Dog, AnimalDto>().ReverseMap();
+        });
+
+        mapper.Map<AnimalDto, Animal>(new DogDto()).Should().BeOfType<Animal>(
+            "the swapped link would keep the base source AnimalDto, so it is dropped");
     }
 }

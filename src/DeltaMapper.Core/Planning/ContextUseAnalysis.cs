@@ -32,7 +32,7 @@ internal sealed class ContextUseAnalysis
         return analysis;
     }
 
-    /// <summary>True unless the pair's map and its direct children never write to the call's context.</summary>
+    /// <summary>True unless the pair's map, direct children and derived maps never write to the context.</summary>
     /// <remarks>Writes record a destination, guard a construction or keep a resolver; any doubt answers true.</remarks>
     internal bool Uses(Type sourceType, Type destinationType)
         => !_usesContext.TryGetValue((sourceType, destinationType), out var uses) || uses;
@@ -47,7 +47,8 @@ internal sealed class ContextUseAnalysis
         var identity = _identity.IdentityOf(plan);
         return _usesContext[pair] = identity.Registration == IdentityRegistration.Always
                                     || identity.GuardsConstruction
-                                    || plan.Members.Any(MemberUsesContext);
+                                    || plan.Members.Any(MemberUsesContext)
+                                    || plan.Links.Any(Decide);
     }
 
     /// <summary>True when the member keeps a resolver in the context, or its child map or direct child does.</summary>

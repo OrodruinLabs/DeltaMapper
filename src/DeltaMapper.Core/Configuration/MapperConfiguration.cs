@@ -129,7 +129,9 @@ public sealed class MapperConfiguration
         if (_registry.TryGetValue((srcType, dstType), out var compiledMap))
             return compiledMap.Execute(source, destination, MapperContext.ForExistingDestination(this, compiledMap, services));
 
-        return ExecuteWithoutCompiledMap(source, srcType, dstType, null, destination);
+        return TryExecuteGenerated(source, srcType, dstType, null, destination, out var generated)
+            ? generated
+            : ExecuteOntoExisting(source, MappedBaseOrThrow(srcType, dstType), dstType, destination, services);
     }
 
     private object ExecuteCore(object source, Type srcType, Type dstType, MapperContext ctx, object? existingDest)
@@ -140,31 +142,46 @@ public sealed class MapperConfiguration
         if (_registry.TryGetValue((srcType, dstType), out var compiledMap))
             return ctx.MapOrReuse(source, dstType, existingDest, compiledMap);
 
-        return ExecuteWithoutCompiledMap(source, srcType, dstType, ctx, existingDest);
+        return TryExecuteGenerated(source, srcType, dstType, ctx, existingDest, out var generated)
+            ? generated
+            : ExecuteCore(source, MappedBaseOrThrow(srcType, dstType), dstType, ctx, existingDest);
     }
 
-    /// <summary>Runs the source-generated route; a null context records and reuses nothing.</summary>
-    private object ExecuteWithoutCompiledMap(
-        object source, Type srcType, Type dstType, MapperContext? ctx, object? existingDest)
+    /// <summary>Reuses a source the call already mapped, or runs the source-generated route.</summary>
+    private static bool TryExecuteGenerated(
+        object source, Type srcType, Type dstType, MapperContext? ctx, object? existingDest,
+        [NotNullWhen(true)] out object? result)
     {
-        if (ctx is not null && ctx.TryGetMapped(source, dstType, out var cached))
-            return cached;
+        if (ctx is not null && ctx.TryGetMapped(source, dstType, out result))
+            return true;
 
         // Fall back to source-generated code registered via GeneratedMapRegistry
         if ((existingDest is null || GeneratedMapRegistry.FillsOnlyByInitializer(srcType, dstType))
             && GeneratedMapRegistry.TryGetFactory(srcType, dstType, out var factory))
-            return CreateWithFactory(source, dstType, ctx, factory);
+        {
+            result = CreateWithFactory(source, dstType, ctx, factory);
+            return true;
+        }
 
         if (GeneratedMapRegistry.TryGetAction(srcType, dstType, out var generatedDelegate, out var createDestination))
         {
             var destination = existingDest ?? createDestination();
             ctx?.Register(source, dstType, destination);
             generatedDelegate(source, destination);
-            return destination;
+            result = destination;
+            return true;
         }
 
-        throw DeltaMapperException.ForMissingMapping(srcType, dstType);
+        result = null;
+        return false;
     }
+
+    /// <summary>The nearest class up the source's chain with a compiled map to the destination.</summary>
+    /// <remarks>A value maps with its nearest mapped class; with none, the pair's missing map is thrown.</remarks>
+    private Type MappedBaseOrThrow(Type srcType, Type dstType)
+        => NearestMappedBase(srcType, dstType) ?? throw DeltaMapperException.ForMissingMapping(srcType, dstType);
+
+    private Type? NearestMappedBase(Type srcType, Type dstType) => InstanceMapSource(typeof(object), srcType, dstType);
 
     /// <summary>Builds the destination with the generated factory; a null context registers nothing.</summary>
     private static object CreateWithFactory(
@@ -213,7 +230,7 @@ public sealed class MapperConfiguration
     internal bool CanMapElements(Type srcElement, Type dstElement)
     {
         var pair = TypeInspection.ElementMapPair(srcElement, dstElement);
-        return HasPairMap(pair.Source, pair.Destination)
+        return CanMap(pair.Source, pair.Destination)
                || _instanceMapCandidates.GetOrAdd(
                    pair,
                    static (key, config) => TypeInspection.HasInstanceMapCandidate(config._registry.Keys, key.Item1, key.Item2),
@@ -224,9 +241,20 @@ public sealed class MapperConfiguration
     internal bool CanMapOrCopyElements(Type srcElement, Type dstElement)
         => TypeInspection.IsDirectlyAssignable(srcElement, dstElement) || CanMapElements(srcElement, dstElement);
 
-    /// <summary>True when Map has a compiled or a generated map for the pair.</summary>
+    /// <summary>True when Map has a compiled or a generated map for exactly this pair.</summary>
     internal bool HasPairMap(Type srcType, Type dstType)
         => HasMap(srcType, dstType) || GeneratedMapRegistry.HasMapping(srcType, dstType);
+
+    /// <summary>True when Map can run the pair: its own map, or else the map of its nearest mapped base.</summary>
+    internal bool CanMap(Type srcType, Type dstType)
+        => HasPairMap(srcType, dstType) || NearestMappedBase(srcType, dstType) is not null;
+
+    /// <summary>True when the map Map runs for the pair links a derived map that may fill another type.</summary>
+    internal bool DispatchesToDerivedMaps(Type srcType, Type dstType)
+    {
+        var mapped = HasPairMap(srcType, dstType) ? srcType : NearestMappedBase(srcType, dstType);
+        return mapped is not null && GetPlan(mapped, dstType) is { Links.Count: > 0 };
+    }
 
     /// <summary>The compiled map of the pair, which runs without the middleware pipeline.</summary>
     internal bool TryGetMap(Type srcType, Type dstType, [NotNullWhen(true)] out CompiledMap? map)
@@ -309,12 +337,16 @@ public sealed class MapperConfiguration
             plan.DestinationType,
             configuration.MemberValidation,
             plan.Constructor != null && plan.ConstructorParameters.Count > 0,
-            plan.ProjectionBlocker == null,
+            CanProject(plan),
             plan.RunsCustomCode,
             plan.IncludedMembers.Select(p => p.Name).ToArray(),
             ProjectionParametersOf(plan),
             members);
     }
+
+    /// <summary>True when the map and every derived map it links can project.</summary>
+    private bool CanProject(TypeMapPlan plan)
+        => plan.ProjectionBlocker == null && plan.Links.All(link => CanProject(_plans[link]));
 
     /// <summary>What the projection needs, nested and element maps included; empty when it cannot be built.</summary>
     /// <remarks>Only the parameter rule's own error propagates; the template is cached for GetProjection.</remarks>
@@ -322,7 +354,7 @@ public sealed class MapperConfiguration
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
     private IReadOnlyDictionary<string, Type> ProjectionParametersOf(TypeMapPlan plan)
     {
-        if (plan.ProjectionBlocker != null)
+        if (!CanProject(plan))
             return FrozenDictionary<string, Type>.Empty;
 
         if (_projections.TryGetValue((plan.SourceType, plan.DestinationType), out var cached))

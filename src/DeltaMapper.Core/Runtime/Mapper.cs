@@ -126,19 +126,27 @@ public sealed class Mapper : IMapper
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
 
-        var layout = SnapshotLayout.For(typeof(TDestination));
-
-        var before = layout.Read(destination);
+        // A linked pair may fill a derived destination with its derived map, so each side is read as its own type.
+        object held = destination;
+        var asHeldType = held.GetType() != typeof(TDestination)
+                         && _config.DispatchesToDerivedMaps(typeof(TSource), typeof(TDestination));
+        var before = ReadRoot<TDestination>(held, asHeldType);
 
         // Constructor-built types come back as a new instance unless FillExistingDestinationsInPlace applies.
         var result = Map<TSource, TDestination>(source, destination);
         ArgumentNullException.ThrowIfNull(result);
 
-        var after = layout.Read(result);
+        var after = ReadRoot<TDestination>(result, asHeldType);
 
-        var changes = DiffEngine.Compare(before, after, destination, result);
+        var changes = DiffEngine.Compare(before, after, held, result);
         return new MappingDiff<TDestination> { Result = result, Changes = changes };
     }
+
+    /// <summary>Reads the root as its own type, or as the declared <typeparamref name="TDestination"/>.</summary>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Patch)]
+    [RequiresDynamicCode(RuntimeMapMessages.Patch)]
+    private static Snapshot ReadRoot<TDestination>(object root, bool asHeldType)
+        => SnapshotLayout.For(asHeldType ? root.GetType() : typeof(TDestination)).Read(root);
 
     /// <summary>Maps a collection root by its declared element pair, with or without runtime maps.</summary>
     /// <remarks>Registered generated types are read with no reflection; reflecting waits for a runtime map.</remarks>

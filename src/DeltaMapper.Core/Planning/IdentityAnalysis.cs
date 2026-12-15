@@ -16,7 +16,9 @@ internal enum IdentityRegistration
 /// <summary>What a map needs so one call meets the same source object twice safely.</summary>
 /// <param name="Registration">When the map records the destination it builds.</param>
 /// <param name="GuardsConstruction">True when a constructor map marks its source while its arguments are read.</param>
-internal readonly record struct MapIdentity(IdentityRegistration Registration, bool GuardsConstruction);
+/// <param name="RecordedUnder">The destination types it records under: its own, then those of its base maps.</param>
+internal readonly record struct MapIdentity(
+    IdentityRegistration Registration, bool GuardsConstruction, IReadOnlyList<Type> RecordedUnder);
 
 /// <summary>Decides which destination types one call can map the same source to twice, or reach again.</summary>
 /// <remarks>The tracker key is the source object and the destination type, so this is per destination type.</remarks>
@@ -29,12 +31,18 @@ internal sealed class IdentityAnalysis
     private readonly HashSet<Type> _mayRepeat;
     private readonly HashSet<Type> _onCycles;
     private readonly HashSet<Type> _repeatOnlyInTheirList;
+    private readonly Dictionary<(Type, Type), (Type Source, Type Destination)> _linkedBase;
 
-    private IdentityAnalysis(HashSet<Type> mayRepeat, HashSet<Type> onCycles, HashSet<Type> repeatOnlyInTheirList)
+    private IdentityAnalysis(
+        HashSet<Type> mayRepeat,
+        HashSet<Type> onCycles,
+        HashSet<Type> repeatOnlyInTheirList,
+        Dictionary<(Type, Type), (Type Source, Type Destination)> linkedBase)
     {
         _mayRepeat = mayRepeat;
         _onCycles = onCycles;
         _repeatOnlyInTheirList = repeatOnlyInTheirList;
+        _linkedBase = linkedBase;
     }
 
     /// <summary>One member of a map calling the map of <see cref="Child"/>.</summary>
@@ -54,12 +62,28 @@ internal sealed class IdentityAnalysis
         mayRepeat.UnionWith(onCycles);
         SpreadToChildren(mayRepeat, calls.ToLookup(call => call.Parent));
         var repeatOnlyInTheirList = DestinationsRepeatingOnlyInTheirList(calls, mayRepeat);
-        return new IdentityAnalysis(mayRepeat, onCycles, repeatOnlyInTheirList);
+        var linkedBase = plans.Values
+            .SelectMany(plan => plan.Links.Select(link => (Derived: link, Base: (plan.SourceType, plan.DestinationType))))
+            .ToDictionary(link => link.Derived, link => link.Base);
+        return new IdentityAnalysis(mayRepeat, onCycles, repeatOnlyInTheirList, linkedBase);
     }
 
-    /// <summary>The registration and the construction guard the map of the plan needs.</summary>
+    /// <summary>The registration, the construction guard and the record keys the map of the plan needs.</summary>
     internal MapIdentity IdentityOf(TypeMapPlan plan)
-        => new(RegistrationFor(plan.SourceType, plan.DestinationType), CanReachItself(plan.DestinationType));
+        => new(
+            RegistrationFor(plan.SourceType, plan.DestinationType),
+            CanReachItself(plan.DestinationType),
+            DestinationsRecordedFor(plan));
+
+    /// <summary>The map's own destination type, then those of the base maps whose dispatch can reach it.</summary>
+    /// <remarks>A member typed as a base destination looks the source up under that type.</remarks>
+    private List<Type> DestinationsRecordedFor(TypeMapPlan plan)
+    {
+        List<Type> recorded = [plan.DestinationType];
+        for (var pair = (plan.SourceType, plan.DestinationType); _linkedBase.TryGetValue(pair, out var baseMap); pair = baseMap)
+            recorded.Add(baseMap.Destination);
+        return recorded;
+    }
 
     /// <summary>When the map of the pair records its destination.</summary>
     /// <remarks>A struct source is boxed afresh on each read, so only a tracking context can find it again.</remarks>
@@ -83,12 +107,17 @@ internal sealed class IdentityAnalysis
     {
         var planIsOpaque = plan.RunsCustomCode || plan.Constructor != null;
         // DirectChildCall alone also passes a list into Nullable<T> elements, which IsCopyOfClasses rules out.
-        return plan.Members.SelectMany(member => TypeMapGraph.ChildMaps(member).Select(child =>
+        var memberCalls = plan.Members.SelectMany(member => TypeMapGraph.ChildMaps(member).Select(child =>
             new Call(
                 plan.DestinationType,
                 child,
                 planIsOpaque || member.Kind == MemberMapKind.Explicit,
                 TypedListCopy.IsCopyOfClasses(member) && DirectChildCall.Of(member, children) is not null)));
+
+        // A base map runs a linked derived map in place of its own body, so it calls that map once.
+        var dispatches = plan.Links.Select(link => new Call(
+            plan.DestinationType, new ChildMap(link.Source, link.Destination, IsMany: false), IsOpaque: false, IsDirectClassListCopy: false));
+        return memberCalls.Concat(dispatches);
     }
 
     private static HashSet<Type> DestinationsAnEdgeCanRepeat(
