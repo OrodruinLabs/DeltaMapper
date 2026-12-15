@@ -1,6 +1,10 @@
+using System.Diagnostics.CodeAnalysis;
+using DeltaMapper.Runtime;
 namespace DeltaMapper.Planning;
 
 /// <summary>The rule for a member the runtime copies with a typed loop over a list or an array.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class TypedListCopy
 {
     /// <summary>True when the member is a plain copy into a property, between lists or arrays.</summary>

@@ -1,9 +1,12 @@
+using System.Diagnostics.CodeAnalysis;
 using DeltaMapper.Runtime;
 
 namespace DeltaMapper.Planning;
 
 /// <summary>Decides which maps leave the call's context alone, so calls can share one read-only context.</summary>
 /// <remarks>Built once per configuration; a pair it does not know uses the context.</remarks>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal sealed class ContextUseAnalysis
 {
     private readonly IReadOnlyDictionary<(Type, Type), TypeMapPlan> _plans;

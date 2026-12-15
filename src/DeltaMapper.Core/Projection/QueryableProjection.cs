@@ -1,8 +1,12 @@
+using System.Diagnostics.CodeAnalysis;
+using DeltaMapper.Runtime;
 using System.Linq.Expressions;
 
 namespace DeltaMapper.Projection;
 
 /// <summary>Applies a projection lambda to an <see cref="IQueryable"/> with a runtime element type.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class QueryableProjection
 {
     internal static IQueryable Select(IQueryable source, LambdaExpression projection)

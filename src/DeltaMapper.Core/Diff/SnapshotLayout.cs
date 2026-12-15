@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using DeltaMapper.Runtime;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -8,6 +10,8 @@ using static DeltaMapper.Runtime.FittingValues;
 namespace DeltaMapper.Diff;
 
 /// <summary>The properties of one type in snapshot order, each read by a getter compiled once.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal sealed class SnapshotLayout
 {
     private static readonly ConditionalWeakTable<Type, SnapshotLayout> ByType = new();

@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using DeltaMapper.Runtime;
 using System.Reflection;
 using DeltaMapper.Configuration;
 using static DeltaMapper.Planning.TypeInspection;
@@ -5,6 +7,8 @@ using static DeltaMapper.Planning.TypeInspection;
 namespace DeltaMapper.Planning;
 
 /// <summary>Resolves a type map once, at build, into a <see cref="TypeMapPlan"/> shared by Map and ProjectTo.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class MemberPlanResolver
 {
     internal static TypeMapPlan Resolve(
@@ -24,6 +28,8 @@ internal static class MemberPlanResolver
         ConversionKind Conversion, ConversionKind Projection, Type? SourceElement, Type? DestinationElement,
         NestedSource NestedSource = NestedSource.Declared);
 
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     private sealed class Resolver(
         TypeMapConfiguration typeMap,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
@@ -78,6 +84,8 @@ internal static class MemberPlanResolver
         // ── Constructor selection ────────────────────────────────────────────
 
         /// <summary>A public constructor with the plan of each of its parameters.</summary>
+        [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+        [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
         private sealed record ConstructorCandidate(ConstructorInfo Constructor, IReadOnlyList<MemberPlan> Parameters)
         {
             /// <summary>How many parameters a source member or a ForMember feeds.</summary>

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Collections;
 using System.Collections.Frozen;
 using System.Diagnostics;
@@ -7,6 +8,8 @@ using DeltaMapper.Runtime;
 namespace DeltaMapper.Diff;
 
 /// <summary>Compares before and after property snapshots, recursing into complex values by dot-notation key.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class DiffEngine
 {
     private static readonly FrozenSet<Type> ValueComparedTypes = new[]

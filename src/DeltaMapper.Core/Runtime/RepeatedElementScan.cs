@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 
 namespace DeltaMapper.Runtime;
@@ -16,6 +17,8 @@ internal sealed record ListLoop(Expression Items, Expression Result, Expression 
 
 /// <summary>Finds the element of a list copy whose source object an earlier element already mapped.</summary>
 /// <remarks>A short list is scanned by reference; a longer one registers each element in the context's table.</remarks>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal sealed class RepeatedElementScan(InListRepeats repeats, ListLoop loop)
 {
     /// <summary>The longest list searched for a repeated element; a longer one uses the context's table.</summary>

@@ -1,8 +1,12 @@
+using System.Diagnostics.CodeAnalysis;
+using DeltaMapper.Runtime;
 using DeltaMapper.Configuration.Strict;
 
 namespace DeltaMapper.Configuration;
 
 /// <summary>Runs the rules a caller opted into with <see cref="ValidationRules"/>; builds no projections.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class StrictValidator
 {
     /// <summary>Every rule with its flag, in the order its errors are reported.</summary>

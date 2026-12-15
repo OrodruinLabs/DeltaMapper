@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using DeltaMapper.Runtime;
 using static DeltaMapper.Planning.TypeInspection;
 
 namespace DeltaMapper.Planning;
@@ -9,6 +11,8 @@ internal readonly record struct ChildMap(Type Source, Type Destination, bool IsM
 }
 
 /// <summary>The child maps a member calls, the one rule for an edge of the identity analysis graph.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class TypeMapGraph
 {
     /// <summary>The maps <paramref name="member"/> calls; none when its value is copied or converted.</summary>

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using DeltaMapper.Planning;
 using static DeltaMapper.Planning.TypeInspection;
@@ -5,6 +6,8 @@ using static DeltaMapper.Planning.TypeInspection;
 namespace DeltaMapper.Runtime;
 
 /// <summary>Materializes mapped collections and dictionaries for the compiled member resolvers.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class CollectionMaterializer
 {
     /// <summary>Maps a source collection to a destination collection; null in, null out.</summary>

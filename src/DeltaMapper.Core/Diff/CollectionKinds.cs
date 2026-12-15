@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using DeltaMapper.Runtime;
 using System.Collections;
 using System.Collections.Concurrent;
 
@@ -23,6 +25,8 @@ internal enum CollectionKind
 }
 
 /// <summary>Classifies a type once as a <see cref="CollectionKind"/>.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class CollectionKinds
 {
     private static readonly ConcurrentDictionary<Type, CollectionKind> Kinds = new();

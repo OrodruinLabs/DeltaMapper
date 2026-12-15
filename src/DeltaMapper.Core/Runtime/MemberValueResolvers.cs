@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 using DeltaMapper.Configuration;
@@ -11,6 +12,8 @@ namespace DeltaMapper.Runtime;
 internal delegate object? ValueResolver(object source, MapperContext ctx);
 
 /// <summary>Builds the <see cref="ValueResolver"/> of a member: how its value is read and converted.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class MemberValueResolvers
 {
     /// <summary>Returned by a value resolver when nothing should be assigned.</summary>

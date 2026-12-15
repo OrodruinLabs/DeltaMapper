@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using DeltaMapper.Runtime;
 
 namespace DeltaMapper.Planning;
 
@@ -33,11 +34,15 @@ internal static class TypeInspection
         => Nullable.GetUnderlyingType(owner) == property.DeclaringType;
 
     /// <summary>The expression <paramref name="property"/> is read from; a nullable struct gives its value.</summary>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static Expression ReadableOwner(Expression owner, PropertyInfo property)
         => IsNullableOwner(owner.Type, property) ? Expression.Property(owner, NullableValueName) : owner;
 
     /// <summary>Public instance properties with a getter of any visibility, excluding indexers.</summary>
     /// <remarks>A private getter matches, as in 1.2.0; <see cref="PropertiesWithPublicGetter"/> is narrower.</remarks>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static PropertyInfo[] MatchableProperties(Type type)
         => PublicProperties(type)
             .Where(p => p.CanRead && p.GetIndexParameters().Length == 0)
@@ -45,11 +50,15 @@ internal static class TypeInspection
 
     /// <summary>The <see cref="MatchableProperties"/> of <paramref name="type"/>, found once; do not edit.</summary>
     /// <remarks>The table holds a collectible type weakly, so it does not keep one loaded.</remarks>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static PropertyInfo[] CachedMatchableProperties(Type type)
         => MatchablePropertiesByType.GetValue(type, MatchableProperties);
 
     /// <summary>Public instance properties with a public getter, no indexers; MemberList.Source needs these.</summary>
     /// <remarks>A non-public getter is matchable but not required to be consumed, as in 1.2.0.</remarks>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static IEnumerable<PropertyInfo> PropertiesWithPublicGetter(Type type)
         => PublicProperties(type)
             .Where(p => HasPublicGetter(p) && p.GetIndexParameters().Length == 0);
@@ -62,6 +71,8 @@ internal static class TypeInspection
 
     /// <summary>Public instance properties, including those an interface inherits from its base interfaces.</summary>
     /// <remarks><see cref="Type.GetProperties(BindingFlags)"/> omits those; the most-derived one comes first.</remarks>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static IEnumerable<PropertyInfo> PublicProperties(Type type)
     {
         var own = type.GetProperties(PublicInstance);
@@ -83,7 +94,8 @@ internal static class TypeInspection
     }
 
     /// <summary>Public instance properties with a setter of any visibility, excluding indexers.</summary>
-    internal static PropertyInfo[] WritableProperties(Type type)
+    internal static PropertyInfo[] WritableProperties(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type)
         => type.GetProperties(PublicInstance)
             .Where(p => p.CanWrite && p.GetIndexParameters().Length == 0)
             .ToArray();
@@ -101,20 +113,28 @@ internal static class TypeInspection
 
     /// <summary>Finds the property chain a flattened name reads, such as [Customer, Name] for CustomerName.</summary>
     /// <remarks>Splits PascalCase greedily; returns <c>null</c> when no chain matches.</remarks>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static IReadOnlyList<PropertyInfo>? FindFlattenedPath(Type root, string name)
         => FindFlattenedPath(root, name, intoNullableStructs: false);
 
     /// <summary>Finds the chain a flattened name reads through the struct a nullable struct member holds.</summary>
     /// <remarks>Tried after <see cref="FindFlattenedPath(Type, string)"/> found none; it only adds bindings.</remarks>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static IReadOnlyList<PropertyInfo>? FindFlattenedPathThroughNullableStruct(Type root, string name)
         => FindFlattenedPath(root, name, intoNullableStructs: true);
 
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     private static IReadOnlyList<PropertyInfo>? FindFlattenedPath(Type root, string name, bool intoNullableStructs)
     {
         var path = new List<PropertyInfo>();
         return TryWalk(root, name, path, intoNullableStructs) ? path : null;
     }
 
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     private static bool TryWalk(Type currentType, string remaining, List<PropertyInfo> path, bool intoNullableStructs)
     {
         var properties = MatchableProperties(currentType);
@@ -146,6 +166,8 @@ internal static class TypeInspection
 
     /// <summary>The type a <c>params</c> collection parameter is built as; null if there is none.</summary>
     /// <remarks>An interface gets a <see cref="List{T}"/>; a class needs a public parameterless constructor.</remarks>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static Type? ParamsCollectionInstanceType(ParameterInfo parameter)
     {
         if (!parameter.CustomAttributes.Any(a => a.AttributeType.FullName == ParamCollectionAttributeName))
@@ -172,7 +194,8 @@ internal static class TypeInspection
 
     /// <summary>True when only an object initializer fills the type's members in generated code.</summary>
     /// <remarks>An init-only property and no non-init setter that is public, internal or protected internal.</remarks>
-    internal static bool IsFilledOnlyByInitializer(Type type)
+    internal static bool IsFilledOnlyByInitializer(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type)
     {
         var writable = WritableProperties(type);
         return writable.Any(IsInitOnly) && !writable.Any(HasPublicOrInternalNonInitSetter);
@@ -186,6 +209,8 @@ internal static class TypeInspection
         return setter is { IsPrivate: false, IsFamily: false, IsFamilyAndAssembly: false } && !IsInitOnly(property);
     }
 
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static bool HasParameterlessConstructor(Type type)
         => type.IsValueType
            || type.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, Type.EmptyTypes) != null;
@@ -244,6 +269,8 @@ internal static class TypeInspection
         return srcUnderlying.IsEnum && dstUnderlying.IsEnum && srcUnderlying != dstUnderlying;
     }
 
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static bool IsDictionaryMapping(Type srcType, Type dstType,
         [NotNullWhen(true)] out Type? srcKey, [NotNullWhen(true)] out Type? srcVal,
         [NotNullWhen(true)] out Type? dstKey, [NotNullWhen(true)] out Type? dstVal)
@@ -257,6 +284,8 @@ internal static class TypeInspection
         return true;
     }
 
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static (Type Key, Type Value)? GetDictionaryTypes(Type type)
     {
         // Check the type itself
@@ -335,6 +364,8 @@ internal static class TypeInspection
     }
 
     /// <summary>True when both sides have an element type and a collection can be built as the destination.</summary>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static bool IsCollectionMapping(
         Type srcType, Type dstType, [NotNullWhen(true)] out Type? srcElement, [NotNullWhen(true)] out Type? dstElement)
     {
@@ -361,6 +392,8 @@ internal static class TypeInspection
             : (srcElement, dstElement);
 
     /// <summary>True when both sides declare an element type and the destination cannot be built.</summary>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static bool IsUnbuildableCollectionPair(Type srcType, Type dstType)
         => GetDeclaredElementType(srcType) != null
            && GetDeclaredElementType(dstType) is { } dstElement
@@ -374,11 +407,15 @@ internal static class TypeInspection
                                 && !pair.Source.IsInterface && declared.IsAssignableFrom(pair.Source));
 
     /// <summary>True when the pair maps through a pair map: a class source or an unbuildable collection pair.</summary>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static bool MapsAsNestedPair(Type srcType, Type dstType)
         => IsComplexType(srcType) || IsUnbuildableCollectionPair(srcType, dstType);
 
     /// <summary>The element type of an array or an <c>IEnumerable&lt;T&gt;</c>; none for a string.</summary>
     /// <remarks>A generic enumerating its one argument gives it; else the sole <c>IEnumerable&lt;T&gt;</c>.</remarks>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static Type? GetEnumerableElementType(Type type)
     {
         if (type == typeof(string))
@@ -394,19 +431,17 @@ internal static class TypeInspection
     }
 
     /// <summary>The element type an array or a one-type-argument generic states itself; none otherwise.</summary>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     private static Type? GetDeclaredElementType(Type type)
-    {
-        if (type.IsArray)
-            return type.GetElementType();
-
-        return type.IsGenericType && type.GetGenericArguments() is [var argument]
-            && typeof(IEnumerable<>).MakeGenericType(argument).IsAssignableFrom(type)
-            ? argument
+        => CollectionShape.DeclaredElement(type) is { } element
+           && (type.IsArray || typeof(IEnumerable<>).MakeGenericType(element).IsAssignableFrom(type))
+            ? element
             : null;
-    }
 
     /// <summary>True for a single-dimension array or a type a <c>List&lt;T&gt;</c> is assignable to.</summary>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static bool CanBuildCollection(Type dstType, Type elementType)
-        => (dstType.IsArray && dstType.GetArrayRank() == 1)
-           || dstType.IsAssignableFrom(typeof(List<>).MakeGenericType(elementType));
+        => CollectionShape.Fits(dstType, typeof(List<>).MakeGenericType(elementType));
 }

@@ -185,6 +185,20 @@ dotnet_diagnostic.DM006.severity = warning
 
 Each is reported only for a member the generated map really sets.
 
+## AOT and trimming
+
+An app that maps only with `[GenerateMap]` pairs publishes with NativeAOT and trimming without IL warnings. Register it with `AddDeltaMapper(builder => builder.UseGeneratedMaps())` or `MapperConfiguration.Create(builder => builder.UseGeneratedMaps())`: `UseGeneratedMaps` lets a configuration with no profile build, and without it a configuration with no `CreateMap` still throws at `Build`. `tests/DeltaMapper.AotSmoke` is such an app, published with `PublishAot` and warnings as errors in CI, and it runs every `Map` overload over flat, nested, collection, record and enum pairs.
+
+These members carry `[RequiresUnreferencedCode]`, `[RequiresDynamicCode]` or both, so an app that publishes with NativeAOT or trimming gets a build warning at the call:
+
+- `Profile.CreateMap`, which plans a map by reflection and compiles it from an expression tree
+- `AddProfilesFromAssembly` and `AddProfilesFromAssemblyContaining<T>`, which scan an assembly for profiles
+- `IMapper.Patch` and `Mapper.Patch`, which read the destination's properties to build the diff
+
+`Map` and `ProjectTo` carry no annotation. `ProjectTo` projects a `CreateMap` plan, so it needs a runtime profile.
+
+When the configuration has no runtime map, `Map<TDestination>(object)` with a collection source maps each element with the most specific generated map its instance has, and builds the array or list from the destination types the generated code registered.
+
 ## How It Works
 
 1. The generator scans for `[GenerateMap(typeof(Src), typeof(Dst))]` attributes

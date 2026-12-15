@@ -1,3 +1,5 @@
+using DeltaMapper.Runtime;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 
 namespace DeltaMapper;
@@ -31,6 +33,8 @@ public interface IMapper
 
     /// <summary>Maps TSource onto the existing TDestination and returns a diff of changed properties.</summary>
     /// <remarks>A constructor-built type yields a new <see cref="MappingDiff{T}.Result"/> to compare.</remarks>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Patch)]
+    [RequiresDynamicCode(RuntimeMapMessages.Patch)]
     MappingDiff<TDestination> Patch<TSource, TDestination>(TSource source, TDestination destination);
 
     /// <summary>Projects the query to <typeparamref name="TDestination"/> with the registered map.</summary>

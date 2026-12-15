@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using DeltaMapper.Projection;
+using DeltaMapper.Runtime;
 
 namespace DeltaMapper.EFCore;
 
@@ -26,6 +28,8 @@ public static class QueryableExtensions
     }
 
     /// <summary>Projects the queryable source to <typeparamref name="TDst"/>, inferring the element type.</summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
     public static IQueryable<TDst> ProjectTo<TDst>(
         this IQueryable source, MapperConfiguration config)
     {
@@ -37,6 +41,8 @@ public static class QueryableExtensions
     }
 
     /// <summary>Projects to <typeparamref name="TDst"/> with <paramref name="parameters"/>, source inferred.</summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
     public static IQueryable<TDst> ProjectTo<TDst>(
         this IQueryable source, MapperConfiguration config, IReadOnlyDictionary<string, object?> parameters)
     {

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using DeltaMapper.Configuration.Strict;
 using DeltaMapper.Middleware;
@@ -13,6 +14,7 @@ public sealed class MapperConfigurationBuilder
     private readonly List<IMappingMiddleware> _middlewares = [];
     private readonly Dictionary<(Type, Type), Func<object?, object?>> _typeConverters = new();
     private bool _fillsExistingDestinationsInPlace;
+    private bool _usesGeneratedMaps;
 
     /// <summary>Adds a mapping profile by type (instantiates via parameterless constructor).</summary>
     public MapperConfigurationBuilder AddProfile<TProfile>() where TProfile : Profile, new()
@@ -31,6 +33,7 @@ public sealed class MapperConfigurationBuilder
 
     /// <summary>Adds every concrete Profile with a parameterless constructor from the assembly.</summary>
     /// <remarks>With <paramref name="includeReferencedAssemblies"/> true, it scans referenced assemblies too.</remarks>
+    [RequiresUnreferencedCode(RuntimeMapMessages.ProfileScan)]
     public MapperConfigurationBuilder AddProfilesFromAssembly(Assembly assembly, bool includeReferencedAssemblies = false)
     {
         ArgumentNullException.ThrowIfNull(assembly);
@@ -60,11 +63,13 @@ public sealed class MapperConfigurationBuilder
 
     /// <summary>Adds every concrete Profile from the assembly containing <typeparamref name="T"/>.</summary>
     /// <remarks>With <paramref name="includeReferencedAssemblies"/> true, it scans referenced assemblies too.</remarks>
+    [RequiresUnreferencedCode(RuntimeMapMessages.ProfileScan)]
     public MapperConfigurationBuilder AddProfilesFromAssemblyContaining<T>(bool includeReferencedAssemblies = false)
     {
         return AddProfilesFromAssembly(typeof(T).Assembly, includeReferencedAssemblies);
     }
 
+    [RequiresUnreferencedCode(RuntimeMapMessages.ProfileScan)]
     private void ScanAssembly(Assembly assembly, HashSet<string> scanned)
     {
         var assemblyName = assembly.FullName ?? assembly.GetName().Name ?? "";
@@ -119,6 +124,13 @@ public sealed class MapperConfigurationBuilder
         return this;
     }
 
+    /// <summary>Lets Build succeed with no profile; the maps come from [GenerateMap] pairs.</summary>
+    public MapperConfigurationBuilder UseGeneratedMaps()
+    {
+        _usesGeneratedMaps = true;
+        return this;
+    }
+
     /// <summary>Compiles all registered profiles into an immutable configuration.</summary>
     /// <remarks>Each type map resolves once into a plan shared by delegates, projections and validation.</remarks>
     public MapperConfiguration Build()
@@ -132,11 +144,23 @@ public sealed class MapperConfigurationBuilder
 
         allTypeMaps.AddRange(ReverseMaps(allTypeMaps));
 
-        if (allTypeMaps.Count == 0)
+        if (allTypeMaps.Count == 0 && !_usesGeneratedMaps)
             throw new DeltaMapperException(
                 "MapperConfiguration has no type maps registered. " +
-                "Add at least one Profile with CreateMap<TSource, TDest>().");
+                "Add at least one Profile with CreateMap<TSource, TDest>(), or call UseGeneratedMaps() to map with [GenerateMap] pairs.");
 
+        var (latestPlans, compiled) = allTypeMaps.Count == 0
+            ? (new Dictionary<(Type, Type), TypeMapPlan>(), new Dictionary<(Type, Type), CompiledMap>())
+            : CompileRuntimeMaps(allTypeMaps);
+        return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans, DuplicateRegistrationFinder.Find(_profiles));
+    }
+
+    /// <summary>Plans and compiles each pair's last registration; it runs only for a profile's maps.</summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
+    private (Dictionary<(Type, Type), TypeMapPlan> Plans, Dictionary<(Type, Type), CompiledMap> Compiled) CompileRuntimeMaps(
+        List<TypeMapConfiguration> allTypeMaps)
+    {
         // Resolve the last registration of each pair into a member plan once; a replaced one is never resolved.
         var latestMaps = LatestPerPair(allTypeMaps);
         var latestPlans = latestMaps
@@ -149,7 +173,7 @@ public sealed class MapperConfigurationBuilder
         if (buildErrors.Count > 0)
             throw new DeltaMapperException(ConfigurationValidator.FormatErrors(buildErrors));
 
-        return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans, DuplicateRegistrationFinder.Find(_profiles));
+        return (latestPlans, compiled);
     }
 
     /// <summary>The convention-only reverse of each surviving ReverseMap map with no explicit reverse pair.</summary>

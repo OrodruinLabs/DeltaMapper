@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using DeltaMapper.Runtime;
 using System.Linq.Expressions;
 using DeltaMapper.Configuration.Strict;
 
@@ -5,6 +7,8 @@ namespace DeltaMapper.Projection;
 
 /// <summary>A built projection with its parameters as placeholders; shared by every call, never changed.</summary>
 /// <remarks>A map without parameters hands out the built expression itself, with no copy.</remarks>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal sealed class ProjectionTemplate
 {
     private readonly LambdaExpression _lambda;
@@ -51,6 +55,8 @@ internal sealed class ProjectionTemplate
 
     private string Pair => $"Projection {_lambda.Parameters[0].Type.Name} → {_lambda.ReturnType.Name}";
 
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     private sealed class MarkerRewriter : ExpressionVisitor
     {
         private readonly Dictionary<string, ProjectionParameterSlot> _slots = new(StringComparer.Ordinal);

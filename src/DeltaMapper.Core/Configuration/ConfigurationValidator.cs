@@ -1,8 +1,12 @@
+using System.Diagnostics.CodeAnalysis;
+using DeltaMapper.Runtime;
 using DeltaMapper.Planning;
 
 namespace DeltaMapper.Configuration;
 
 /// <summary>Checks resolved member plans against each map's <see cref="MemberList"/>; builds no projections.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class ConfigurationValidator
 {
     /// <summary>Returns one line per error, in registration order; empty when every map is valid.</summary>

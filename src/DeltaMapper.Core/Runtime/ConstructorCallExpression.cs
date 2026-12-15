@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 using static DeltaMapper.Runtime.FittingValues;
@@ -6,6 +7,8 @@ namespace DeltaMapper.Runtime;
 
 /// <summary>Builds the call that creates a constructor-built destination.</summary>
 /// <remarks>The call is typed when every argument fits; any other goes through reflection, as on 1.3.1.</remarks>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class ConstructorCallExpression
 {
     private static readonly MethodInfo InvokeConstructor =

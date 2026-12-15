@@ -1,9 +1,12 @@
 using System.Diagnostics.CodeAnalysis;
+using DeltaMapper.Runtime;
 using System.Linq.Expressions;
 
 namespace DeltaMapper.Projection;
 
 /// <summary>One named parameter of a map: its type, its template placeholder, a fresh holder per call.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal abstract class ProjectionParameterSlot(string name, Type type)
 {
     public string Name { get; } = name;
@@ -25,6 +28,8 @@ internal abstract class ProjectionParameterSlot(string name, Type type)
 }
 
 /// <summary>The typed slot: the factory is a plain cast and constructor, with no reflection per call.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal sealed class ProjectionParameterSlot<T>(string name) : ProjectionParameterSlot(name, typeof(T))
 {
     public override ConstantExpression Placeholder { get; } = Expression.Constant(new ProjectionParameterHolder<T>(default));

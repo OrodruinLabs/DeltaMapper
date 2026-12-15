@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using DeltaMapper.Planning;
 using static DeltaMapper.Runtime.MemberValueResolvers;
@@ -5,6 +6,8 @@ using static DeltaMapper.Runtime.MemberValueResolvers;
 namespace DeltaMapper.Runtime;
 
 /// <summary>Compiles every <see cref="TypeMapPlan"/> into the map delegate the registry runs.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class TypeMapCompiler
 {
     /// <summary>Compiles one map per plan, then binds each, so a map can call its children directly.</summary>

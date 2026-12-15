@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using DeltaMapper.Planning;
 
@@ -5,6 +6,8 @@ namespace DeltaMapper.Runtime;
 
 /// <summary>Decides which child maps are leaves, compiled into the map that calls them.</summary>
 /// <remarks>A leaf cannot recurse, runs no user code and calls no map in the plan set.</remarks>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal sealed class LeafChildBodies(
     IReadOnlyDictionary<(Type, Type), TypeMapPlan> plans,
     IdentityAnalysis identity,

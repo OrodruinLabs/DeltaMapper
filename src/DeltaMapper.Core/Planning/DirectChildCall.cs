@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using DeltaMapper.Runtime;
 using static DeltaMapper.Planning.TypeInspection;
 
@@ -10,6 +11,8 @@ internal readonly record struct DirectChild(Type Source, Type Destination, Compi
 }
 
 /// <summary>The one rule for which child map a member's inline code calls directly.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class DirectChildCall
 {
     /// <summary>The child map <paramref name="member"/> calls inline; null when it runs through a resolver.</summary>

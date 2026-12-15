@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using DeltaMapper.Diff;
@@ -27,6 +28,8 @@ internal static class StackHeadroom
     }
 
     /// <summary>The check as the first step of a compiled map: it reads no argument and allocates nothing.</summary>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     internal static Expression CheckOf(Type sourceType, Type destinationType)
         => Expression.IfThen(
             Expression.Not(Expression.Call(typeof(RuntimeHelpers), nameof(RuntimeHelpers.TryEnsureSufficientExecutionStack), null)),

@@ -1,8 +1,12 @@
+using System.Diagnostics.CodeAnalysis;
+using DeltaMapper.Runtime;
 using DeltaMapper.Planning;
 
 namespace DeltaMapper.Configuration.Strict;
 
 /// <summary>Which source and destination pairs Map can run, answered by the configuration Map runs on.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal sealed class AvailableMaps(MapperConfiguration config)
 {
     /// <summary>The pairs a member maps through that no map serves; empty when Map can run the member.</summary>

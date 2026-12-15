@@ -1,8 +1,12 @@
+using System.Diagnostics.CodeAnalysis;
+using DeltaMapper.Runtime;
 using DeltaMapper.Planning;
 
 namespace DeltaMapper.Configuration.Strict;
 
 /// <summary>Rules about how maps are registered and configured, not about the values they produce.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class RegistrationRules
 {
     /// <summary>A pair registered more than once: only the last registration is used.</summary>

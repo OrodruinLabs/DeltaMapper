@@ -1,8 +1,11 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 
 namespace DeltaMapper.Runtime;
 
 /// <summary>The calls a compiled map makes on the <see cref="MapperContext"/> that tracks mapped objects.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class ContextExpressions
 {
     /// <summary>Reads whether the context records every map.</summary>

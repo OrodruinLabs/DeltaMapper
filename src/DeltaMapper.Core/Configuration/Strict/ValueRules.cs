@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using DeltaMapper.Planning;
 using DeltaMapper.Runtime;
 using static DeltaMapper.Planning.TypeInspection;
@@ -5,6 +6,8 @@ using static DeltaMapper.Planning.TypeInspection;
 namespace DeltaMapper.Configuration.Strict;
 
 /// <summary>Rules about the values a map carries: which member types it joins and what it does with them.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class ValueRules
 {
     /// <summary>A nullable value read by name into a non-nullable value member: a null is lost.</summary>

@@ -181,6 +181,17 @@ public class GeneratedMapRegistryTests : IDisposable
         result.Id.Should().Be(42);
         result.FirstName.Should().Be("Correct");
     }
+
+    [Fact]
+    public void AMapRegisteredForADestinationNoInstanceCanBeMadeOf_ThrowsInsteadOfMappingOntoNull()
+    {
+        GeneratedMapRegistry.Register<User, int?>((user, id) => { });
+        var mapper = MapperConfiguration.Create(cfg => cfg.UseGeneratedMaps()).CreateMapper();
+
+        var act = () => mapper.Map(new User(), typeof(User), typeof(int?));
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Cannot create an instance*");
+    }
 }
 
 file class TestUserProfile : Profile

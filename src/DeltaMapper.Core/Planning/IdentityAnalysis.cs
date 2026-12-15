@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using DeltaMapper.Runtime;
 
 namespace DeltaMapper.Planning;
@@ -19,6 +20,8 @@ internal readonly record struct MapIdentity(IdentityRegistration Registration, b
 
 /// <summary>Decides which destination types one call can map the same source to twice, or reach again.</summary>
 /// <remarks>The tracker key is the source object and the destination type, so this is per destination type.</remarks>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal sealed class IdentityAnalysis
 {
     private const int FewestCallsThatCanRepeat = 2;

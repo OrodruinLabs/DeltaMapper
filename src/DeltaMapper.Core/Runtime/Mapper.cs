@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using DeltaMapper.Configuration;
 using DeltaMapper.Diff;
 using DeltaMapper.Planning;
 using DeltaMapper.Projection;
@@ -37,7 +39,7 @@ public sealed class Mapper : IMapper
             return MapFromSingleRoot<TDestination>(source, srcType);
 
         // Then try smart collection detection
-        if (TryMapCollection<TDestination>(source, out var collectionResult))
+        if (TryMapCollectionRoot<TDestination>(source, out var collectionResult))
             return collectionResult;
 
         return MapFromSingleRoot<TDestination>(source, srcType);
@@ -124,6 +126,8 @@ public sealed class Mapper : IMapper
     }
 
     /// <inheritdoc />
+    [RequiresUnreferencedCode(RuntimeMapMessages.Patch)]
+    [RequiresDynamicCode(RuntimeMapMessages.Patch)]
     public MappingDiff<TDestination> Patch<TSource, TDestination>(TSource source, TDestination destination)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -143,46 +147,86 @@ public sealed class Mapper : IMapper
         return new MappingDiff<TDestination> { Result = result, Changes = changes };
     }
 
-    private bool TryMapCollection<TDestination>(object source, out TDestination result)
+    /// <summary>Maps a collection root by its declared element pair, with or without runtime maps.</summary>
+    /// <remarks>Registered generated types are read with no reflection; reflecting waits for a runtime map.</remarks>
+    private bool TryMapCollectionRoot<TDestination>(object source, out TDestination result)
     {
         result = default!;
-        var dstType = typeof(TDestination);
-
-        if (!TypeInspection.IsCollectionMapping(source.GetType(), dstType, out var srcElementType, out var dstElementType))
-            return false;
-
-        if (srcElementType == dstElementType)
-            return false;
-
-        if (!_config.CanMapElements(srcElementType, dstElementType))
-            return false;
-
-        var ctx = MapperContext.TrackingAll(_config);
-        var elementSource = _config.SelectMapSource(srcElementType, dstElementType);
-        var items = new List<object>();
-        foreach (var item in (System.Collections.IEnumerable)source)
+        if (GeneratedMapRegistry.TryReadCollectionRoot(source, typeof(TDestination), out var sourceElement, out var kit))
         {
-            if (item is null)
-            {
-                EnsureNullElementAllowed(dstElementType, nameof(source));
-                items.Add(null!);
-                continue;
-            }
-            items.Add(_config.ExecuteElement(item, elementSource, ctx));
+            if (!TryChooseElementMap(sourceElement, kit.ElementType, out var selector))
+                return false;
+
+            result = MapIntoKit<TDestination>(source, selector, kit);
+            return true;
         }
 
-        result = (TDestination)BuildCollection(dstType, dstElementType, items);
+        return _config.HasCompiledMaps && TryMapReflectedCollection(source, out result);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
+    private bool TryMapReflectedCollection<TDestination>(object source, out TDestination result)
+    {
+        result = default!;
+        var destinationType = typeof(TDestination);
+        if (!TypeInspection.IsCollectionMapping(source.GetType(), destinationType, out var sourceElement, out var destinationElement)
+            || !TryChooseElementMap(sourceElement, destinationElement, out var selector))
+            return false;
+
+        if (GeneratedMapRegistry.TryGetDestinationKit(destinationElement, out var kit))
+        {
+            result = MapIntoKit<TDestination>(source, selector, kit);
+            return true;
+        }
+
+        var items = new List<object?>();
+        MapElementsInto(source, selector, destinationElement, items);
+        result = (TDestination)BuildCollection(destinationType, destinationElement, items);
         return true;
     }
 
+    /// <summary>The declared element pair maps when its types differ and the configuration has a map for it.</summary>
+    private bool TryChooseElementMap(Type sourceElement, Type destinationElement, out MapSourceSelector selector)
+    {
+        selector = default;
+        if (sourceElement == destinationElement || !_config.CanMapElements(sourceElement, destinationElement))
+            return false;
+
+        selector = _config.SelectMapSource(sourceElement, destinationElement);
+        return true;
+    }
+
+    private TDestination MapIntoKit<TDestination>(object source, in MapSourceSelector selector, DestinationKit kit)
+    {
+        var list = kit.NewList(source is System.Collections.ICollection collection ? collection.Count : 0);
+        MapElementsInto(source, selector, kit.ElementType, list);
+        return (TDestination)(object)(typeof(TDestination).IsArray ? kit.ToArray(list) : list);
+    }
+
+    /// <summary>Maps each element with the selected map; a null element needs a Nullable destination element.</summary>
+    private void MapElementsInto(object source, in MapSourceSelector selector, Type destinationElement, System.Collections.IList target)
+    {
+        var context = MapperContext.TrackingAll(_config);
+        foreach (var element in (System.Collections.IEnumerable)source)
+        {
+            target.Add(element is null
+                ? EnsureNullElementAllowed(destinationElement, nameof(source))
+                : _config.ExecuteElement(element, selector, context));
+        }
+    }
+
     /// <summary>A null source element stays null for a Nullable struct element; any other rejects it.</summary>
-    private static void EnsureNullElementAllowed(Type destinationElement, string sourceName)
+    private static object? EnsureNullElementAllowed(Type destinationElement, string sourceName)
     {
         if (Nullable.GetUnderlyingType(destinationElement) == null)
             throw new ArgumentNullException(sourceName, "Source enumerable contains a null element.");
+        return null;
     }
 
-    private static object BuildCollection(Type dstType, Type elementType, List<object> items)
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
+    private static object BuildCollection(Type dstType, Type elementType, List<object?> items)
     {
         var listType = typeof(List<>).MakeGenericType(elementType);
         var list = (System.Collections.IList)Activator.CreateInstance(listType, items.Count)!;
@@ -229,6 +273,8 @@ public sealed class Mapper : IMapper
     }
 
     /// <inheritdoc />
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
     public IQueryable ProjectTo(IQueryable source, Type destinationType)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -237,6 +283,8 @@ public sealed class Mapper : IMapper
     }
 
     /// <inheritdoc />
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
     public IQueryable ProjectTo(IQueryable source, Type destinationType, IReadOnlyDictionary<string, object?> parameters)
     {
         ArgumentNullException.ThrowIfNull(source);

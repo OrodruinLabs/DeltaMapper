@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using DeltaMapper.Runtime;
 using System.Linq.Expressions;
 using System.Reflection;
 using DeltaMapper.Planning;
@@ -7,6 +9,8 @@ namespace DeltaMapper.Projection;
 
 /// <summary>Builds the projection expression for a type pair from its member plan.</summary>
 /// <remarks>A destination member whose source the projection cannot express makes the build throw.</remarks>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class ProjectionBuilder
 {
     private static readonly MethodInfo SelectMethod = typeof(Enumerable).GetMethods()
@@ -30,6 +34,8 @@ internal static class ProjectionBuilder
         return Expression.Lambda(typeof(Func<,>).MakeGenericType(sourceType, destinationType), body, parameter);
     }
 
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     private sealed class Builder(MapperConfiguration config, (Type, Type) root)
     {
         // Pairs being built on the current path, to stop self-referential recursion.

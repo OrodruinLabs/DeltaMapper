@@ -73,12 +73,36 @@ jobs:
       - name: Test the pre-push hook
         run: sh .githooks/pre-push.test.sh
 
+  aot-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup the SDK pinned in global.json
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Install the native toolchain
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+
+      - name: Publish the smoke app with NativeAOT
+        run: dotnet publish tests/DeltaMapper.AotSmoke -c Release -r linux-x64
+
+      - name: Run the published smoke app
+        run: tests/DeltaMapper.AotSmoke/bin/Release/net10.0/linux-x64/publish/DeltaMapper.AotSmoke
+
   build-and-test:
-    needs: [test, comment-lint, hook-tests]
+    needs: [test, comment-lint, hook-tests, aot-smoke]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Require every test leg, the comment lint and the hook tests to pass
+      - name: Require every test leg, the comment lint, the hook tests and the AOT smoke to pass
         run: |
           if [ "${{ needs.test.result }}" != "success" ]; then
             echo "test legs finished as: ${{ needs.test.result }}"
@@ -90,5 +114,9 @@ jobs:
           fi
           if [ "${{ needs.hook-tests.result }}" != "success" ]; then
             echo "hook tests finished as: ${{ needs.hook-tests.result }}"
+            exit 1
+          fi
+          if [ "${{ needs.aot-smoke.result }}" != "success" ]; then
+            echo "AOT smoke finished as: ${{ needs.aot-smoke.result }}"
             exit 1
           fi

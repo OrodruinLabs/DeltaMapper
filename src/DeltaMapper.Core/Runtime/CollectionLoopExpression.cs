@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Collections;
 using System.Linq.Expressions;
 
@@ -5,6 +6,8 @@ namespace DeltaMapper.Runtime;
 
 /// <summary>Builds a typed loop that copies a <c>List&lt;T&gt;</c> or <c>T[]</c> into a new list or array.</summary>
 /// <remarks>The typed twin of <see cref="CollectionMaterializer.MapCollection"/>, with no buffer.</remarks>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class CollectionLoopExpression
 {
     /// <summary>The new collection, each element mapped by <paramref name="mapElement"/> from a loop local.</summary>
@@ -75,6 +78,8 @@ internal static class CollectionLoopExpression
     }
 
     /// <summary>How the loop walks the source: an array by index, a list by its enumerator.</summary>
+    [RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+    [RequiresDynamicCode(RuntimeMapMessages.Reflects)]
     private sealed record ItemWalk(
         Expression Count,
         Expression HasNext,

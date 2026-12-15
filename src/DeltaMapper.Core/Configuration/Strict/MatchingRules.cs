@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using DeltaMapper.Planning;
 using DeltaMapper.Runtime;
@@ -6,6 +7,8 @@ using static DeltaMapper.Planning.TypeInspection;
 namespace DeltaMapper.Configuration.Strict;
 
 /// <summary>Rules about how a map finds and reads its members, and where ProjectTo departs from Map.</summary>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal static class MatchingRules
 {
     /// <summary>A member Map converts another way or not at all, which ProjectTo casts, nests or refuses.</summary>

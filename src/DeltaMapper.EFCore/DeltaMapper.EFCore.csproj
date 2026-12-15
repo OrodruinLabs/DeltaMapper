@@ -4,7 +4,8 @@
     <RootNamespace>DeltaMapper.EFCore</RootNamespace>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <WarningsAsErrors>$(WarningsAsErrors);CS1591</WarningsAsErrors>
+    <IsAotCompatible>true</IsAotCompatible>
+    <WarningsAsErrors>$(WarningsAsErrors);CS1591;$(TrimAndAotWarnings)</WarningsAsErrors>
 
     <!-- NuGet package identity -->
     <PackageId>DeltaMapper.EFCore</PackageId>

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 using DeltaMapper.Planning;
@@ -9,6 +10,8 @@ namespace DeltaMapper.Runtime;
 
 /// <summary>Builds the one expression that creates, fills and returns the destination of a map.</summary>
 /// <remarks>Direct, nested and collection members are emitted inline; every other member runs its resolver.</remarks>
+[RequiresUnreferencedCode(RuntimeMapMessages.Reflects)]
+[RequiresDynamicCode(RuntimeMapMessages.Reflects)]
 internal sealed class TypeMapExpressionBuilder(
     TypeMapPlan plan,
     InlinableChildren children,

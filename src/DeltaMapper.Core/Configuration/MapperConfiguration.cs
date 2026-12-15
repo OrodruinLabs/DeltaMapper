@@ -23,7 +23,6 @@ public sealed class MapperConfiguration
     private readonly ConcurrentDictionary<(Type, Type), ProjectionTemplate> _projections = new();
     private readonly ConcurrentDictionary<(Type, Type, Type), Type?> _instanceMapSources = new();
     private readonly ConcurrentDictionary<(Type, Type), bool> _instanceMapCandidates = new();
-    private readonly ConcurrentDictionary<Type, bool> _initOnlyDestinations = new();
     private readonly Lazy<IReadOnlyList<TypeMapInfo>> _typeMaps;
     private readonly IReadOnlyList<DuplicateRegistration> _duplicateRegistrations;
 
@@ -70,6 +69,9 @@ public sealed class MapperConfiguration
     public IMapper CreateMapper() => new Mapper(this);
 
     internal bool HasMiddleware => _hasMiddleware;
+
+    /// <summary>True when the configuration holds a map compiled from a runtime profile.</summary>
+    internal bool HasCompiledMaps => _registry.Count > 0;
 
     /// <summary>The one context shared by calls of maps that keep no state in it; it is never written.</summary>
     internal MapperContext ReadOnlyContext { get; }
@@ -120,25 +122,20 @@ public sealed class MapperConfiguration
             return cached;
 
         // Fall back to source-generated code registered via GeneratedMapRegistry
-        if ((existingDest is null || IsInitOnlyDestination(dstType))
+        if ((existingDest is null || GeneratedMapRegistry.FillsOnlyByInitializer(srcType, dstType))
             && GeneratedMapRegistry.TryGetFactory(srcType, dstType, out var factory))
             return CreateWithFactory(source, dstType, ctx, factory);
 
-        if (GeneratedMapRegistry.TryGet(srcType, dstType, out var generatedDelegate))
+        if (GeneratedMapRegistry.TryGetAction(srcType, dstType, out var generatedDelegate, out var createDestination))
         {
-            var destination = existingDest ?? Activator.CreateInstance(dstType)
-                ?? throw new InvalidOperationException($"Cannot create an instance of '{dstType.FullName}'.");
+            var destination = existingDest ?? createDestination();
             ctx?.Register(source, dstType, destination);
-            generatedDelegate!(source, destination);
+            generatedDelegate(source, destination);
             return destination;
         }
 
         throw DeltaMapperException.ForMissingMapping(srcType, dstType);
     }
-
-    /// <summary>True for a destination only an initializer fills, which Map_ cannot fill in place.</summary>
-    private bool IsInitOnlyDestination(Type dstType)
-        => _initOnlyDestinations.GetOrAdd(dstType, static type => TypeInspection.IsFilledOnlyByInitializer(type));
 
     /// <summary>Builds the destination with the generated factory; a null context registers nothing.</summary>
     private static object CreateWithFactory(
@@ -237,11 +234,15 @@ public sealed class MapperConfiguration
     }
 
     /// <summary>The pair's projection template, built on first use and shared by every caller.</summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
     private ProjectionTemplate TemplateFor(Type sourceType, Type destinationType)
         => _projections.TryGetValue((sourceType, destinationType), out var cached)
             ? cached
             : Cache(sourceType, destinationType, ProjectionBuilder.Build(sourceType, destinationType, this));
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
     private ProjectionTemplate Cache(Type sourceType, Type destinationType, LambdaExpression built)
         => _projections.GetOrAdd((sourceType, destinationType), static (_, expression) => ProjectionTemplate.From(expression), built);
 
@@ -288,6 +289,8 @@ public sealed class MapperConfiguration
 
     /// <summary>What the projection needs, nested and element maps included; empty when it cannot be built.</summary>
     /// <remarks>Only the parameter rule's own error propagates; the template is cached for GetProjection.</remarks>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
     private IReadOnlyDictionary<string, Type> ProjectionParametersOf(TypeMapPlan plan)
     {
         if (plan.ProjectionBlocker != null)
@@ -317,6 +320,14 @@ public sealed class MapperConfiguration
     /// <summary>Runs the plain checks plus the opted-in <paramref name="rules"/>; throws listing every error.</summary>
     /// <remarks>The rules only add errors; what Map and ProjectTo return does not change.</remarks>
     public void AssertConfigurationIsValid(ValidationRules rules)
+    {
+        if (_planList.Count > 0)
+            ValidatePlans(rules);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
+    private void ValidatePlans(ValidationRules rules)
     {
         var strictInput = new StrictInput(_planList, _duplicateRegistrations, this, rules);
         List<string> errors = [.. ConfigurationValidator.Validate(_planList), .. StrictValidator.Validate(strictInput)];
