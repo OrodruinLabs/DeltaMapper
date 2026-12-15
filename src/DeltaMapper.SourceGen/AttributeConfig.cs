@@ -11,6 +11,7 @@ namespace DeltaMapper.SourceGen
         public List<IgnoreMemberConfig> Ignores { get; } = new List<IgnoreMemberConfig>();
         public List<NullSubstituteConfig> NullSubstitutes { get; } = new List<NullSubstituteConfig>();
         public List<MapMemberConfig> MapMembers { get; } = new List<MapMemberConfig>();
+        public List<SkipNullSourceMembersConfig> SkipNullSourceMembers { get; } = new List<SkipNullSourceMembersConfig>();
 
         /// <summary>The first [NullSubstitute] for the member of the (src, dst) pair, or null.</summary>
         public NullSubstituteConfig? FindNullSubstitute(INamedTypeSymbol src, INamedTypeSymbol dst, string memberName)
@@ -24,18 +25,42 @@ namespace DeltaMapper.SourceGen
         public MapMemberConfig? FindMapMember(INamedTypeSymbol src, INamedTypeSymbol dst, string destinationMember)
             => MapMembers.FirstOrDefault(c => c.Targets(src, dst, destinationMember));
 
+        /// <summary>True when a [SkipNullSourceMembers] covers the (src, dst) pair.</summary>
+        public bool SkipsNullSources(INamedTypeSymbol src, INamedTypeSymbol dst)
+            => SkipNullSourceMembers.Any(c => c.IsForPair(src, dst));
+
+        /// <summary>True when a [SkipNullSourceMembers] of the pair lets the member take a null.</summary>
+        public bool AllowsNull(INamedTypeSymbol src, INamedTypeSymbol dst, string memberName)
+            => SkipNullSourceMembers.Any(c => c.IsForPair(src, dst) && c.Allows(memberName));
+
         /// <summary>The source member a destination member reads: its [MapMember] one, else its own name.</summary>
         public string SourceMemberFor(INamedTypeSymbol src, INamedTypeSymbol dst, string destinationMember)
             => FindMapMember(src, dst, destinationMember)?.SourceMember ?? destinationMember;
     }
 
-    /// <summary>A companion attribute aimed at one member of a (source type, destination type) pair.</summary>
-    internal abstract class MemberConfig
+    /// <summary>A companion attribute aimed at a (source type, destination type) pair.</summary>
+    internal abstract class PairConfig
     {
         public INamedTypeSymbol SourceType { get; }
         public INamedTypeSymbol DestinationType { get; }
         public Location Location { get; }
 
+        protected PairConfig(INamedTypeSymbol sourceType, INamedTypeSymbol destinationType, Location location)
+        {
+            SourceType = sourceType;
+            DestinationType = destinationType;
+            Location = location;
+        }
+
+        /// <summary>True when the attribute belongs to the (src, dst) pair.</summary>
+        public bool IsForPair(INamedTypeSymbol src, INamedTypeSymbol dst)
+            => SymbolEqualityComparer.Default.Equals(SourceType, src)
+               && SymbolEqualityComparer.Default.Equals(DestinationType, dst);
+    }
+
+    /// <summary>A companion attribute aimed at one member of a (source type, destination type) pair.</summary>
+    internal abstract class MemberConfig : PairConfig
+    {
         /// <summary>The name of the destination member the attribute is aimed at.</summary>
         public string TargetMember { get; }
 
@@ -44,17 +69,10 @@ namespace DeltaMapper.SourceGen
             INamedTypeSymbol destinationType,
             string targetMember,
             Location location)
+            : base(sourceType, destinationType, location)
         {
-            SourceType = sourceType;
-            DestinationType = destinationType;
             TargetMember = targetMember;
-            Location = location;
         }
-
-        /// <summary>True when the attribute belongs to the (src, dst) pair.</summary>
-        public bool IsForPair(INamedTypeSymbol src, INamedTypeSymbol dst)
-            => SymbolEqualityComparer.Default.Equals(SourceType, src)
-               && SymbolEqualityComparer.Default.Equals(DestinationType, dst);
 
         /// <summary>True when the attribute is aimed at <paramref name="memberName"/> (any case) of the pair.</summary>
         public bool Targets(INamedTypeSymbol src, INamedTypeSymbol dst, string memberName)
@@ -117,5 +135,26 @@ namespace DeltaMapper.SourceGen
         {
             SourceMember = sourceMember;
         }
+    }
+
+    /// <summary>Parsed data from one <c>[SkipNullSourceMembers]</c>: its types and AllowNull.</summary>
+    internal sealed class SkipNullSourceMembersConfig : PairConfig
+    {
+        /// <summary>The destination members that still take a null source value.</summary>
+        public IReadOnlyList<string> AllowNull { get; }
+
+        public SkipNullSourceMembersConfig(
+            INamedTypeSymbol sourceType,
+            INamedTypeSymbol destinationType,
+            IReadOnlyList<string> allowNull,
+            Location location)
+            : base(sourceType, destinationType, location)
+        {
+            AllowNull = allowNull;
+        }
+
+        /// <summary>True when the member (any case) takes a null source value.</summary>
+        public bool Allows(string memberName)
+            => AllowNull.Any(name => string.Equals(name, memberName, StringComparison.OrdinalIgnoreCase));
     }
 }

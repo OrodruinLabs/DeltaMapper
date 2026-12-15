@@ -155,6 +155,22 @@ namespace DeltaMapper.SourceGen
             return GetWritable(type).Where(p => SetsInInitializer(p, mustSetRequired)).ToList();
         }
 
+        /// <summary>True when only an initializer fills the type: an init-only member and no assignable one.</summary>
+        /// <remarks>Mapping onto an existing instance then builds a new one, as the runtime's registry does.</remarks>
+        public bool IsFilledOnlyByInitializer(INamedTypeSymbol type)
+        {
+            var writable = GetWritable(type);
+            return writable.Any(CanInitialize) && !writable.Any(CanAssign);
+        }
+
+        /// <summary>True when a new instance can give the init-only property its initial value to keep.</summary>
+        /// <remarks>It needs an accessible getter; a required member takes the value its creator gives.</remarks>
+        public bool CanSeedInitializer(INamedTypeSymbol type, IPropertySymbol property)
+            => CanInitialize(property)
+               && !(property.IsRequired && InitializerMustSetRequired(type))
+               && property.GetMethod is { } getter
+               && IsAccessible(getter);
+
         /// <summary>True when the type has required members its constructor does not set.</summary>
         private bool InitializerMustSetRequired(INamedTypeSymbol type)
             => GetRequiredMembers(type).Count > 0;

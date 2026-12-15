@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis;
 
 namespace DeltaMapper.SourceGen.Diagnostics
 {
-    /// <summary>Analyzes a [GenerateMap] attribute: DM001 to DM004 and DM009; the generator reports DM005.</summary>
+    /// <summary>Analyzes [GenerateMap] pairs: DM001 to DM004, DM009 and DM010; the generator reports DM005.</summary>
     internal static class MappingAnalyzer
     {
         /// <summary>Reports DM001, or DM009 if inherited, for each unmatched writable destination property.</summary>
@@ -59,7 +59,26 @@ namespace DeltaMapper.SourceGen.Diagnostics
                     src.Name,
                     dstProp.ContainingType.Name);
 
-        /// <summary>Reports DM003 for [IgnoreMember] or [NullSubstitute] member missing from the destination.</summary>
+        /// <summary>Reports DM010 for a [SkipNullSourceMembers] on a destination only an initializer fills.</summary>
+        public static void ReportSkipNullOnInitializerOnlyDestination(
+            List<DiagnosticInfo> diagnostics,
+            MappableProperties properties,
+            INamedTypeSymbol src,
+            INamedTypeSymbol dst,
+            AttributeConfig config)
+        {
+            var skips = config.SkipNullSourceMembers.Where(skip => skip.IsForPair(src, dst)).ToList();
+            if (skips.Count == 0 || !properties.IsFilledOnlyByInitializer(dst))
+                return;
+
+            foreach (var skip in skips)
+            {
+                diagnostics.Add(DiagnosticInfo.Create(
+                    DiagnosticDescriptors.SkipNullOnInitializerOnlyDestination, skip.Location, src.Name, dst.Name));
+            }
+        }
+
+        /// <summary>Reports DM003 for an ignored, substituted or allowed-null name the destination lacks.</summary>
         public static void ReportInvalidIgnoreMembers(
             List<DiagnosticInfo> diagnostics,
             MappableProperties properties,
@@ -100,6 +119,15 @@ namespace DeltaMapper.SourceGen.Diagnostics
                         dst.Name);
 
                     diagnostics.Add(diagnostic);
+                }
+            }
+
+            foreach (var skip in config.SkipNullSourceMembers.Where(skip => skip.IsForPair(src, dst)))
+            {
+                foreach (var name in skip.AllowNull.Where(name => MappableProperties.FindByName(dstProps, name) is null))
+                {
+                    diagnostics.Add(DiagnosticInfo.Create(
+                        DiagnosticDescriptors.IgnoreMemberPropertyNotFound, skip.Location, name, dst.Name));
                 }
             }
         }

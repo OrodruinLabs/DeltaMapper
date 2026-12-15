@@ -9,6 +9,7 @@ namespace DeltaMapper.SourceGen
     {
         private const string IndentUnit = "    ";
         private const string NoMatchedPropertiesComment = "// no matched properties";
+        private const string SeedLocal = "_seed";
 
         private static readonly SymbolDisplayFormat QualifiedFormat = SymbolDisplayFormat.FullyQualifiedFormat
             .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
@@ -128,6 +129,8 @@ using System.Linq;
             var statements = new List<string>();
             if (checksStack)
                 statements.AddRange(StackCheck(src, dst));
+            if (members.Any(member => SeedsInitializer(properties, dst, member)))
+                statements.Add($"{dstFullName}? {SeedLocal} = null;");
             statements.Add($"var dst = {construction};");
             statements.AddRange(assignmentLines);
             if (assignmentLines.Count == 0 && initializerLines.Count == 0)
@@ -189,10 +192,11 @@ using System.Linq;
         }
 
         /// <summary>Builds initializer lines for simple flat types; null if a member needs control flow.</summary>
-        /// <remarks>A flat pair maps every matched member, each as a plain read of its source member.</remarks>
+        /// <remarks>A flat pair maps every matched member, each as a plain read that no null skips.</remarks>
         private static IReadOnlyList<string>? TryBuildInitializerLines(ResolvedMembers members)
         {
-            if (members.Count == 0 || members.SkipsMatchedMember || members.Any(member => !member.Copy.IsPlainRead))
+            if (members.Count == 0 || members.SkipsMatchedMember
+                || members.Any(member => !member.Copy.IsPlainRead || member.SkipRead is not null))
                 return null;
 
             return members
@@ -229,11 +233,39 @@ using System.Linq;
             var initializable = new HashSet<IPropertySymbol>(properties.GetInitializable(dst), SymbolEqualityComparer.Default);
             return members
                 .Where(member => initializable.Contains(member.Destination))
-                .Select(member => (member.Destination, PropertyAssignment.InitializerValueOf(member.Copy)));
+                .Select(member => (member.Destination, InitializerValueOf(properties, dst, member)));
         }
 
-        private static List<string> AssignmentLines(IEnumerable<(IPropertySymbol Destination, MemberCopy Copy)> members)
-            => members.Select(member => PropertyAssignment.AssignmentOf(member.Copy, member.Destination)).ToList();
+        /// <summary>The initializer value of a member: its value for a null source, where the pair skips one.</summary>
+        private static string InitializerValueOf(MappableProperties properties, INamedTypeSymbol dst, ResolvedMember member)
+            => member.SkipRead is { } skipRead && NullSourceValueOf(properties, dst, member) is { } nullSourceValue
+                ? PropertyAssignment.SeededValueOf(member.Copy, skipRead, nullSourceValue)
+                : PropertyAssignment.InitializerValueOf(member.Copy);
+
+        /// <summary>The seed's value, or `default` for a type that cannot hold null; null if the null stays.</summary>
+        private static string? NullSourceValueOf(MappableProperties properties, INamedTypeSymbol dst, ResolvedMember member)
+        {
+            if (SeedsInitializer(properties, dst, member))
+                return $"({SeedLocal} ??= {SeedConstruction(properties, dst)}).{member.Destination.Name}";
+
+            return NullHandling.IsNonNullableValueType(member.Destination.Type) ? "default" : null;
+        }
+
+        /// <summary>True when a null source makes the initializer read the member's value from the seed.</summary>
+        private static bool SeedsInitializer(MappableProperties properties, INamedTypeSymbol dst, ResolvedMember member)
+            => member.SkipRead is not null && properties.CanSeedInitializer(dst, member.Destination);
+
+        /// <summary>The seed instance; a required member gets a placeholder, as every creator must set one.</summary>
+        private static string SeedConstruction(MappableProperties properties, INamedTypeSymbol dst)
+        {
+            var required = properties.GetRequiredMembers(dst);
+            return required.Count == 0
+                ? $"new {dst.ToDisplayString()}()"
+                : $"new {dst.ToDisplayString()} {{ {string.Join(", ", required.Select(member => $"{member.Name} = default!"))} }}";
+        }
+
+        private static List<string> AssignmentLines(IEnumerable<ResolvedMember> members)
+            => members.Select(member => PropertyAssignment.AssignmentOf(member.Copy, member.Destination, member.SkipRead)).ToList();
 
         /// <summary>The members of a pair that generated code sets, each with how its source feeds it.</summary>
         /// <remarks>Every emitter reads this one list; CanFill covers both ways to set a member.</remarks>
@@ -245,7 +277,7 @@ using System.Linq;
             AttributeConfig? attrConfig)
         {
             var srcProps = properties.GetReadable(src);
-            var members = new List<(IPropertySymbol, MemberCopy)>();
+            var members = new List<ResolvedMember>();
             var skipsMatchedMember = false;
 
             foreach (var dstProp in properties.GetWritable(dst).Where(properties.CanFill))
@@ -255,7 +287,9 @@ using System.Linq;
                     continue;
 
                 if (PropertyAssignment.Resolve(match, properties, dstProp, (src, dst), knownPairs) is { } copy)
-                    members.Add((dstProp, copy));
+                {
+                    members.Add(new ResolvedMember(dstProp, copy, NullSkipping.SkipReadOf(attrConfig, (src, dst), dstProp, match)));
+                }
                 else
                     skipsMatchedMember = true;
             }

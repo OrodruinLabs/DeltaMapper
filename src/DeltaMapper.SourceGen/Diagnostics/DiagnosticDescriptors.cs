@@ -34,7 +34,7 @@ namespace DeltaMapper.SourceGen.Diagnostics
             category: "DeltaMapper",
             defaultSeverity: DiagnosticSeverity.Warning,
             isEnabledByDefault: true,
-            description: "A property name supplied to [IgnoreMember], [NullSubstitute], or [MapMember] could not be matched " +
+            description: "A property name supplied to [IgnoreMember], [NullSubstitute], [MapMember] or AllowNull of [SkipNullSourceMembers] could not be matched " +
                          "to any property on the referenced type. The attribute has no effect and is likely a typo.");
 
         // DM004 — MapMember Type Incompatible (Warning)
@@ -105,5 +105,16 @@ namespace DeltaMapper.SourceGen.Diagnostics
             defaultSeverity: DiagnosticSeverity.Warning,
             isEnabledByDefault: false,
             description: "DM001 covers the destination's own properties. This is the same check for the ones it inherits from a base type.");
+
+        // DM010 — [SkipNullSourceMembers] on a destination filled only by its initializer (Error)
+        public static readonly DiagnosticDescriptor SkipNullOnInitializerOnlyDestination = new DiagnosticDescriptor(
+            id: "DM010",
+            title: "[SkipNullSourceMembers] on a destination filled only by its initializer",
+            messageFormat: "[SkipNullSourceMembers] cannot apply to '{1}' mapped from '{0}': only an object initializer fills '{1}', so mapping onto an existing '{1}' builds a new one and keeps none of its values. Give '{1}' a settable property, or remove the attribute.",
+            category: "DeltaMapper",
+            defaultSeverity: DiagnosticSeverity.Error,
+            isEnabledByDefault: true,
+            description: "A destination with an init-only member and no setter generated code can call is built new by every " +
+                         "map, including a map onto an existing instance. A null source member then has no old value to keep.");
     }
 }

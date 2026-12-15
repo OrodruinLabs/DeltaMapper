@@ -54,4 +54,15 @@ public class GenerateMapAttributeTests
         var diagnostics = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error);
         diagnostics.Should().BeEmpty();
     }
+
+    [Fact]
+    public void SkipNullSourceMembersAttributeSource_CompilesWithoutErrors()
+    {
+        var syntaxTree = CSharpSyntaxTree.ParseText(SkipNullSourceMembersAttributeSource.Source);
+        var compilation = CSharpCompilation.Create("TestAssembly", [syntaxTree], CommonReferences,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var diagnostics = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error);
+        diagnostics.Should().BeEmpty();
+    }
 }

@@ -36,9 +36,9 @@ public class MapperGeneratorFlatTests
     {
         var result = GeneratorTestHelper.RunGenerator(FlatPocoSource);
 
-        // 7 sources: 4 attribute files, the map method file, the factory method file and the ModuleInitializer file
-        result.GeneratedTrees.Should().HaveCount(7,
-            "four attribute files (GenerateMap, IgnoreMember, NullSubstitute, MapMember), one for the flat map method, one for the factory method, and one for the ModuleInitializer");
+        // 8 sources: 5 attribute files, the map method file, the factory method file and the ModuleInitializer file
+        result.GeneratedTrees.Should().HaveCount(8,
+            "five attribute files (GenerateMap, IgnoreMember, NullSubstitute, MapMember, SkipNullSourceMembers), one for the flat map method, one for the factory method, and one for the ModuleInitializer");
     }
 
     [Fact]
@@ -177,9 +177,9 @@ public class MapperGeneratorFlatTests
 
         var result = GeneratorTestHelper.RunGenerator(source);
 
-        // 4 attribute files + 2 map files + 2 factory files + 1 ModuleInitializer file (one per profile class)
-        result.GeneratedTrees.Should().HaveCount(9,
-            "four attribute files (GenerateMap, IgnoreMember, NullSubstitute, MapMember) plus one map file per [GenerateMap] attribute plus one factory file per [GenerateMap] attribute plus one ModuleInitializer file per profile");
+        // 5 attribute files + 2 map files + 2 factory files + 1 ModuleInitializer file (one per profile class)
+        result.GeneratedTrees.Should().HaveCount(10,
+            "five attribute files (GenerateMap, IgnoreMember, NullSubstitute, MapMember, SkipNullSourceMembers) plus one map file per [GenerateMap] attribute plus one factory file per [GenerateMap] attribute plus one ModuleInitializer file per profile");
 
         result.GeneratedTrees
             .Select(t => Path.GetFileName(t.FilePath))

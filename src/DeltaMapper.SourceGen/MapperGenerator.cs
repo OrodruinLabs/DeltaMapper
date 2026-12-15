@@ -26,6 +26,8 @@ namespace DeltaMapper.SourceGen
                 ctx.AddSource(NullSubstituteAttributeSource.HintName, NullSubstituteAttributeSource.Source));
             context.RegisterPostInitializationOutput(ctx =>
                 ctx.AddSource(MapMemberAttributeSource.HintName, MapMemberAttributeSource.Source));
+            context.RegisterPostInitializationOutput(ctx =>
+                ctx.AddSource(SkipNullSourceMembersAttributeSource.HintName, SkipNullSourceMembersAttributeSource.Source));
 
             // 2. Analyze and emit each profile where its symbols are live; only text and diagnostics leave
             var profileOutputs = context.SyntaxProvider
@@ -101,7 +103,7 @@ namespace DeltaMapper.SourceGen
 
             if (!IsFirstAttributedDeclaration(rawAttributes, classDecl)) return null;
 
-            // Parse companion attributes: [IgnoreMember], [NullSubstitute], [MapMember]
+            // Parse companion attributes: [IgnoreMember], [NullSubstitute], [MapMember], [SkipNullSourceMembers]
             var config = new AttributeConfig();
 
             foreach (var attr in classSymbol.GetAttributes())
@@ -154,10 +156,31 @@ namespace DeltaMapper.SourceGen
                         config.MapMembers.Add(new MapMemberConfig(mapSrc, mapDst, dstMember, srcMember, attrLoc));
                     }
                 }
+                else if (attrFullName == SkipNullSourceMembersAttributeSource.AttributeName)
+                {
+                    // SkipNullSourceMembersAttribute(Type sourceType, Type destinationType) { AllowNull = ... }
+                    if (args.Length == 2
+                        && args[0].Value is INamedTypeSymbol skipSrc
+                        && args[1].Value is INamedTypeSymbol skipDst)
+                    {
+                        config.SkipNullSourceMembers.Add(
+                            new SkipNullSourceMembersConfig(skipSrc, skipDst, AllowNullNames(attr), attrLoc));
+                    }
+                }
             }
 
             return new MappingInfo(classSymbol, rawAttributes, config, context.SemanticModel.Compilation);
         }
+
+        /// <summary>The names in the attribute's AllowNull argument; none when it is not given.</summary>
+        private static List<string> AllowNullNames(AttributeData attribute)
+            => attribute.NamedArguments
+                .Where(named => named.Key == SkipNullSourceMembersAttributeSource.AllowNullName
+                    && named.Value.Kind == TypedConstantKind.Array)
+                .SelectMany(named => named.Value.Values)
+                .Select(name => name.Value as string)
+                .OfType<string>()
+                .ToList();
 
         /// <summary>The argument's constant, or null for an array or a type, which are no substitute.</summary>
         private static object? ConstantOrNull(TypedConstant argument)
@@ -230,12 +253,13 @@ namespace DeltaMapper.SourceGen
             var validMappings = KeepBuildablePairs(diagnostics, properties, candidates, info.Config, cancellationToken);
             var pairs = new ProfilePairs(validMappings.Select(mapping => (mapping.Src, mapping.Dst)).ToList());
 
-            // DM001, DM003, DM004 and the opt-in DM006 to DM009 cover kept pairs; a dropped one has DM002 or DM005.
+            // DM001, DM003, DM004, DM010 and the opt-in DM006 to DM009 cover kept pairs; DM002 or DM005 drops one.
             foreach (var (src, dst, location) in validMappings)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 MappingAnalyzer.ReportUnmappedProperties(diagnostics, properties, src, dst, pairs, location, info.Config);
                 MappingAnalyzer.ReportInvalidIgnoreMembers(diagnostics, properties, src, dst, info.Config);
+                MappingAnalyzer.ReportSkipNullOnInitializerOnlyDestination(diagnostics, properties, src, dst, info.Config);
                 MappingAnalyzer.ReportIncompatibleMapMembers(diagnostics, properties, src, dst, pairs, info.Config);
                 ReportOptInDiagnostics(diagnostics, properties, src, dst, pairs, location, info.Config);
             }

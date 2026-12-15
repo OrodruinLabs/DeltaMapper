@@ -31,8 +31,12 @@ namespace DeltaMapper.SourceGen
             => Resolve(match, properties, dstProp, pair, knownPairs) is { } copy ? AssignmentOf(copy, dstProp) : null;
 
         /// <summary>The assignment statement that sets the destination property from a resolved copy.</summary>
-        public static string AssignmentOf(MemberCopy copy, IPropertySymbol dstProp)
+        /// <remarks>A skipRead that is not null guards the write: a null source leaves the member as it is.</remarks>
+        public static string AssignmentOf(MemberCopy copy, IPropertySymbol dstProp, string? skipRead = null)
         {
+            if (skipRead is not null)
+                return $"if ({skipRead} is not null) dst.{dstProp.Name} = {NonNullValueOf(copy)};";
+
             if (copy.NonNullAccess is not { } access)
                 return $"dst.{dstProp.Name} = {copy.Value};";
 
@@ -45,6 +49,13 @@ namespace DeltaMapper.SourceGen
         /// <summary>The value an object initializer gives the destination property from a resolved copy.</summary>
         public static string InitializerValueOf(MemberCopy copy)
             => copy.NonNullAccess is { } access ? NullOrForgiven(access, copy) : copy.Value;
+
+        /// <summary>The initializer value that reads <paramref name="seedRead"/> where the source reads null.</summary>
+        public static string SeededValueOf(MemberCopy copy, string skipRead, string seedRead)
+            => $"{skipRead} is not null ? {NonNullValueOf(copy)} : {seedRead}";
+
+        /// <summary>The copy's value once its source is known to be set; `!` where type arguments differ.</summary>
+        private static string NonNullValueOf(MemberCopy copy) => copy.ForgiveTypeArguments ? copy.Value + "!" : copy.Value;
 
         /// <summary>How a matched source feeds the destination property, or null when skipped.</summary>
         public static MemberCopy? Resolve(

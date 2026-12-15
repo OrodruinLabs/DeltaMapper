@@ -35,10 +35,10 @@ namespace DeltaMapper.SourceGen.Diagnostics
             _pairLocation = pairLocation;
             _sourceProperties = properties.GetReadable(src);
 
-            foreach (var (destination, copy) in members)
+            foreach (var member in members)
             {
-                if (copy.SourcePath is { } path)
-                    _mapped.Add(new MappedMember(path, destination));
+                if (member.Copy.SourcePath is { } path)
+                    _mapped.Add(new MappedMember(path, member.Destination));
             }
         }
 
