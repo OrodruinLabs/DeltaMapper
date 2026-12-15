@@ -10,9 +10,11 @@ namespace DeltaMapper.Configuration;
 /// <summary>Collects profiles and middleware, then compiles all type maps into cached delegates at Build().</summary>
 public sealed class MapperConfigurationBuilder
 {
-    private readonly List<Profile> _profiles = [];
-    private readonly List<IMappingMiddleware> _middlewares = [];
-    private readonly Dictionary<(Type, Type), TypeConverterEntry> _typeConverters = new();
+    private List<AddedProfile> _profiles = [];
+    private List<IMappingMiddleware> _middlewares = [];
+    private Dictionary<(Type, Type), TypeConverterEntry> _typeConverters = new();
+    private HashSet<Type> _middlewareTypesOfEarlierCalls = [];
+    private int _call;
     private bool _fillsExistingDestinationsInPlace;
     private bool _usesGeneratedMaps;
     private bool _skipsNullSourceMembers;
@@ -21,15 +23,14 @@ public sealed class MapperConfigurationBuilder
     /// <summary>Adds a mapping profile by type (instantiates via parameterless constructor).</summary>
     public MapperConfigurationBuilder AddProfile<TProfile>() where TProfile : Profile, new()
     {
-        _profiles.Add(new TProfile());
-        return this;
+        return AddProfile(new TProfile());
     }
 
     /// <summary>Adds an existing mapping profile instance.</summary>
     public MapperConfigurationBuilder AddProfile(Profile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        _profiles.Add(profile);
+        _profiles.Add(new AddedProfile(profile, _call));
         return this;
     }
 
@@ -88,7 +89,7 @@ public sealed class MapperConfigurationBuilder
             types = ex.Types.Where(t => t != null).ToArray()!;
         }
 
-        var registeredTypes = new HashSet<Type>(_profiles.Select(p => p.GetType()));
+        var registeredTypes = new HashSet<Type>(_profiles.Select(added => added.Profile.GetType()));
 
         var profileTypes = types
             .Where(t => t.IsSubclassOf(typeof(Profile))
@@ -100,7 +101,7 @@ public sealed class MapperConfigurationBuilder
         foreach (var type in profileTypes)
         {
             if (registeredTypes.Add(type))
-                _profiles.Add((Profile)Activator.CreateInstance(type)!);
+                AddProfile((Profile)Activator.CreateInstance(type)!);
         }
     }
 
@@ -126,9 +127,11 @@ public sealed class MapperConfigurationBuilder
     }
 
     /// <summary>Registers a middleware component in the mapping pipeline.</summary>
+    /// <remarks>A later AddDeltaMapper call that names a type an earlier call added adds nothing.</remarks>
     public MapperConfigurationBuilder Use<TMiddleware>() where TMiddleware : IMappingMiddleware, new()
     {
-        _middlewares.Add(new TMiddleware());
+        if (!_middlewareTypesOfEarlierCalls.Contains(typeof(TMiddleware)))
+            _middlewares.Add(new TMiddleware());
         return this;
     }
 
@@ -162,15 +165,28 @@ public sealed class MapperConfigurationBuilder
         return this;
     }
 
+    /// <summary>A builder with everything this one holds, for a later AddDeltaMapper call to add to.</summary>
+    /// <remarks>The clone takes every field; each collection needs its own copy, or a failed call leaks.</remarks>
+    internal MapperConfigurationBuilder ForNextCall()
+    {
+        var next = (MapperConfigurationBuilder)MemberwiseClone();
+        next._profiles = [.. _profiles];
+        next._middlewares = [.. _middlewares];
+        next._typeConverters = new(_typeConverters);
+        next._middlewareTypesOfEarlierCalls = _middlewares.Select(middleware => middleware.GetType()).ToHashSet();
+        next._call++;
+        return next;
+    }
+
     /// <summary>Compiles all registered profiles into an immutable configuration.</summary>
     /// <remarks>Each type map resolves once into a plan shared by delegates, projections and validation.</remarks>
     public MapperConfiguration Build()
     {
         List<TypeMapConfiguration> allTypeMaps = [];
 
-        foreach (var profile in _profiles)
+        foreach (var added in _profiles)
         {
-            allTypeMaps.AddRange(profile.TypeMaps);
+            allTypeMaps.AddRange(added.Profile.TypeMaps);
         }
 
         var reverseMaps = ReverseMaps(allTypeMaps);
