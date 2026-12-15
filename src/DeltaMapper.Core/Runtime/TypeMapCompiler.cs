@@ -15,6 +15,7 @@ internal static class TypeMapCompiler
     internal static Dictionary<(Type, Type), CompiledMap> CompileAll(
         IReadOnlyDictionary<(Type, Type), TypeMapPlan> plans,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
+        ResolverSlots slots,
         bool hasMiddleware,
         bool fillsExistingInPlace)
     {
@@ -25,7 +26,7 @@ internal static class TypeMapCompiler
         Expression<Func<object, object?, MapperContext, object>> BodyOf(
             TypeMapPlan plan, Func<(Type, Type), LambdaExpression?> newInlinedBodyOf)
             => new TypeMapExpressionBuilder(
-                plan, children, identity, member => BuildValue(member, typeConverters, NullResultOf(member)),
+                plan, children, identity, member => BuildValue(member, typeConverters, slots, NullResultOf(member)),
                 fillsExistingInPlace, newInlinedBodyOf).Build();
         var leafChildren = new LeafChildBodies(plans, identity, plan => BodyOf(plan, _ => null));
         foreach (var ((sourceType, destinationType), plan) in plans)

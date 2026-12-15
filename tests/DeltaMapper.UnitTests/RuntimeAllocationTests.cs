@@ -34,6 +34,36 @@ public class RuntimeAllocationTests
     }
 
     [Fact]
+    public void Map_FlatPairOnAProviderBoundMapper_AllocatesOnlyTheDestination()
+    {
+        var config = ConfigurationFor(p => p.Add<StringSource, StringDestination>());
+        var mapper = config.CreateMapper(new FixedServiceProvider());
+        var source = new StringSource { First = "a", Second = "b", Third = "c" };
+
+        var mapped = AllocationMeter.BytesPerCall(() => mapper.Map<StringSource, StringDestination>(source));
+        var expected = AllocationMeter.BytesPerCall(() => new StringDestination { First = source.First, Second = source.Second, Third = source.Third });
+
+        mapped.Should().BeLessThanOrEqualTo(expected, "a provider costs a map that reads no service nothing");
+    }
+
+    [Fact]
+    public void CreateMapperWithProvider_NoResolvers_AllocatesAsCreateMapper()
+    {
+        var config = ConfigurationFor(p => { p.Add<Piece, PieceDto>(); p.Add<Basket, BasketDto>(); });
+        var plain = config.CreateMapper();
+        var bound = config.CreateMapper(new FixedServiceProvider());
+        var basket = new Basket { Id = 1, Pieces = [.. Enumerable.Range(1, PiecesInBasket).Select(i => new Piece { Id = i, Label = "Piece " + i })] };
+        Basket[] baskets = [basket];
+
+        AllocationMeter.BytesPerCall(() => bound.Map<Basket, BasketDto>(basket))
+            .Should().BeLessThanOrEqualTo(AllocationMeter.BytesPerCall(() => plain.Map<Basket, BasketDto>(basket)),
+                "a map call with no resolver keeps the context of a mapper with no provider");
+        AllocationMeter.BytesPerCall(() => bound.Map<Basket, BasketDto>(baskets))
+            .Should().BeLessThanOrEqualTo(AllocationMeter.BytesPerCall(() => plain.Map<Basket, BasketDto>(baskets)),
+                "a list call with no resolver keeps the context of a mapper with no provider");
+    }
+
+    [Fact]
     public void Map_NestedMemberReachedOnce_AllocatesOnlyTheDestinations()
     {
         var config = ConfigurationFor(p => { p.Add<Line, LineDto>(); p.Add<NestedOrder, NestedOrderDto>(); });

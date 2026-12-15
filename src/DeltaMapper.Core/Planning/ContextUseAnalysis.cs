@@ -33,7 +33,7 @@ internal sealed class ContextUseAnalysis
     }
 
     /// <summary>True unless the pair's map and its direct children never write to the call's context.</summary>
-    /// <remarks>Writes are recording a destination and guarding a construction; any doubt answers true.</remarks>
+    /// <remarks>Writes record a destination, guard a construction or keep a resolver; any doubt answers true.</remarks>
     internal bool Uses(Type sourceType, Type destinationType)
         => !_usesContext.TryGetValue((sourceType, destinationType), out var uses) || uses;
 
@@ -50,10 +50,11 @@ internal sealed class ContextUseAnalysis
                                     || plan.Members.Any(MemberUsesContext);
     }
 
-    /// <summary>True when the member maps through a resolver, or its direct child uses the context.</summary>
+    /// <summary>True when the member keeps a resolver in the context, or its child map or direct child does.</summary>
     private bool MemberUsesContext(MemberPlan member)
-        => TypeMapGraph.ChildMaps(member).Any()
-           && (DirectChildCall.Of(member, _children) is not { } direct
-               || _identity.RepeatsOnlyInItsList(direct.Destination)
-               || Decide(direct.Pair));
+        => member.ResolverType is not null
+           || (TypeMapGraph.ChildMaps(member).Any()
+               && (DirectChildCall.Of(member, _children) is not { } direct
+                   || _identity.RepeatsOnlyInItsList(direct.Destination)
+                   || Decide(direct.Pair)));
 }

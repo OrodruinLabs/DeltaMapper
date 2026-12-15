@@ -11,13 +11,17 @@ namespace DeltaMapper.Runtime;
 public sealed class Mapper : IMapper
 {
     private readonly MapperConfiguration _config;
-    private readonly object _slotOwner = new();
+    /// <summary>The provider the call's resolvers come from; kept only when a map uses a resolver.</summary>
+    private readonly IServiceProvider? _services;
     private readonly PairRoutes _routes;
+    private readonly object _slotOwner;
 
-    internal Mapper(MapperConfiguration config)
+    internal Mapper(MapperConfiguration config, IServiceProvider? services)
     {
         _config = config;
-        _routes = new PairRoutes(config, _slotOwner);
+        _services = config.Resolvers.Count > 0 ? services : null;
+        _routes = config.Routes;
+        _slotOwner = _routes.SlotOwner;
     }
 
     /// <inheritdoc />
@@ -32,7 +36,7 @@ public sealed class Mapper : IMapper
         {
             return _config.HasMiddleware
                 ? MapFromSingleRoot<TDestination>(source, srcType)
-                : (TDestination)map.Execute(source, null, MapperContext.ForCompiledMap(_config, map));
+                : (TDestination)map.Execute(source, null, MapperContext.ForCompiledMap(_config, map, _services));
         }
 
         if (GeneratedMapRegistry.HasMapping(srcType, dstType))
@@ -46,7 +50,7 @@ public sealed class Mapper : IMapper
     }
 
     private TDestination MapFromSingleRoot<TDestination>(object source, Type sourceType)
-        => (TDestination)_config.Execute(source, sourceType, typeof(TDestination), MapperContext.ForSingleRoot(_config));
+        => (TDestination)_config.Execute(source, sourceType, typeof(TDestination), MapperContext.ForSingleRoot(_config, _services));
 
     /// <inheritdoc />
     public TDestination Map<TSource, TDestination>(TSource source)
@@ -54,15 +58,15 @@ public sealed class Mapper : IMapper
         if (source is null)
             throw new ArgumentNullException(nameof(source));
 
-        // The pair's static slot holds the factory route of the mapper that last mapped the pair.
+        // The pair's static slot holds the factory route of the configuration that last mapped the pair.
         var route = FactorySlot<TSource, TDestination>.Route;
         if (route is not null && route.Owner == _slotOwner)
             return route.Factory(source);
 
         if (_config.HasMiddleware)
-            return (TDestination)_config.Execute(source, typeof(TSource), typeof(TDestination), MapperContext.ForSingleRoot(_config));
+            return (TDestination)_config.Execute(source, typeof(TSource), typeof(TDestination), MapperContext.ForSingleRoot(_config, _services));
 
-        return _routes.Execute<TSource, TDestination>(source);
+        return _routes.Execute<TSource, TDestination>(source, _services);
     }
 
     /// <inheritdoc />
@@ -70,27 +74,16 @@ public sealed class Mapper : IMapper
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
-        return (TDestination)_config.ExecuteOntoExisting(source, typeof(TSource), typeof(TDestination), destination);
+        return (TDestination)_config.ExecuteOntoExisting(source, typeof(TSource), typeof(TDestination), destination, _services);
     }
 
     /// <inheritdoc />
     public List<TDestination> Map<TSource, TDestination>(IEnumerable<TSource> source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var ctx = MapperContext.TrackingAll(_config);
         var sourceList = source as ICollection<TSource> ?? source.ToList();
-        var elementSource = _config.SelectMapSource(typeof(TSource), typeof(TDestination));
         var result = new List<TDestination>(sourceList.Count);
-        foreach (var item in sourceList)
-        {
-            if (item is null)
-            {
-                EnsureNullElementAllowed(typeof(TDestination), nameof(source));
-                result.Add(default!);
-                continue;
-            }
-            result.Add((TDestination)_config.ExecuteElement(item, elementSource, ctx));
-        }
+        MapElementsInto(sourceList, _config.SelectMapSource(typeof(TSource), typeof(TDestination)), typeof(TDestination), result);
         return result;
     }
 
@@ -106,7 +99,7 @@ public sealed class Mapper : IMapper
                 $"Source object of type '{source.GetType().Name}' is not assignable to sourceType '{sourceType.Name}'.",
                 nameof(source));
 
-        return _config.Execute(source, sourceType, destinationType, MapperContext.ForSingleRoot(_config));
+        return _config.Execute(source, sourceType, destinationType, MapperContext.ForSingleRoot(_config, _services));
     }
 
     /// <inheritdoc />
@@ -114,7 +107,7 @@ public sealed class Mapper : IMapper
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
-        return _config.ExecuteOntoExisting(source, source.GetType(), destination.GetType(), destination);
+        return _config.ExecuteOntoExisting(source, source.GetType(), destination.GetType(), destination, _services);
     }
 
     /// <inheritdoc />
@@ -122,7 +115,7 @@ public sealed class Mapper : IMapper
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
-        return (TDestination)_config.ExecuteOntoExisting(source, source.GetType(), typeof(TDestination), destination);
+        return (TDestination)_config.ExecuteOntoExisting(source, source.GetType(), typeof(TDestination), destination, _services);
     }
 
     /// <inheritdoc />
@@ -207,7 +200,7 @@ public sealed class Mapper : IMapper
     /// <summary>Maps each element with the selected map; a null element needs a Nullable destination element.</summary>
     private void MapElementsInto(object source, in MapSourceSelector selector, Type destinationElement, System.Collections.IList target)
     {
-        var context = MapperContext.TrackingAll(_config);
+        var context = MapperContext.TrackingAll(_config, _services);
         foreach (var element in (System.Collections.IEnumerable)source)
         {
             target.Add(element is null

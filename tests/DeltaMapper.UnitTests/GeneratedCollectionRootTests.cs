@@ -166,6 +166,14 @@ public class GeneratedCollectionRootTests : IDisposable
         MapperWith(unrelatedProfile: true).Map<List<CrateDto>>(crates).Select(c => c.Id).Should().Equal(3);
     }
 
+    [Fact]
+    public void AFilteredIteratorSource_MapsFromGeneratedPairsAlone()
+    {
+        object crates = new List<Crate> { new() { Id = 3 }, new() { Id = 4 } }.Where(c => c.Id == 3);
+
+        MapperWith(unrelatedProfile: false).Map<List<CrateDto>>(crates).Select(c => c.Id).Should().Equal(3);
+    }
+
     private sealed class UnrelatedProfile : Profile
     {
         public UnrelatedProfile() => CreateMap<Unmapped, Unmapped>();

@@ -43,6 +43,28 @@ public class GeneratedOnlyBuildTests : IDisposable
     }
 
     [Fact]
+    public void Build_WithUseGeneratedMaps_CompilesNoRuntimeMaps()
+    {
+        RegisterUserMap();
+
+        var config = MapperConfiguration.Create(builder => builder.UseGeneratedMaps());
+
+        config.HasCompiledMaps.Should().BeFalse();
+        config.GetTypeMaps().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AssertConfigurationIsValid_EveryRuleOnAGeneratedOnlyConfiguration_Passes()
+    {
+        RegisterUserMap();
+        var config = MapperConfiguration.Create(builder => builder.UseGeneratedMaps());
+
+        var act = () => config.AssertConfigurationIsValid(ValidationRules.Strict);
+
+        act.Should().NotThrow();
+    }
+
+    [Fact]
     public void Map_PairRegisteredAfterBuild_Maps()
     {
         var mapper = MapperConfiguration.Create(builder => builder.UseGeneratedMaps()).CreateMapper();

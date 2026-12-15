@@ -1,5 +1,6 @@
 using System.Reflection;
 using DeltaMapper.Configuration;
+using DeltaMapper.Configuration.Strict;
 
 namespace DeltaMapper.Planning;
 
@@ -148,6 +149,9 @@ internal sealed class MemberPlan
         (Kind == MemberMapKind.Explicit && Configuration is { ReadsWholeSource: true })
         || (ConditionIsEvaluated && Configuration is { ConditionReadsWholeSource: true });
 
+    /// <summary>The resolver type the member maps through; null when it maps another way.</summary>
+    public Type? ResolverType => Kind == MemberMapKind.Explicit ? Configuration?.CustomResolver?.ServiceType : null;
+
     /// <summary>The source paths this member and its Condition read; empty for Ignored or unmatched.</summary>
     /// <remarks>An unmapped member still lists the source member its name matched, which ProjectTo reads.</remarks>
     public IReadOnlyList<string> GetSourcePaths()
@@ -251,13 +255,29 @@ internal sealed class TypeMapPlan
         member => member.Kind == MemberMapKind.Explicit || member.HasCondition || member.Conversion == ConversionKind.TypeConverter);
 
     /// <summary>What a projection cannot express, for an error message; null when nothing blocks it.</summary>
-    /// <remarks>The first BeforeMap, AfterMap, ConstructUsing or Condition; see <see cref="TypeMapInfo"/>.</remarks>
+    /// <remarks>The first hook, factory, Condition or resolver; see <see cref="TypeMapInfo"/>.</remarks>
     public string? ProjectionBlocker
     {
         get
         {
             var conditioned = Members.FirstOrDefault(m => m.HasCondition);
-            return CustomCodeName ?? (conditioned == null ? null : $"Condition() on member '{conditioned.Name}'");
+            return CustomCodeName
+                ?? (conditioned == null ? null : $"Condition() on member '{conditioned.Name}'")
+                ?? ResolverBlocker;
+        }
+    }
+
+    private string? ResolverBlocker
+    {
+        get
+        {
+            foreach (var member in Members)
+            {
+                if (member.ResolverType is { } resolver)
+                    return $"MapFrom<{TypeDisplay.Name(resolver)}>() on member '{member.Name}'";
+            }
+
+            return null;
         }
     }
 

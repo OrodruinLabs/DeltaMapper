@@ -557,8 +557,27 @@ public class RuntimeIdentityCharacterizationTests
         var ownerAfterFirstMapsAgain = FactorySlot<IdentityFactorySource, IdentityFactoryDto>.Route?.Owner;
 
         firstOwner.Should().NotBeNull("the first call of a factory pair fills the slot");
-        secondOwner.Should().NotBeNull().And.NotBeSameAs(firstOwner, "a second mapper takes the slot over");
+        secondOwner.Should().NotBeNull().And.NotBeSameAs(firstOwner, "a second configuration takes the slot over");
         ownerAfterFirstMapsAgain.Should().BeSameAs(firstOwner, "a mapper's own route finds its token again");
+    }
+
+    [Fact]
+    public void Map_TwoMappersOfOneConfigurationOnAFactoryPair_ShareTheSlotsToken()
+    {
+        RegisterFactoryRoute();
+        FactorySlot<IdentityFactorySource, IdentityFactoryDto>.Route = null;
+        var config = ConfigurationFor(AddItemMap);
+        var first = config.CreateMapper(new FixedServiceProvider());
+        var second = config.CreateMapper(new FixedServiceProvider());
+        var source = new IdentityFactorySource { Name = ItemName };
+
+        NameFrom(first, source);
+        var firstOwner = FactorySlot<IdentityFactorySource, IdentityFactoryDto>.Route?.Owner;
+        NameFrom(second, source);
+        var secondOwner = FactorySlot<IdentityFactorySource, IdentityFactoryDto>.Route?.Owner;
+
+        firstOwner.Should().NotBeNull();
+        secondOwner.Should().BeSameAs(firstOwner, "a mapper per scope finds the route its sibling left, so the slot is not rewritten");
     }
 
     [Fact]

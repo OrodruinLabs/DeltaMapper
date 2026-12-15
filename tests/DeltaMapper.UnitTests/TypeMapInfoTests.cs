@@ -135,6 +135,16 @@ public class TypeMapInfoTests
         plain.GetTypeMaps().Single().IsProjectable.Should().BeTrue();
     }
 
+    [Fact]
+    public void IsProjectable_FalseForAResolverMember_AndGetProjectionRefusesItByName()
+    {
+        var config = ConfigurationFor(p => p.Add<Widget, WidgetDto>().ForMember(d => d.Tag, o => o.MapFrom<TagResolver, string>()));
+
+        config.GetTypeMaps().Single().IsProjectable.Should().BeFalse();
+        ((Action)(() => config.GetProjection<Widget, WidgetDto>())).Should()
+            .Throw<DeltaMapperException>().WithMessage($"*MapFrom<{nameof(TagResolver)}>*'{nameof(WidgetDto.Tag)}'*");
+    }
+
     [Theory]
     [InlineData("BeforeMap", true)]
     [InlineData("AfterMap", true)]

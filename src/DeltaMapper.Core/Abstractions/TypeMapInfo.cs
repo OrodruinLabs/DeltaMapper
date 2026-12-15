@@ -37,7 +37,7 @@ public sealed class TypeMapInfo
     /// <summary>True when the destination is built through a constructor with parameters.</summary>
     public bool UsesConstructor { get; }
 
-    /// <summary>False when BeforeMap, AfterMap, ConstructUsing or a Condition is set (not projectable).</summary>
+    /// <summary>False when BeforeMap, AfterMap, ConstructUsing, a Condition or a resolver is set.</summary>
     /// <remarks>True can still fail to build: <see cref="MapperConfiguration.GetProjection(Type, Type)"/>.</remarks>
     public bool IsProjectable { get; }
 

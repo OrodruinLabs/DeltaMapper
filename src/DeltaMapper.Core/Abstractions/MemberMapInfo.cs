@@ -50,10 +50,10 @@ public sealed class MemberMapInfo
     /// <remarks>A path is a lambda's longest member-access chain: above or below the member actually read.</remarks>
     public IReadOnlyList<string> SourcePaths { get; }
 
-    /// <summary>True when a lambda uses the source object itself; <see cref="SourcePaths"/> may be partial.</summary>
+    /// <summary>True when a lambda or resolver reads the whole source, so paths may be partial.</summary>
     public bool ReadsWholeSource { get; }
 
-    /// <summary>The MapFrom lambda, for <see cref="MemberMapKind.Explicit"/>; otherwise null.</summary>
+    /// <summary>The MapFrom lambda; null for a resolver or a non-<see cref="MemberMapKind.Explicit"/> member.</summary>
     public LambdaExpression? SourceExpression { get; }
 
     /// <summary>The type of the value read from the source, when known.</summary>

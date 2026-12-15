@@ -24,9 +24,10 @@ internal static class MemberValueResolvers
     internal static ValueResolver? BuildValue(
         MemberPlan member,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
+        ResolverSlots slots,
         object? nullResult)
     {
-        var value = BuildUnconditionedValue(member, typeConverters, nullResult);
+        var value = BuildUnconditionedValue(member, typeConverters, slots, nullResult);
         if (value == null) return null;
 
         var predicate = member.ConditionIsEvaluated ? member.Configuration?.ConditionPredicate : null;
@@ -43,6 +44,7 @@ internal static class MemberValueResolvers
     private static ValueResolver? BuildUnconditionedValue(
         MemberPlan member,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
+        ResolverSlots slots,
         object? nullResult)
     {
         // An unmapped member gets no value, a parameter its fallback; only a same-named parameter keeps a raw value.
@@ -55,7 +57,7 @@ internal static class MemberValueResolvers
                 return null;
 
             case MemberMapKind.Explicit:
-                return BuildExplicit(member, nullResult);
+                return BuildExplicit(member, slots, nullResult);
 
             case MemberMapKind.NullSubstitute:
                 return BuildNullSubstitute(member, typeConverters);
@@ -67,7 +69,7 @@ internal static class MemberValueResolvers
             {
                 var getter = CompileGetter(member.Source.Properties[0]);
                 if (member.Conversion == ConversionKind.Incompatible)
-                    return (src, _) => getter(src);
+                    return getter;
                 return ApplyConversion(member, getter, typeConverters, nullResult);
             }
 
@@ -84,7 +86,7 @@ internal static class MemberValueResolvers
                     : null;
                 return (src, ctx) =>
                 {
-                    var included = readIncluded(src);
+                    var included = readIncluded(src, ctx);
                     return included == null ? whenNull : convert(included, ctx);
                 };
             }
@@ -94,18 +96,18 @@ internal static class MemberValueResolvers
                 // Flattening reads the chain null-safely; null into a non-nullable value type assigns nothing (1.2.0).
                 var read = BuildReader(member.SourceTypeRoot(), member.Source!);
                 var isNonNullableValueType = IsNonNullableValueType(member.Type);
-                return (src, _) =>
+                return (src, ctx) =>
                 {
-                    var value = read(src);
+                    var value = read(src, ctx);
                     return value == null && isNonNullableValueType ? Skip : value;
                 };
             }
         }
     }
 
-    private static ValueResolver BuildExplicit(MemberPlan member, object? nullResult)
+    private static ValueResolver BuildExplicit(MemberPlan member, ResolverSlots slots, object? nullResult)
     {
-        var resolver = member.Configuration!.CustomResolver!;
+        var resolver = member.Configuration!.CustomResolver!.Build(slots);
         switch (member.Conversion)
         {
             case ConversionKind.Collection:
@@ -113,12 +115,12 @@ internal static class MemberValueResolvers
                 var se = member.SourceElementType!;
                 var de = member.DestinationElementType!;
                 var collectionType = member.Type;
-                return (src, ctx) => CollectionMaterializer.MapCollection(resolver(src), se, de, collectionType, ctx);
+                return (src, ctx) => CollectionMaterializer.MapCollection(resolver(src, ctx), se, de, collectionType, ctx);
             }
             case ConversionKind.NestedMap:
                 return MapNested(member, resolver, nullResult);
             default:
-                return (src, _) => resolver(src);
+                return resolver;
         }
     }
 
@@ -134,9 +136,9 @@ internal static class MemberValueResolvers
             return (_, _) => substitute;
 
         var read = BuildReader(member.SourceTypeRoot(), member.Source);
-        var convert = ApplyConversion(member, value => value, typeConverters, nullResult: null);
+        var convert = ApplyConversion(member, (value, _) => value, typeConverters, nullResult: null);
         var memberType = Nullable.GetUnderlyingType(member.Type) ?? member.Type;
-        return (src, ctx) => read(src) switch
+        return (src, ctx) => read(src, ctx) switch
         {
             null => substitute,
             var value when memberType.IsInstanceOfType(value) => value,
@@ -169,11 +171,11 @@ internal static class MemberValueResolvers
         var parts = member.UnflattenParts
             .Select(p => (Getter: CompileGetter(p.Source), Setter: CompileSetter(p.NestedDestination)))
             .ToArray();
-        return (src, _) =>
+        return (src, ctx) =>
         {
             var nested = factory();
             foreach (var (getter, setter) in parts)
-                setter(nested, getter(src));
+                setter(nested, getter(src, ctx));
             return nested;
         };
     }
@@ -181,7 +183,7 @@ internal static class MemberValueResolvers
     /// <summary>Applies the member's conversion to the value <paramref name="read"/> returns.</summary>
     private static ValueResolver ApplyConversion(
         MemberPlan member,
-        Func<object, object?> read,
+        ValueResolver read,
         IReadOnlyDictionary<(Type, Type), Func<object?, object?>> typeConverters,
         object? nullResult)
     {
@@ -194,15 +196,15 @@ internal static class MemberValueResolvers
             case ConversionKind.NumericWidening:
             {
                 var defaultValue = DefaultForNull(memberType);
-                return (src, _) => read(src) is { } value ? WidenTo(value, memberType) : defaultValue;
+                return (src, ctx) => read(src, ctx) is { } value ? WidenTo(value, memberType) : defaultValue;
             }
 
             case ConversionKind.SameEnumNullability:
             {
                 var noun = member.IsConstructorParameter ? "parameter" : "property";
-                return (src, _) =>
+                return (src, ctx) =>
                 {
-                    var value = read(src);
+                    var value = read(src, ctx);
                     if (value == null && !dstIsNullable)
                         throw new DeltaMapperException(
                             $"Cannot map null enum value to non-nullable {noun} '{name}'.");
@@ -213,23 +215,23 @@ internal static class MemberValueResolvers
             case ConversionKind.NullableToValue:
             {
                 var defaultValue = DefaultForNull(memberType);
-                return (src, _) => read(src) ?? defaultValue;
+                return (src, ctx) => read(src, ctx) ?? defaultValue;
             }
 
             case ConversionKind.EnumByName:
             {
                 var dstEnumType = UnderlyingOrSame(memberType);
                 var nameMap = EnumConversion.GetOrCreateEnumNameMap(dstEnumType);
-                return (src, _) => EnumConversion.ResolveEnumValue(read(src), nameMap, dstEnumType, dstIsNullable, name);
+                return (src, ctx) => EnumConversion.ResolveEnumValue(read(src, ctx), nameMap, dstEnumType, dstIsNullable, name);
             }
 
             case ConversionKind.EnumByNumber:
-                return (src, _) => read(src) is { } value ? ToMemberEnum(value, memberType) : null;
+                return (src, ctx) => read(src, ctx) is { } value ? ToMemberEnum(value, memberType) : null;
 
             case ConversionKind.TypeConverter:
             {
                 var converter = typeConverters[(member.SourceValueType!, memberType)];
-                return (src, _) => converter(read(src));
+                return (src, ctx) => converter(read(src, ctx));
             }
 
             case ConversionKind.Dictionary:
@@ -241,31 +243,31 @@ internal static class MemberValueResolvers
                 var de = member.DestinationElementType!;
                 return (src, ctx) => ctx.IsProxyMapping
                     ? Skip
-                    : CollectionMaterializer.MapCollection(read(src), se, de, memberType, ctx);
+                    : CollectionMaterializer.MapCollection(read(src, ctx), se, de, memberType, ctx);
             }
 
             case ConversionKind.NestedMap:
                 return MapNested(member, read, nullResult);
 
             default:
-                return (src, _) => read(src);
+                return read;
         }
     }
 
     /// <summary>Maps the value through the declared type's map, or the held instance's for an interface.</summary>
     /// <remarks>An instance with no map in its class chain gives no value, so the member stays as it is.</remarks>
-    private static ValueResolver MapNested(MemberPlan member, Func<object, object?> read, object? nullResult)
+    private static ValueResolver MapNested(MemberPlan member, ValueResolver read, object? nullResult)
     {
         var declared = member.SourceValueType!;
         var destination = member.Type;
         if (member.NestedSource == NestedSource.Declared)
             return (src, ctx) =>
-                read(src) is { } value ? ctx.Config.Execute(value, declared, destination, ctx) : nullResult;
+                read(src, ctx) is { } value ? ctx.Config.Execute(value, declared, destination, ctx) : nullResult;
 
         var chosen = new InstanceMapChoice(declared, destination);
         return (src, ctx) =>
         {
-            if (read(src) is not { } value)
+            if (read(src, ctx) is not { } value)
                 return nullResult;
             return chosen.For(value.GetType(), ctx.Config) is { } mapped
                 ? ctx.Config.Execute(value, mapped, destination, ctx)
@@ -282,14 +284,14 @@ internal static class MemberValueResolvers
     // ── Readers ─────────────────────────────────────────────────────────────
 
     /// <summary>A getter for a source path: a compiled getter, or a null-safe chain for a longer path.</summary>
-    private static Func<object, object?> BuildReader(Type root, SourcePath path)
+    private static ValueResolver BuildReader(Type root, SourcePath path)
     {
         if (path.Properties.Count == 1)
             return CompileGetter(path.Properties[0]);
 
         var param = Expression.Parameter(typeof(object), "src");
         var body = BuildChain(root, Expression.Convert(param, root), path.Properties, 0);
-        return Expression.Lambda<Func<object, object?>>(body, param).Compile();
+        return Expression.Lambda<ValueResolver>(body, param, Expression.Parameter(typeof(MapperContext))).Compile();
     }
 
     private static Expression BuildChain(Type currentType, Expression currentExpr, IReadOnlyList<PropertyInfo> path, int index)
@@ -340,13 +342,13 @@ internal static class MemberValueResolvers
 
     // ── Compiled expression helpers ──────────────────────────────────────────
 
-    private static Func<object, object?> CompileGetter(PropertyInfo prop)
+    private static ValueResolver CompileGetter(PropertyInfo prop)
     {
         var param = Expression.Parameter(typeof(object));
         var cast = Expression.Convert(param, prop.DeclaringType!);
         var access = Expression.Property(cast, prop);
         var boxed = Expression.Convert(access, typeof(object));
-        return Expression.Lambda<Func<object, object?>>(boxed, param).Compile();
+        return Expression.Lambda<ValueResolver>(boxed, param, Expression.Parameter(typeof(MapperContext))).Compile();
     }
 
     private static Action<object, object?> CompileSetter(PropertyInfo prop)

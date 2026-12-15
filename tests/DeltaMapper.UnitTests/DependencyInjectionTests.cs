@@ -76,6 +76,78 @@ public class DependencyInjectionTests
         mapper.Map<Address, AddressDto>(addr).City.Should().Be("Springfield");
     }
 
+    private const string WidgetName = "gear";
+    private const string UserTag = "user";
+    private const string DefaultTag = "default";
+
+    private static ServiceCollection ServicesWithResolverProfile<TResolver>()
+        where TResolver : class, IMemberResolver<Widget, string>
+    {
+        var services = new ServiceCollection();
+        services.AddDeltaMapper(cfg => cfg.AddProfile<WidgetProfile<TResolver>>());
+        return services;
+    }
+
+    private static string TagOf(IServiceProvider provider)
+        => provider.GetRequiredService<IMapper>().Map<Widget, WidgetDto>(new Widget { Name = WidgetName }).Tag;
+
+    [Fact]
+    public void DI_Resolver_ScopedService_DiffersPerScope()
+    {
+        var services = ServicesWithResolverProfile<TagResolver>();
+        services.AddScoped<ITagger, StampedTagger>();
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+
+        var firstTag = TagOf(first.ServiceProvider);
+        TagOf(first.ServiceProvider).Should().Be(firstTag, "one scope reads one scoped service");
+        TagOf(second.ServiceProvider).Should().NotBe(firstTag, "another scope reads its own");
+    }
+
+    [Fact]
+    public void DI_UserRegistration_WinsOverTryAdd()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<ITagger>(new PrefixTagger(DefaultTag));
+        services.AddSingleton(new TagResolver(new PrefixTagger(UserTag)));
+        services.AddDeltaMapper(cfg => cfg.AddProfile<WidgetProfile<TagResolver>>());
+        using var provider = services.BuildServiceProvider();
+
+        TagOf(provider).Should().Be($"{UserTag}:{WidgetName}", "the resolver the user registered, not the one AddDeltaMapper adds");
+    }
+
+    [Fact]
+    public void DI_Resolvers_IMapperIsScoped_OnePerScope()
+    {
+        using var provider = ServicesWithResolverProfile<TagResolver>().BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+
+        var inFirst = first.ServiceProvider.GetRequiredService<IMapper>();
+        inFirst.Should().BeSameAs(first.ServiceProvider.GetRequiredService<IMapper>());
+        second.ServiceProvider.GetRequiredService<IMapper>().Should().NotBeSameAs(inFirst);
+    }
+
+    [Fact]
+    public void DI_Resolvers_SingletonConsumer_FailsUnderValidateScopes()
+    {
+        var services = ServicesWithResolverProfile<TagResolver>();
+        services.AddSingleton<SingletonMapperConsumer>();
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        var act = () => provider.GetRequiredService<SingletonMapperConsumer>();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*IMapper*");
+    }
+
+    private sealed class SingletonMapperConsumer(IMapper mapper)
+    {
+        public IMapper Mapper { get; } = mapper;
+    }
+
     private class SimpleUserProfile : Profile
     {
         public SimpleUserProfile() { CreateMap<User, UserDto>(); }

@@ -3,6 +3,7 @@ using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using DeltaMapper.Configuration;
+using DeltaMapper.Configuration.Strict;
 using DeltaMapper.Middleware;
 using DeltaMapper.Planning;
 using DeltaMapper.Projection;
@@ -32,6 +33,7 @@ public sealed class MapperConfiguration
         bool hasMiddleware,
         FrozenDictionary<(Type, Type), TypeMapPlan> plans,
         IReadOnlyList<TypeMapPlan> planList,
+        ResolverSlots resolvers,
         IReadOnlyList<DuplicateRegistration> duplicateRegistrations)
     {
         _registry = registry;
@@ -42,6 +44,8 @@ public sealed class MapperConfiguration
         _duplicateRegistrations = duplicateRegistrations;
         _typeMaps = new Lazy<IReadOnlyList<TypeMapInfo>>(BuildTypeMaps);
         ReadOnlyContext = MapperContext.ReadOnly(this);
+        Routes = new PairRoutes(this);
+        Resolvers = resolvers;
     }
 
     /// <summary>Creates an empty configuration.</summary>
@@ -55,6 +59,8 @@ public sealed class MapperConfiguration
         _duplicateRegistrations = [];
         _typeMaps = new Lazy<IReadOnlyList<TypeMapInfo>>(BuildTypeMaps);
         ReadOnlyContext = MapperContext.ReadOnly(this);
+        Routes = new PairRoutes(this);
+        Resolvers = ResolverSlots.None;
     }
 
     /// <summary>Creates a MapperConfiguration by scanning profiles and compiling all mappings.</summary>
@@ -66,7 +72,23 @@ public sealed class MapperConfiguration
     }
 
     /// <summary>Creates an IMapper instance from this configuration.</summary>
-    public IMapper CreateMapper() => new Mapper(this);
+    /// <exception cref="DeltaMapperException">A member maps through a resolver, which needs a provider.</exception>
+    public IMapper CreateMapper()
+        => Resolvers.Count == 0 ? new Mapper(this, null) : throw MissingProvider();
+
+    /// <summary>Creates an IMapper whose member resolvers are built from <paramref name="services"/>.</summary>
+    /// <param name="services">The provider that holds the resolvers and the services they read.</param>
+    /// <remarks>A mapper per scope keeps scoped services in their scope and needs no warm-up.</remarks>
+    public IMapper CreateMapper(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return new Mapper(this, services);
+    }
+
+    private DeltaMapperException MissingProvider()
+        => new($"The member resolvers {string.Join(", ", Resolvers.Types.Select(TypeDisplay.Name))} are built from a service provider, " +
+               "and CreateMapper() has none. Register the configuration with services.AddDeltaMapper(...) and take IMapper " +
+               "from the container, or call CreateMapper(IServiceProvider) with the provider that holds them.");
 
     internal bool HasMiddleware => _hasMiddleware;
 
@@ -75,6 +97,12 @@ public sealed class MapperConfiguration
 
     /// <summary>The one context shared by calls of maps that keep no state in it; it is never written.</summary>
     internal MapperContext ReadOnlyContext { get; }
+
+    /// <summary>The routes every mapper of this configuration shares, whichever provider it is bound to.</summary>
+    internal PairRoutes Routes { get; }
+
+    /// <summary>The member resolvers the maps use, each with its slot; empty when no map has one.</summary>
+    internal ResolverSlots Resolvers { get; }
 
     internal object Execute(object source, Type srcType, Type dstType, MapperContext ctx)
         => Execute(source, srcType, dstType, ctx, null);
@@ -92,13 +120,14 @@ public sealed class MapperConfiguration
         => _pipeline.Execute(source, dstType, ctx, () => ExecuteCore(source, srcType, dstType, ctx, existingDest));
 
     /// <summary>Maps onto an existing destination in one lookup; a generated-only pair gets no context.</summary>
-    internal object ExecuteOntoExisting(object source, Type srcType, Type dstType, object destination)
+    internal object ExecuteOntoExisting(
+        object source, Type srcType, Type dstType, object destination, IServiceProvider? services)
     {
         if (_hasMiddleware)
-            return ExecuteThroughPipeline(source, srcType, dstType, MapperContext.TrackingAll(this), destination);
+            return ExecuteThroughPipeline(source, srcType, dstType, MapperContext.TrackingAll(this, services), destination);
 
         if (_registry.TryGetValue((srcType, dstType), out var compiledMap))
-            return compiledMap.Execute(source, destination, MapperContext.ForExistingDestination(this, compiledMap));
+            return compiledMap.Execute(source, destination, MapperContext.ForExistingDestination(this, compiledMap, services));
 
         return ExecuteWithoutCompiledMap(source, srcType, dstType, null, destination);
     }
@@ -342,7 +371,8 @@ public sealed class MapperConfiguration
         Dictionary<(Type, Type), CompiledMap> maps,
         IReadOnlyList<IMappingMiddleware> middlewares,
         Dictionary<(Type, Type), TypeMapPlan> plans,
+        ResolverSlots resolvers,
         IReadOnlyList<DuplicateRegistration> duplicateRegistrations)
         => new(maps.ToFrozenDictionary(), new MappingPipeline(middlewares), middlewares.Count > 0,
-            plans.ToFrozenDictionary(), plans.Values.ToList(), duplicateRegistrations);
+            plans.ToFrozenDictionary(), plans.Values.ToList(), resolvers, duplicateRegistrations);
 }

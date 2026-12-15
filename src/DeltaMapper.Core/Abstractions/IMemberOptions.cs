@@ -8,6 +8,13 @@ public interface IMemberOptions<TSrc>
     /// <summary>Map this member using a custom expression.</summary>
     void MapFrom<TResult>(Expression<Func<TSrc, TResult>> resolver);
 
+    /// <summary>Map this member with a resolver the mapper takes from its service provider.</summary>
+    /// <typeparam name="TResolver">The resolver; the provider must be able to build it.</typeparam>
+    /// <typeparam name="TMember">The type the resolver returns.</typeparam>
+    /// <remarks>One instance serves a root call; <c>ProjectTo</c> does not support a resolver member.</remarks>
+    void MapFrom<TResolver, TMember>() where TResolver : class, IMemberResolver<TSrc, TMember>
+        => throw new NotSupportedException("This IMemberOptions implementation does not support resolvers.");
+
     /// <summary>Ignore this destination member (do not map it).</summary>
     void Ignore();
 

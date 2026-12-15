@@ -1,15 +1,18 @@
 namespace DeltaMapper.Runtime;
 
-/// <summary>One mapper's routes for the pairs it maps, each resolved on the pair's first call.</summary>
+/// <summary>One configuration's routes for the pairs its mappers map, each resolved on the pair's first call.</summary>
 /// <remarks>A runtime map beats a generated factory; the array length follows the process-wide pair index.</remarks>
-internal sealed class PairRoutes(MapperConfiguration config, object slotOwner)
+internal sealed class PairRoutes(MapperConfiguration config)
 {
     private const int GrowthFactor = 2;
 
     private readonly object _growLock = new();
     private PairRoute?[] _routes = [];
 
-    public TDestination Execute<TSource, TDestination>(object source)
+    /// <summary>The token a factory route leaves in its pair's static slot for the configuration's mappers.</summary>
+    public object SlotOwner { get; } = new();
+
+    public TDestination Execute<TSource, TDestination>(object source, IServiceProvider? services)
     {
         var routes = Volatile.Read(ref _routes);
         var index = PairIndex<TSource, TDestination>.Value;
@@ -17,7 +20,7 @@ internal sealed class PairRoutes(MapperConfiguration config, object slotOwner)
         route ??= Publish<TSource, TDestination>();
 
         // A checked cast: an unchecked one gained no measured time, and a mismatched slot now throws.
-        return ((PairRoute<TSource, TDestination>)route).Execute(source);
+        return ((PairRoute<TSource, TDestination>)route).Execute(source, services);
     }
 
     private PairRoute Publish<TSource, TDestination>()
@@ -45,7 +48,7 @@ internal sealed class PairRoutes(MapperConfiguration config, object slotOwner)
         if (config.TryGetMap(typeof(TSource), typeof(TDestination), out var map))
             return new CompiledMapRoute<TSource, TDestination>(config, map);
         if (GeneratedMapRegistry.TryGetFactory<TSource, TDestination>(out var factory) && factory is not null)
-            return new FactoryRoute<TSource, TDestination>(slotOwner, factory);
+            return new FactoryRoute<TSource, TDestination>(SlotOwner, factory);
         return new ConfigurationRoute<TSource, TDestination>(config);
     }
 }

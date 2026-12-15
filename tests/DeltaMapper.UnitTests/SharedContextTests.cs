@@ -79,7 +79,7 @@ public class SharedContextTests
     {
         var config = ConfigurationFor(p => p.Add<Leaf, LeafDto>());
 
-        var context = MapperContext.ForCompiledMap(config, MapOf<Leaf, LeafDto>(config));
+        var context = MapperContext.ForCompiledMap(config, MapOf<Leaf, LeafDto>(config), services: null);
 
         context.Should().BeSameAs(config.ReadOnlyContext);
     }
@@ -90,8 +90,8 @@ public class SharedContextTests
         var config = ConfigurationFor(p => { p.Add<Leaf, LeafDto>(); p.Add<TwoMemberHolder, TwoMemberHolderDto>(); });
         var map = MapOf<TwoMemberHolder, TwoMemberHolderDto>(config);
 
-        var first = MapperContext.ForCompiledMap(config, map);
-        var second = MapperContext.ForCompiledMap(config, map);
+        var first = MapperContext.ForCompiledMap(config, map, services: null);
+        var second = MapperContext.ForCompiledMap(config, map, services: null);
 
         first.Should().NotBeSameAs(config.ReadOnlyContext).And.NotBeSameAs(second);
     }

@@ -1,10 +1,11 @@
 using System.Linq.Expressions;
+using DeltaMapper.Runtime;
 
 namespace DeltaMapper.Configuration;
 
 internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
 {
-    public Func<object, object?>? Resolver { get; private set; }
+    public ExplicitResolver? Resolver { get; private set; }
     public Type? ResolverReturnType { get; private set; }
     public bool IsIgnored { get; private set; }
     public object? NullSubstituteValue { get; private set; }
@@ -31,12 +32,32 @@ internal sealed class MemberOptions<TSrc> : IMemberOptions<TSrc>
     {
         ArgumentNullException.ThrowIfNull(resolver);
         var compiled = resolver.Compile();
-        Resolver = src => compiled((TSrc)src);
+        Resolver = ExplicitResolver.OfLambda((src, _) => compiled((TSrc)src));
         ResolverReturnType = typeof(TResult);
         SourceExpression = resolver;
         var collector = CollectReads(resolver);
-        ReferencedSourcePaths.AddRange(collector.Paths);
-        ReadsWholeSource = collector.ReadsWholeSource;
+        ReplaceReads(collector.Paths, collector.ReadsWholeSource);
+    }
+
+    /// <inheritdoc />
+    public void MapFrom<TResolver, TMember>() where TResolver : class, IMemberResolver<TSrc, TMember>
+    {
+        Resolver = new ExplicitResolver(slots =>
+        {
+            var slot = slots.SlotOf(typeof(TResolver));
+            return (src, ctx) => ctx.Resolver<TResolver>(slot).Resolve((TSrc)src);
+        }, typeof(TResolver));
+        ResolverReturnType = typeof(TMember);
+        SourceExpression = null;
+        ReplaceReads([], readsWholeSource: true);
+    }
+
+    /// <summary>Makes the last MapFrom define the read set, so an earlier one leaves no path behind.</summary>
+    private void ReplaceReads(IEnumerable<string> paths, bool readsWholeSource)
+    {
+        ReferencedSourcePaths.Clear();
+        ReferencedSourcePaths.AddRange(paths);
+        ReadsWholeSource = readsWholeSource;
     }
 
     private static SourcePathCollector CollectReads(LambdaExpression lambda)

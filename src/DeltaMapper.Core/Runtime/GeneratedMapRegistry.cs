@@ -32,7 +32,7 @@ public static class GeneratedMapRegistry
 
     private readonly record struct RegisteredFactory(Delegate Typed, Func<object, object> Boxed, Func<bool> FillsOnlyByInitializer);
 
-    /// <summary>Whether only an initializer fills the destination type, found on first use and kept.</summary>
+    /// <summary>Whether only an initializer fills the destination type, computed once per destination type.</summary>
     private static class InitializerOnly<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDestination>
     {
         internal static readonly bool Value = TypeInspection.IsFilledOnlyByInitializer(typeof(TDestination));

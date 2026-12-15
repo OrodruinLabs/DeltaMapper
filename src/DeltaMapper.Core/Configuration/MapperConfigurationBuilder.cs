@@ -150,16 +150,16 @@ public sealed class MapperConfigurationBuilder
                 "MapperConfiguration has no type maps registered. " +
                 "Add at least one Profile with CreateMap<TSource, TDest>(), or call UseGeneratedMaps() to map with [GenerateMap] pairs.");
 
-        var (latestPlans, compiled) = allTypeMaps.Count == 0
-            ? (new Dictionary<(Type, Type), TypeMapPlan>(), new Dictionary<(Type, Type), CompiledMap>())
+        var (latestPlans, compiled, resolvers) = allTypeMaps.Count == 0
+            ? (new Dictionary<(Type, Type), TypeMapPlan>(), new Dictionary<(Type, Type), CompiledMap>(), ResolverSlots.None)
             : CompileRuntimeMaps(allTypeMaps, reverseMaps.Select(map => (map.SourceType, map.DestinationType)).ToHashSet());
-        return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans, DuplicateRegistrationFinder.Find(_profiles));
+        return MapperConfiguration.CreateFromBuilder(compiled, _middlewares, latestPlans, resolvers, DuplicateRegistrationFinder.Find(_profiles));
     }
 
     /// <summary>Plans and compiles each pair's last registration; it runs only for a profile's maps.</summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = RuntimeMapMessages.ReachedOnlyForCreateMap)]
-    private (Dictionary<(Type, Type), TypeMapPlan> Plans, Dictionary<(Type, Type), CompiledMap> Compiled) CompileRuntimeMaps(
+    private (Dictionary<(Type, Type), TypeMapPlan> Plans, Dictionary<(Type, Type), CompiledMap> Compiled, ResolverSlots Resolvers) CompileRuntimeMaps(
         List<TypeMapConfiguration> allTypeMaps, IReadOnlySet<(Type, Type)> conventionReversePairs)
     {
         // Resolve the last registration of each pair into a member plan once; a replaced one is never resolved.
@@ -170,13 +170,14 @@ public sealed class MapperConfigurationBuilder
                 pair => pair,
                 pair => MemberPlanResolver.Resolve(
                     inheritance.EffectiveConfiguration(pair), _typeConverters, latestMaps.Keys, inheritance.DerivedOf(pair)));
-        var compiled = TypeMapCompiler.CompileAll(latestPlans, _typeConverters, _middlewares.Count > 0, _fillsExistingDestinationsInPlace);
+        var resolvers = ResolverSlots.In(latestPlans.Values);
+        var compiled = TypeMapCompiler.CompileAll(latestPlans, _typeConverters, resolvers, _middlewares.Count > 0, _fillsExistingDestinationsInPlace);
 
         var buildErrors = ConfigurationValidator.BuildErrors(latestPlans.Values);
         if (buildErrors.Count > 0)
             throw new DeltaMapperException(ConfigurationValidator.FormatErrors(buildErrors));
 
-        return (latestPlans, compiled);
+        return (latestPlans, compiled, resolvers);
     }
 
     /// <summary>The convention-only reverse of each surviving ReverseMap map with no explicit reverse pair.</summary>

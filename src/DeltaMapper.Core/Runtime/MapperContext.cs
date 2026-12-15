@@ -5,7 +5,7 @@ using DeltaMapper.Planning;
 namespace DeltaMapper.Runtime;
 
 /// <summary>Per-call mapping state, including circular reference detection; created for each top-level Map.</summary>
-public sealed class MapperContext
+public class MapperContext
 {
     internal MapperConfiguration Config { get; }
     private Dictionary<(object, Type), object>? _visited;
@@ -15,27 +15,39 @@ public sealed class MapperContext
     internal MapperContext(MapperConfiguration config) => Config = config;
 
     /// <summary>A context for one root map; a middleware may call <c>next</c> twice, so it records every map.</summary>
-    internal static MapperContext ForSingleRoot(MapperConfiguration config) => new(config) { TracksAll = config.HasMiddleware };
+    /// <remarks>The provider is null when the mapper keeps none; only a context with one builds resolvers.</remarks>
+    internal static MapperContext ForSingleRoot(MapperConfiguration config, IServiceProvider? services)
+        => Fresh(config, services, config.HasMiddleware);
 
     /// <summary>The context a configuration shares between calls of maps that keep no state in it.</summary>
     internal static MapperContext ReadOnly(MapperConfiguration config) => new(config) { IsReadOnly = true };
 
     /// <summary>The context for one root map: the shared one when <paramref name="map"/> keeps no state.</summary>
-    internal static MapperContext ForCompiledMap(MapperConfiguration config, CompiledMap map)
-        => SharedUnlessStateful(config, map, ForSingleRoot);
+    internal static MapperContext ForCompiledMap(MapperConfiguration config, CompiledMap map, IServiceProvider? services)
+        => SharedUnlessStateful(config, map, services, ForSingleRoot);
 
     /// <summary>A context that records every map, for many roots or an existing destination.</summary>
-    internal static MapperContext TrackingAll(MapperConfiguration config) => new(config) { TracksAll = true };
+    internal static MapperContext TrackingAll(MapperConfiguration config, IServiceProvider? services)
+        => Fresh(config, services, tracksAll: true);
 
     /// <summary>The context for a map onto an existing destination: the shared one for a stateless map.</summary>
     /// <remarks>A stateful map keeps recording every map, as mapping onto an existing destination always has.</remarks>
-    internal static MapperContext ForExistingDestination(MapperConfiguration config, CompiledMap map)
-        => SharedUnlessStateful(config, map, TrackingAll);
+    internal static MapperContext ForExistingDestination(MapperConfiguration config, CompiledMap map, IServiceProvider? services)
+        => SharedUnlessStateful(config, map, services, TrackingAll);
+
+    /// <summary>A context of its own: one that holds the provider only when the mapper keeps one.</summary>
+    private static MapperContext Fresh(MapperConfiguration config, IServiceProvider? services, bool tracksAll)
+        => services is null
+            ? new MapperContext(config) { TracksAll = tracksAll }
+            : new ResolvingMapperContext(config, services) { TracksAll = tracksAll };
 
     /// <summary>The shared context for a stateless map, else a fresh one; valid only with no middleware.</summary>
     private static MapperContext SharedUnlessStateful(
-        MapperConfiguration config, CompiledMap map, Func<MapperConfiguration, MapperContext> fresh)
-        => map.UsesContextState ? fresh(config) : config.ReadOnlyContext;
+        MapperConfiguration config,
+        CompiledMap map,
+        IServiceProvider? services,
+        Func<MapperConfiguration, IServiceProvider?, MapperContext> fresh)
+        => map.UsesContextState ? fresh(config, services) : config.ReadOnlyContext;
 
     /// <summary>True for the shared context, which never records a map or marks a construction.</summary>
     private bool IsReadOnly { get; init; }
@@ -77,6 +89,19 @@ public sealed class MapperContext
         EnsureWritable(source, destType);
         _visited ??= new Dictionary<(object, Type), object>(SourceTypeKeyComparer.Instance);
         _visited[(source, destType)] = dest;
+    }
+
+    /// <summary>The call's instance of the resolver type, built from the provider on first use.</summary>
+    /// <remarks>The slot comes from <see cref="ResolverSlots"/>; the instance serves every map of the call.</remarks>
+    internal TResolver Resolver<TResolver>(int slot) where TResolver : class
+    {
+        if (this is ResolvingMapperContext resolving)
+            return resolving.Instance<TResolver>(slot);
+        throw IsReadOnly
+            ? SharedContextWritten($"while resolving {typeof(TResolver).Name}")
+            : new DeltaMapperException(
+                $"{typeof(TResolver).Name} needs a service provider, and this mapper has none. " +
+                "Create the mapper with MapperConfiguration.CreateMapper(IServiceProvider).");
     }
 
     /// <summary>Marks a source as being built into a constructor type, so a cycle back to it is reported.</summary>

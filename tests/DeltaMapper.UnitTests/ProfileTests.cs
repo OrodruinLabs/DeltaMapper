@@ -1,3 +1,4 @@
+using DeltaMapper.Runtime;
 using DeltaMapper.UnitTests.TestModels;
 using FluentAssertions;
 using Xunit;
@@ -85,10 +86,10 @@ public class ProfileTests
     public void MapFrom_CustomResolver_ProducesCorrectValue()
     {
         var profile = new TestUserSummaryProfile();
-        var resolver = profile.TypeMaps[0].MemberConfigurations[0].CustomResolver;
+        var resolver = profile.TypeMaps[0].MemberConfigurations[0].CustomResolver!.Build(ResolverSlots.In([]));
 
         var user = new User { FirstName = "John", LastName = "Doe" };
-        var result = resolver!(user);
+        var result = resolver(user, new MapperContext(new MapperConfiguration()));
         result.Should().Be("John Doe");
     }
 }

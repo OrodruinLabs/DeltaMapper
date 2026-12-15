@@ -56,7 +56,7 @@ internal static class CollectionMaterializer
         return list;
     }
 
-    internal static ValueResolver BuildDictionary(MemberPlan member, Func<object, object?> read)
+    internal static ValueResolver BuildDictionary(MemberPlan member, ValueResolver read)
     {
         IsDictionaryMapping(member.SourceValueType!, member.Type,
             out var srcKeyType, out var srcValType, out var dstKeyType, out var dstValType);
@@ -78,7 +78,7 @@ internal static class CollectionMaterializer
 
         return (src, ctx) =>
         {
-            var srcDict = read(src);
+            var srcDict = read(src, ctx);
             if (srcDict == null) return null;
 
             var valueSource = ctx.Config.SelectMapSource(sVal, dVal);
